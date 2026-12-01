@@ -5,6 +5,8 @@ const BlockBreakDraw = (() => {
     background: '#1d2030',
     paddle: '#4fc3f7',
     ball: '#f4f5fa',
+    score: '#f4f5fa',
+    rows: ['#ef5350', '#ff8a65', '#ffca28', '#66bb6a', '#42a5f5', '#ab47bc'], // top row first
   };
 
   // Sizes the canvas to the biggest play area that fits the screen,
@@ -33,6 +35,11 @@ const BlockBreakDraw = (() => {
       context.fillStyle = COLOURS.background;
       context.fillRect(0, 0, game.area.width, game.area.height);
 
+      for (const brick of game.bricks) {
+        context.fillStyle = COLOURS.rows[brick.row % COLOURS.rows.length];
+        context.fillRect(brick.x, brick.y, brick.width, brick.height);
+      }
+
       const { paddle } = game;
       context.fillStyle = COLOURS.paddle;
       context.fillRect(paddle.x - paddle.width / 2, paddle.y, paddle.width, paddle.height);
@@ -42,6 +49,13 @@ const BlockBreakDraw = (() => {
       context.beginPath();
       context.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
       context.fill();
+
+      // Top right, because the link back to the Arcade sits top left.
+      context.fillStyle = COLOURS.score;
+      context.font = 'bold 7px system-ui, sans-serif';
+      context.textAlign = 'right';
+      context.textBaseline = 'top';
+      context.fillText(String(game.score), game.area.width - 3, 4);
     }
 
     fit();
