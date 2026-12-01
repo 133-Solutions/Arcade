@@ -114,21 +114,23 @@ const BlockBreakRules = (() => {
     return (ball.x - nearestX) ** 2 + (ball.y - nearestY) ** 2 < ball.radius ** 2;
   }
 
-  // Breaks the bricks the ball has run into and turns the ball away from them.
-  // `before` is where the ball was at the start of the step: if it was level with a brick,
-  // it came at that brick's side and goes back sideways; otherwise it goes back up or down.
-  function breakBricks(game, before, ball) {
+  // Breaks the bricks the ball has run into, scores them, and turns the ball away from them.
+  // `before` is where the ball was at the start of the step. If the ball's sideways move alone
+  // reaches a hit brick, it came at a side and goes back sideways; if its up-or-down move alone
+  // does, it goes back up or down. A ball that only reaches a corner by moving both ways does both.
+  function hitBricks(game, before, ball) {
     const hit = game.bricks.filter((brick) => touches(ball, brick));
     if (hit.length === 0) return { ...game, ball };
-    let { vx, vy } = ball;
-    for (const brick of hit) {
-      const levelWithBrick = before.y >= brick.y && before.y <= brick.y + brick.height;
-      if (levelWithBrick) {
-        vx = before.x < brick.x + brick.width / 2 ? -Math.abs(vx) : Math.abs(vx);
-      } else {
-        vy = before.y < brick.y + brick.height / 2 ? -Math.abs(vy) : Math.abs(vy);
-      }
+    const sidewaysOnly = { ...ball, y: before.y };
+    const upOrDownOnly = { ...ball, x: before.x };
+    let fromSide = hit.some((brick) => touches(sidewaysOnly, brick));
+    let fromAboveOrBelow = hit.some((brick) => touches(upOrDownOnly, brick));
+    if (!fromSide && !fromAboveOrBelow) {
+      fromSide = true;
+      fromAboveOrBelow = true;
     }
+    const vx = fromSide ? -ball.vx : ball.vx;
+    const vy = fromAboveOrBelow ? -ball.vy : ball.vy;
     const bricks = game.bricks.filter((brick) => !hit.includes(brick));
     const score = game.score + hit.length * POINTS_PER_BRICK;
     return { ...game, bricks, score, ball: { ...ball, vx, vy } };
@@ -145,7 +147,7 @@ const BlockBreakRules = (() => {
       // Missed: the ball goes back onto the paddle. Losing a life comes later (#14).
       return { ...game, phase: 'waiting', ball: restingOn(game.paddle) };
     }
-    return breakBricks(game, ball, moved);
+    return hitBricks(game, ball, moved);
   }
 
   return { createGame, movePaddle, launch, step };

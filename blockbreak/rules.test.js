@@ -123,10 +123,15 @@ function lowestBrick(game) {
   return game.bricks.find((brick) => brick.row === bottomRow);
 }
 
+// A ball just under the brick, heading straight up into it.
+function ballBelow(brick) {
+  return { x: brick.x + brick.width / 2, y: brick.y + brick.height + 3, vx: 0, vy: -50 };
+}
+
 test('a ball going up into a brick breaks it and comes back down', () => {
   const start = launch(createGame());
   const brick = lowestBrick(start);
-  const game = withBall(start, { x: brick.x + brick.width / 2, y: brick.y + brick.height + 3, vx: 0, vy: -50 });
+  const game = withBall(start, ballBelow(brick));
   const { ball, bricks } = step(game, 0.1);
 
   assert.equal(bricks.length, 47);
@@ -150,7 +155,7 @@ test('a ball hitting the side of a brick bounces sideways', () => {
 test('each broken brick adds 10 points', () => {
   const start = launch(createGame());
   const brick = lowestBrick(start);
-  const game = withBall(start, { x: brick.x + brick.width / 2, y: brick.y + brick.height + 3, vx: 0, vy: -50 });
+  const game = withBall(start, ballBelow(brick));
   const { score } = step(game, 0.1);
 
   assert.equal(score, 10);
@@ -176,4 +181,17 @@ test('a ball that touches no brick leaves the bricks and the score alone', () =>
 
   assert.equal(bricks.length, 48);
   assert.equal(score, 0);
+});
+
+test('a ball coming at the side of two stacked bricks, level with the gap between them, bounces sideways', () => {
+  const start = launch(createGame());
+  const lower = lowestBrick(start);
+  const upper = start.bricks.find((brick) => brick.x === lower.x && brick.row === lower.row - 1);
+  const gapMiddle = (upper.y + upper.height + lower.y) / 2;
+  // Only these two bricks are left, so the ball can reach their right-hand sides.
+  const game = withBall({ ...start, bricks: [upper, lower] },
+    { x: lower.x + lower.width + 3, y: gapMiddle, vx: -50, vy: 0 });
+  const { ball } = step(game, 0.1);
+
+  assert.ok(ball.vx > 0);
 });
