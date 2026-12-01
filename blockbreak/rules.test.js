@@ -43,10 +43,14 @@ test('launching sends the ball upward and starts play', () => {
   assert.ok(later.ball.y < launched.ball.y);
 });
 
+// The same game with the ball placed and moving as given.
+function withBall(game, ball) {
+  return { ...game, ball: { ...game.ball, ...ball } };
+}
+
 // A game in play with the ball placed and moving as given.
 function playingWith(ball) {
-  const game = launch(createGame());
-  return { ...game, ball: { ...game.ball, ...ball } };
+  return withBall(launch(createGame()), ball);
 }
 
 test('the ball bounces off the left wall', () => {
@@ -93,4 +97,83 @@ test('the ball bounces off the end of the paddle as it moves past it', () => {
   const { ball } = step(game, 0.05);
 
   assert.ok(ball.vy < 0);
+});
+
+function overlapping(a, b) {
+  return a.x < b.x + b.width && b.x < a.x + a.width
+    && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+test('a new game has a wall of 48 bricks across the top, none overlapping', () => {
+  const { bricks, area } = createGame();
+
+  assert.equal(bricks.length, 48);
+  for (const brick of bricks) {
+    assert.ok(brick.x >= 0 && brick.x + brick.width <= area.width);
+    assert.ok(brick.y >= 0 && brick.y + brick.height <= area.height / 2);
+  }
+  bricks.forEach((brick, i) => {
+    bricks.slice(i + 1).forEach((other) => assert.ok(!overlapping(brick, other)));
+  });
+});
+
+// The left-hand brick of the wall's bottom row, the first one a ball coming up can reach.
+function lowestBrick(game) {
+  const bottomRow = Math.max(...game.bricks.map((brick) => brick.row));
+  return game.bricks.find((brick) => brick.row === bottomRow);
+}
+
+test('a ball going up into a brick breaks it and comes back down', () => {
+  const start = launch(createGame());
+  const brick = lowestBrick(start);
+  const game = withBall(start, { x: brick.x + brick.width / 2, y: brick.y + brick.height + 3, vx: 0, vy: -50 });
+  const { ball, bricks } = step(game, 0.1);
+
+  assert.equal(bricks.length, 47);
+  assert.ok(!bricks.includes(brick));
+  assert.ok(ball.vy > 0);
+});
+
+test('a ball hitting the side of a brick bounces sideways', () => {
+  const start = launch(createGame());
+  const brick = lowestBrick(start);
+  // Only this brick is left, so the ball can reach its right-hand side.
+  const game = withBall({ ...start, bricks: [brick] },
+    { x: brick.x + brick.width + 3, y: brick.y + brick.height / 2, vx: -50, vy: 0 });
+  const { ball, bricks } = step(game, 0.1);
+
+  assert.equal(bricks.length, 0);
+  assert.ok(ball.vx > 0);
+  assert.equal(ball.vy, 0);
+});
+
+test('each broken brick adds 10 points', () => {
+  const start = launch(createGame());
+  const brick = lowestBrick(start);
+  const game = withBall(start, { x: brick.x + brick.width / 2, y: brick.y + brick.height + 3, vx: 0, vy: -50 });
+  const { score } = step(game, 0.1);
+
+  assert.equal(score, 10);
+});
+
+test('a ball hitting where two bricks meet breaks both, bounces once and scores 20', () => {
+  const start = launch(createGame());
+  const left = lowestBrick(start);
+  const right = start.bricks.find((brick) => brick.row === left.row && brick.x > left.x);
+  const seam = (left.x + left.width + right.x) / 2;
+  const game = withBall(start, { x: seam, y: left.y + left.height + 3, vx: 0, vy: -50 });
+  const { ball, bricks, score } = step(game, 0.1);
+
+  assert.equal(bricks.length, 46);
+  assert.ok(!bricks.includes(left) && !bricks.includes(right));
+  assert.ok(ball.vy > 0);
+  assert.equal(score, 20);
+});
+
+test('a ball that touches no brick leaves the bricks and the score alone', () => {
+  const game = playingWith({ x: 50, y: 120, vx: 30, vy: -40 });
+  const { bricks, score } = step(game, 0.1);
+
+  assert.equal(bricks.length, 48);
+  assert.equal(score, 0);
 });
