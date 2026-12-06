@@ -9,14 +9,15 @@ const BlockBreakDraw = (() => {
     rows: ['#ef5350', '#ff8a65', '#ffca28', '#66bb6a', '#42a5f5', '#ab47bc'], // top row first
   };
 
-  // Sizes the canvas to the biggest play area that fits the screen,
-  // and paints the state at that size.
+  // Sizes the canvas to the biggest play area that fits the space the page gives it
+  // (the screen, less the thumb pad on a phone), and paints the state at that size.
   function createView(canvas, area) {
     const context = canvas.getContext('2d');
+    const space = canvas.parentElement;
     let scale = 1;
 
     function fit() {
-      scale = Math.min(window.innerWidth / area.width, window.innerHeight / area.height);
+      scale = Math.min(space.clientWidth / area.width, space.clientHeight / area.height);
       const ratio = window.devicePixelRatio || 1;
       canvas.style.width = `${area.width * scale}px`;
       canvas.style.height = `${area.height * scale}px`;

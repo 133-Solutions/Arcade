@@ -8,7 +8,7 @@ const BlockBreakControls = (() => {
   const LAUNCH_KEYS = [' ', 'Enter', 'ArrowUp']; // not the paddle's keys, so you can line up first
 
   // A finger steers only if it lands in this strip along the paddle's side of the play area,
-  // measured in from that edge. Anything past the edge, off the play area, counts too.
+  // measured in from that edge. Anything past the edge counts too, which on a phone is the thumb pad.
   const STEERING_STRIP = 50; // play-area units: the bottom quarter of the play area
   // A finger that lifts this quickly without moving this far is a tap, and launches.
   const TAP = { seconds: 0.3, distance: 3 }; // distance in play-area units
@@ -75,6 +75,8 @@ const BlockBreakControls = (() => {
     window.addEventListener('pointercancel', (event) => {
       fingers.delete(event.pointerId);
     });
+    // Belt and braces with the page's touch-action: a slide never scrolls or bounces the page.
+    document.addEventListener('touchmove', (event) => event.preventDefault(), { passive: false });
 
     window.addEventListener('keydown', (event) => {
       if (event.key in KEY_DIRECTIONS) held.add(event.key);
