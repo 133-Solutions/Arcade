@@ -31,6 +31,12 @@ const BlockBreakDraw = (() => {
       return (point.clientX - canvas.getBoundingClientRect().left) / scale;
     }
 
+    // How far in a point on the screen is from the paddle's edge of the play area, in play-area units.
+    // Past that edge, off the play area, it's below zero.
+    function toDepth(point) {
+      return (canvas.getBoundingClientRect().bottom - point.clientY) / scale;
+    }
+
     function draw(game) {
       context.fillStyle = COLOURS.background;
       context.fillRect(0, 0, game.area.width, game.area.height);
@@ -59,7 +65,7 @@ const BlockBreakDraw = (() => {
     }
 
     fit();
-    return { fit, draw, toPaddleAxis };
+    return { fit, draw, toPaddleAxis, toDepth };
   }
 
   return { createView };

@@ -9,6 +9,7 @@ html, body {
 }
 
 body {
+  touch-action: none; /* a finger in the space around the play area steers instead of scrolling */
   display: flex;
   align-items: center;
   justify-content: center;

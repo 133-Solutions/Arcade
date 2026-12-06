@@ -11,6 +11,9 @@
     onMovePaddle: (position) => {
       game = movePaddle(game, position);
     },
+    onNudgePaddle: (distance) => {
+      game = movePaddle(game, game.paddle.x + distance);
+    },
     onLaunch: () => {
       game = launch(game);
     },
