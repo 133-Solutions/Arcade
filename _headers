@@ -1,0 +1,4 @@
+# Pages, scripts and styles are checked with the server on every load, so a phone never
+# keeps an old file beside a new page. Ironway also marks its files with ?v= for the same reason.
+/*
+  Cache-Control: no-cache

@@ -45,12 +45,14 @@ const IronwayFlags = (() => {
   window.addEventListener('unhandledrejection', (event) => errors.unshift(`promise: ${event.reason}`));
   const tick = () => { frames += 1; requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
+  const mine = document.currentScript && document.currentScript.src.match(/[?&]v=(\w+)/);
+  const version = mine ? mine[1] : 'none';
   const ios = (navigator.userAgent.match(/OS (\d+[_\d]*) like Mac/) || [])[1];
   function paint() {
     const session = navigator.audioSession ? navigator.audioSession.type : 'none';
     const date = document.getElementById('date');
     box.textContent = [
-      `check 1 · iOS ${ios ? ios.replace(/_/g, '.') : '?'} · ${flags.nosound ? 'no sound setup' : 'sound setup on'}`
+      `check 2 · files ${version} · iOS ${ios ? ios.replace(/_/g, '.') : '?'} · ${flags.nosound ? 'no sound setup' : 'sound setup on'}`
         + ` · ${flags.nohold ? 'no hold' : 'hold on'}`,
       `seconds ${Math.round((Date.now() - started) / 1000)} · frames ${frames} · date ${date ? date.textContent : '?'}`
         + ` · audio ${session}`,
