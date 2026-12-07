@@ -54,7 +54,7 @@ const IronwayControls = (() => {
           holdTimer: null,
         };
         // A mouse points finely enough already, so only a finger or a pen gets the magnifier.
-        if (gesture.finger && !moveOnly) {
+        if (gesture.finger && !moveOnly && !(typeof IronwayFlags !== 'undefined' && IronwayFlags.nohold)) {
           const waiting = gesture;
           waiting.holdTimer = setTimeout(() => {
             waiting.holdTimer = null;
