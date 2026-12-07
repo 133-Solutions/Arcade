@@ -6,14 +6,18 @@ const IronwayControls = (() => {
   // A finger that moves less than this many pixels before lifting is a tap, not a drag,
   // so moving the map is never mistaken for placing something.
   const TAP_SLOP = 9;
+  const HOLD_SECONDS = 0.25; // a finger down this long without moving brings up the magnifier
   const WHEEL_ZOOM = 0.0016; // how much one unit of wheel movement zooms
   const KEY_PAN = 60; // pixels the map moves for one press of an arrow key
   const KEY_ZOOM = 1.25;
 
   // `drawsLines()` says whether a one-finger drag should draw a line of tiles (Track mode)
   // instead of moving the map. Two fingers always move and zoom the map.
+  // A finger held still becomes a 'hold': `onHold(place)` is told where it is as it slides, and
+  // `onHold(null)` when it ends; lifting it then counts as a tap where it was.
+  // The line callbacks are also told whether a finger (not a mouse) is drawing.
   function attach(canvas, view, {
-    drawsLines, onTap, onLineStart, onLineMove, onLineEnd, onLineCancel, onKey,
+    drawsLines, onTap, onLineStart, onLineMove, onLineEnd, onLineCancel, onHold, onKey,
   }) {
     const pointers = new Map(); // pointers that are down on the map, by pointerId
     let gesture = null; // what the pointers are doing together, from first down to last up
@@ -25,6 +29,13 @@ const IronwayControls = (() => {
       return { x: event.clientX - box.left, y: event.clientY - box.top };
     };
 
+    // Stops waiting for a hold, and ends one that has begun.
+    function endHold(held) {
+      clearTimeout(held.holdTimer);
+      held.holdTimer = null;
+      if (held.kind === 'hold') onHold(null);
+    }
+
     canvas.addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'mouse' && event.button > 2) return;
       try { canvas.setPointerCapture(event.pointerId); } catch (error) { /* an old browser; drags still work */ }
@@ -33,15 +44,28 @@ const IronwayControls = (() => {
         // Holding Shift, or the right or middle button, moves the map even in Track mode.
         const moveOnly = event.shiftKey || event.button !== 0;
         gesture = {
-          kind: 'pending', // becomes 'pan', 'line' or 'pinch' once it's clear which
+          kind: 'pending', // becomes 'pan', 'line', 'hold' or 'pinch' once it's clear which
           start: spot(event),
           startedAt: { clientX: event.clientX, clientY: event.clientY },
           moved: false,
           manyFingers: false,
           line: drawsLines() && !moveOnly,
+          finger: event.pointerType !== 'mouse',
+          holdTimer: null,
         };
+        // A mouse points finely enough already, so only a finger or a pen gets the magnifier.
+        if (gesture.finger && !moveOnly) {
+          const waiting = gesture;
+          waiting.holdTimer = setTimeout(() => {
+            waiting.holdTimer = null;
+            if (gesture !== waiting || waiting.kind !== 'pending' || pointers.size !== 1) return;
+            waiting.kind = 'hold';
+            onHold(view.toMap(waiting.startedAt));
+          }, HOLD_SECONDS * 1000);
+        }
       } else if (gesture) {
         // A second finger: this is a pinch from now on, and any line being drawn is put back.
+        endHold(gesture);
         if (gesture.kind === 'line') onLineCancel();
         gesture.kind = 'pinch';
         gesture.manyFingers = true;
@@ -66,18 +90,23 @@ const IronwayControls = (() => {
       }
       pointers.set(event.pointerId, now);
       if (gesture.kind === 'pinch') return; // one finger left over from a pinch does nothing more
-      if (gesture.kind === 'pending') {
+      if (gesture.kind === 'hold' && !gesture.line) {
+        onHold(view.toMap(event)); // sliding a held finger moves the chosen tile, not the map
+        return;
+      }
+      if (gesture.kind === 'pending' || gesture.kind === 'hold') {
         if (gap(now, gesture.start) < TAP_SLOP) return;
+        endHold(gesture); // in Track mode a held finger that slides away starts drawing
         gesture.moved = true;
         gesture.kind = gesture.line ? 'line' : 'pan';
         if (gesture.kind === 'line') {
-          onLineStart(view.toMap(gesture.startedAt));
+          onLineStart(view.toMap(gesture.startedAt), gesture.finger);
         } else {
           view.panBy(now.x - gesture.start.x, now.y - gesture.start.y);
           return;
         }
       }
-      if (gesture.kind === 'line') onLineMove(view.toMap(event));
+      if (gesture.kind === 'line') onLineMove(view.toMap(event), gesture.finger);
       else view.panBy(now.x - before.x, now.y - before.y);
     });
 
@@ -87,11 +116,13 @@ const IronwayControls = (() => {
       if (pointers.size > 0 || !gesture) return;
       const finished = gesture;
       gesture = null;
+      const held = finished.kind === 'hold';
+      endHold(finished);
       if (finished.kind === 'line') {
         if (cancelled) onLineCancel();
         else onLineEnd();
-      } else if (!cancelled && finished.kind === 'pending' && !finished.moved && !finished.manyFingers) {
-        onTap(view.toMap(event));
+      } else if (!cancelled && (held || (finished.kind === 'pending' && !finished.moved)) && !finished.manyFingers) {
+        onTap(view.toMap(event)); // letting go of a hold acts on the tile under the finger, as a tap does
       }
     }
     canvas.addEventListener('pointerup', (event) => lift(event, false));

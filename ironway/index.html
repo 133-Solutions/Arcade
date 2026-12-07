@@ -9,14 +9,19 @@
 <body>
   <header class="top">
     <div class="top-row">
-      <a class="back" href="../index.html">Arcade</a>
+      <a class="back" href="../index.html" aria-label="Back to the Arcade">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </a>
+      <div class="facts">
+        <span class="quiet" id="date">Jan 1, Year 1</span>
+        <b id="cash">$200,000</b>
+      </div>
       <div class="speeds" role="group" aria-label="Game speed">
         <button type="button" id="pause" aria-label="Pause">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg>
+          <svg class="pause-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5.5" width="4" height="13" rx="1"/><rect x="13.5" y="5.5" width="4" height="13" rx="1"/></svg>
+          <svg class="play-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
         </button>
-        <button type="button" data-speed="1" aria-label="Normal speed">1x</button>
-        <button type="button" data-speed="2" aria-label="Double speed">2x</button>
-        <button type="button" data-speed="4" aria-label="Four times speed">4x</button>
+        <button type="button" id="speed" aria-label="Speed">1x</button>
       </div>
       <button type="button" id="mute" aria-label="Mute">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -26,31 +31,29 @@
         </svg>
       </button>
     </div>
-    <div class="top-row facts">
-      <span><span id="date">Jan 1, Year 1</span> <span class="quiet" id="years-left"></span></span>
-      <span>Cash <b id="cash">$200,000</b></span>
-    </div>
-    <div class="race">
-      <div class="runner">
-        <span class="runner-name">Ironway</span>
-        <span class="bar"><span class="bar-fill" id="worth-bar"></span></span>
-        <span class="runner-worth"><b id="worth">$200,000</b> <span class="quiet">/ <span id="target">$1M</span></span></span>
-      </div>
-      <div class="runner rival">
-        <span class="runner-name" id="rival-name">Rival</span>
-        <span class="bar"><span class="bar-fill" id="rival-bar"></span></span>
-        <span class="runner-worth"><b id="rival-worth">$200,000</b></span>
-      </div>
-    </div>
+    <button type="button" class="race" id="race" aria-label="The race to $1M. Opens Money.">
+      <span class="bar"><span class="bar-fill" id="worth-bar"></span></span>
+      <span class="bar rival"><span class="bar-fill" id="rival-bar"></span></span>
+    </button>
   </header>
 
   <main class="stage">
     <canvas id="map" aria-label="Ironway map"></canvas>
-    <div class="paused" id="paused" hidden>Paused &middot; press 1x to go</div>
-    <div class="notices" id="notices" aria-live="polite"></div>
+    <div class="paused" id="paused" hidden>Paused</div>
+    <button type="button" class="alerts-badge" id="alerts" aria-label="Alerts" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a5.5 5.5 0 0 0-5.5 5.5v3.200L5 15.5v1.5h14v-1.5l-1.5-3.300V9A5.5 5.5 0 0 0 12 3.5zM10 19a2 2 0 0 0 4 0z"/></svg>
+      <span class="count" id="alert-count" hidden></span>
+    </button>
+    <div class="says" id="says" role="status" aria-live="polite" hidden></div>
   </main>
 
-  <section class="panel" id="panel" hidden></section>
+  <section class="sheet" id="sheet" data-size="half" hidden>
+    <button type="button" class="handle" id="handle" aria-label="Make the panel smaller or taller">
+      <span class="grip"></span>
+      <span class="sheet-title" id="sheet-title"></span>
+    </button>
+    <div class="panel" id="panel"></div>
+  </section>
 
   <nav class="tools" aria-label="Tools">
     <button type="button" data-tool="look">
@@ -70,7 +73,7 @@
       Train
     </button>
     <button type="button" data-tool="money">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke-width="2.2"/><path d="M14.5 9.2c-.5-.9-1.4-1.3-2.5-1.3-1.5 0-2.6.8-2.6 2 0 2.9 5.3 1.3 5.3 4.2 0 1.2-1.2 2-2.7 2-1.3 0-2.3-.5-2.8-1.500M12 6v12" fill="none" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke-width="2.2"/><path d="M14.5 9.2c-.5-.9-1.4-1.3-2.5-1.3-1.5 0-2.6.8-2.6 2 0 2.9 5.3 1.3 5.3 4.2 0 1.2-1.2 2-2.7 2-1.3 0-2.3-.5-2.8-1.5M12 6v12" fill="none" stroke-width="1.8" stroke-linecap="round"/></svg>
       Money
     </button>
   </nav>
@@ -87,6 +90,7 @@
   <script src="trains.js"></script>
   <script src="finance.js"></script>
   <script src="rival.js"></script>
+  <script src="unlocks.js"></script>
   <script src="game.js"></script>
   <script src="draw.js"></script>
   <script src="controls.js"></script>

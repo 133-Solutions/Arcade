@@ -14,14 +14,16 @@ const IronwayGame = (() => {
   const Trains = inNode ? require('./trains.js') : IronwayTrains;
   const Finance = inNode ? require('./finance.js') : IronwayFinance;
   const Rival = inNode ? require('./rival.js') : IronwayRival;
+  const Unlocks = inNode ? require('./unlocks.js') : IronwayUnlocks;
 
   const PLAYER_NAME = 'Ironway';
   const SPEEDS = [1, 2, 4];
   const { CALENDAR, GOAL, DAYS_PER_YEAR } = State;
   const SECONDS_PER_MONTH = CALENDAR.daysPerMonth / CALENDAR.daysPerSecond; // at 1x
 
-  // Starts a game. Give a seed for a generated map, or { seed, map, rival } to play on a
-  // hand-made map or to leave the rival idle (both useful in tests).
+  // Starts a game. Give a seed for a generated map, or { seed, map, rival, unlocked } to play on
+  // a hand-made map, to leave the rival idle, or to start with every feature unlocked
+  // (all useful in tests).
   function createGame(options = {}) {
     const chosen = typeof options === 'object' ? options : { seed: options };
     const seed = (chosen.seed === undefined ? 1 : chosen.seed) >>> 0;
@@ -48,6 +50,7 @@ const IronwayGame = (() => {
       rivalActive: chosen.rival !== false,
       rivalHome: null, // the town the rival starts from
       rivalLastBuilt: 0, // the month the rival last built something, counted from the start
+      unlocked: chosen.unlocked === true ? Unlocks.everything() : [], // the features the player has unlocked so far
     };
     state.places = Economy.startPlaces(map, state);
     const towns = map.places.filter((place) => place.kind === 'town');
@@ -112,6 +115,7 @@ const IronwayGame = (() => {
       now = turn.state;
       events.push(...turn.events);
     }
+    Unlocks.check(now, events);
     checkForTheEnd(now, events);
     return now;
   }
@@ -180,7 +184,20 @@ const IronwayGame = (() => {
       accepts: Economy.acceptedCargo(state, station).map((cargo) => ({
         cargo, price: Economy.priceAt(state, station, cargo), trend: Economy.trendAt(state, station, cargo),
       })),
+      reach: Track.reachOf(station), // tiles its catchment stretches
+      catchment: Track.catchmentOf(state, station),
+      holds: Economy.holdsAt(station), // units of each cargo it will hold
+      // Every upgrade there is, and whether this station has it.
+      upgrades: Track.STATION_UPGRADES.map((upgrade) => ({
+        id: upgrade.id, name: upgrade.name, price: upgrade.price, does: upgrade.does,
+        owned: Track.hasUpgrade(station, upgrade.id),
+      })),
     };
+  }
+
+  // The names of the stations on a train's route, in order.
+  function routeNames(state, train) {
+    return train.route.map((id) => State.stationById(state, id).name);
   }
 
   function describeTrain(state, trainId) {
@@ -189,23 +206,59 @@ const IronwayGame = (() => {
     const model = Trains.modelById(train.model);
     const newest = Trains.newestModel(state);
     const where = Trains.position(state, train);
+    const earned = Trains.earnings(state, train);
+    const chance = Trains.breakdownChance(state, train);
+    const serviced = train.serviced !== null && train.serviced !== undefined;
     return {
       id: train.id,
       name: train.name,
       owner: train.owner,
       model,
-      route: train.route.map((id) => State.stationById(state, id).name),
+      route: routeNames(state, train),
+      stops: train.route.slice(), // the station ids, for editing
+      headingFor: State.stationById(state, Trains.headingFor(train)).name, // where it is standing or going next
       load: train.cargo.map((lot) => ({ cargo: lot.cargo, units: lot.units })),
       carried: Trains.carried(train),
       age: Trains.ageInYears(state, train),
       upkeep: Trains.upkeep(state, train),
       value: Trains.value(state, train),
-      earnedThisYear: train.earnedIn === State.date(state).year ? train.earnedThisYear : 0,
-      brokenDays: Math.ceil(train.broken),
+      earnedThisYear: earned.thisYear,
+      earnedLastYear: earned.lastYear,
+      condition: Trains.condition(train), // 'running', 'broken' or 'works'
+      brokenDays: Math.max(0, Math.ceil(train.broken - 1e-9)),
+      worksDays: Math.max(0, Math.ceil((train.works || 0) - 1e-9)), // days left in the works
+      breakdowns: train.breakdowns || 0, // how many times it has broken down
+      breakdownChance: chance, // on any one day
+      breakdownsAYear: chance * DAYS_PER_YEAR, // about how many a year at today's chance
+      serviceCost: Trains.serviceCost(train),
+      lastServiced: serviced ? State.dateOn(train.serviced) : null, // a date, or null for never
+      coveredUntil: Trains.covered(state, train) ? State.dateOn(train.coveredUntil) : null,
       replaceWith: Trains.worthReplacing(state, train) ? newest : null, // null: nothing to gain
       replaceCost: Trains.replaceCost(state, train),
       x: where.x,
       y: where.y,
+    };
+  }
+
+  // Every train a company has, for one list: each with its route, what it is doing and
+  // what it has earned this year, and the totals on top.
+  function describeTrains(state, companyId = 'player') {
+    const trains = state.trains.filter((train) => train.owner === companyId).map((train) => {
+      const where = Trains.position(state, train);
+      return {
+        id: train.id,
+        name: train.name,
+        route: routeNames(state, train),
+        condition: Trains.condition(train),
+        earnedThisYear: Trains.earnings(state, train).thisYear,
+        x: where.x,
+        y: where.y,
+      };
+    });
+    return {
+      count: trains.length,
+      earnedThisYear: trains.reduce((sum, train) => sum + train.earnedThisYear, 0),
+      trains,
     };
   }
 
@@ -220,21 +273,48 @@ const IronwayGame = (() => {
       credit: Finance.credit(state, companyId),
       nextBills: Finance.monthlyCosts(state, companyId),
       prices: Economy.priceList(state),
+      nextUnlock: companyId === 'player' ? Unlocks.next(state) : null, // what opens up next, and what it takes
     };
+  }
+
+  // ---- Features that open up as the player's company grows. The rival is never held back. ----
+
+  function isUnlocked(state, featureId) {
+    return Unlocks.has(state, featureId);
+  }
+
+  function serviceTrain(state, trainId, companyId = 'player') {
+    if (!Unlocks.allowed(state, 'service', companyId)) return State.refuse(state, Unlocks.REFUSAL);
+    return Trains.serviceTrain(state, trainId, companyId);
+  }
+
+  function upgradeStation(state, stationId, upgradeId, companyId = 'player') {
+    if (!Unlocks.allowed(state, upgradeId, companyId)) return State.refuse(state, Unlocks.REFUSAL);
+    return Track.upgradeStation(state, stationId, upgradeId, companyId);
+  }
+
+  function connectStations(state, fromId, toId, companyId = 'player') {
+    if (!Unlocks.allowed(state, 'connect', companyId)) return { ok: false, reason: Unlocks.REFUSAL, tiles: [] };
+    return Track.connectStations(state, fromId, toId, companyId);
   }
 
   return {
     PLAYER_NAME, SPEEDS, SECONDS_PER_MONTH, GOAL, CALENDAR,
     TRACK_COST: Track.TRACK_COST, STATION_PRICE: Track.STATION_PRICE, MODELS: Trains.MODELS,
+    STATION_UPGRADES: Track.STATION_UPGRADES, SERVICE: Trains.SERVICE, CATCHMENT: Land.CATCHMENT,
     RIVAL_NAME: Rival.RIVAL.name,
     createGame, step, pause, resume, setSpeed,
     planTrack: Track.planTrack, buildTrack: Track.buildTrack,
     stationPreview: Track.stationPreview, buildStation: Track.buildStation, shortestPath: Track.shortestPath,
+    upgradeStation, connectStations,
+    planRemoval: Track.planRemoval, removeTrack: Track.removeTrack,
     buyTrain: Trains.buyTrain, sellTrain: Trains.sellTrain, replaceTrain: Trains.replaceTrain,
+    serviceTrain, setStops: Trains.setStops, stopsProblem: Trains.stopsProblem,
+    UNLOCKS: Unlocks.FEATURES, isUnlocked, nextUnlock: Unlocks.next,
     modelsForSale: Trains.modelsForSale, routeProblem: Trains.routeProblem, trainPosition: Trains.position,
     borrow: Finance.borrow, repay: Finance.repay, netWorth: Finance.netWorth,
     date: State.date,
-    describePlace, describeStation, describeTrain, describeMoney,
+    describePlace, describeStation, describeTrain, describeTrains, describeMoney,
   };
 })();
 
