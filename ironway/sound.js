@@ -132,8 +132,7 @@ const IronwaySound = (() => {
       }
     }
     // Only these count as a tap to an iPhone. A finger going down ('pointerdown') does not.
-    const skipSetup = typeof IronwayFlags !== 'undefined' && IronwayFlags.nosound;
-    for (const type of skipSetup ? [] : ['touchend', 'pointerup', 'click', 'keydown']) {
+    for (const type of ['touchend', 'pointerup', 'click', 'keydown']) {
       window.addEventListener(type, unlock, { capture: true, passive: true });
     }
 

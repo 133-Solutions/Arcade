@@ -42,12 +42,13 @@ const IronwayDraw = (() => {
   const MOST_SHARPNESS = 2; // screens sharper than this are drawn at this, to stay smooth
   const ZOOM = { tilesAcrossAtStart: 16, closest: 72 }; // closest is the most pixels a tile may take
   const FLASH_SECONDS = 1.6; // how long a payment stays on the map
-  // The magnifier shown under a held finger: a round window onto the map, about three times closer.
+  // The magnifier shown under a held finger: a round window onto the map, closer up, showing
+  // the tile the finger picks with a few tiles round it, so it is clear where that tile is.
   const LOUPE = {
-    radius: 60, // pixels
-    zoom: 3,
-    smallestTile: 44, // a tile in it is never drawn smaller than this, or larger than biggestTile
-    biggestTile: 96,
+    radius: 96, // pixels
+    tilesAcross: 4, // how many tiles fit across it, when the map is zoomed out
+    leastZoom: 2, // it is always at least this much closer than the map
+    biggestTile: 72, // pixels; a tile in it is never drawn larger than this
     lift: 46, // the gap between the finger and the magnifier's rim
     edge: 6, // it keeps this far inside the map's edges
   };
@@ -433,8 +434,8 @@ const IronwayDraw = (() => {
       const { loupe } = showing;
       const { radius } = LOUPE;
       const centre = loupeCentre(loupe);
-      const scale = Math.max(camera.scale * 1.4,
-        Math.min(LOUPE.biggestTile, Math.max(LOUPE.smallestTile, camera.scale * LOUPE.zoom)));
+      const scale = Math.min(LOUPE.biggestTile,
+        Math.max(camera.scale * LOUPE.leastZoom, (radius * 2) / LOUPE.tilesAcross));
       const usual = { ...camera };
       camera.scale = scale;
       camera.x = loupe.at.x - radius / scale;
@@ -445,6 +446,7 @@ const IronwayDraw = (() => {
       context.clip();
       context.translate(centre.x - radius, centre.y - radius);
       paintScene(state, showing, radius * 2, radius * 2);
+      drawNames();
       context.lineWidth = 3;
       context.strokeStyle = COLOURS.labelEdge;
       context.strokeRect(acrossOf(loupe.tile.x), downOf(loupe.tile.y), scale, scale);
