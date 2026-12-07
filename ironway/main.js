@@ -26,6 +26,14 @@
     { id: 'remove', name: 'Remove', hint: 'Drag over your own track to take it up. You get back half of what it cost.' },
   ];
   const CONDITION_NAMES = { running: 'Running', broken: 'Broken down', works: 'In the works' };
+  const PATTERN_CHOICES = [
+    { id: 'loop', name: 'Loop', says: 'After the last stop it goes on to the first: 1, 2, 3, 1, 2, 3.' },
+    { id: 'back', name: 'Back and forth', says: 'After the last stop it comes back the same way: 1, 2, 3, 2, 1.' },
+  ];
+  const CALLS_CHOICES = [
+    { id: 'listed', name: 'Its stops only', says: 'It passes through your other stations without stopping.' },
+    { id: 'every', name: 'Every station', says: 'It also stops at each of your stations it passes, to load and unload.' },
+  ];
 
   const byId = (id) => document.getElementById(id);
   const canvas = byId('map');
@@ -48,8 +56,9 @@
   let spot = null; // Station mode: the tile tapped for a new station
   let route = []; // Train mode: the station ids tapped so far
   let modelId = null; // Train mode: the model picked, or null for the newest
+  let routeSettings = { pattern: 'loop', calls: 'listed' }; // Train mode: how the new train runs its stops
   let sellAsked = null; // the train whose Sell button has been pressed once
-  let editing = null; // Edit stops: { train, stops } while a train's stops are being changed
+  let editing = null; // Edit stops: { train, stops, pattern, calls } while a train's stops are being changed
   let alerts = []; // what has happened, newest first: { text, kind, train, date }
   let unread = 0; // alerts that arrived since the list was last open
   let alertsOpen = false; // the sheet is showing the alerts list
@@ -499,6 +508,35 @@
       <button type="button" data-do="cancel">Cancel</button></div>`;
   }
 
+  // A route's stops in order, with how it carries on after the last: round again, or back.
+  function routeText(names, pattern) {
+    const safeNames = names.map(safe);
+    return pattern === 'loop' && names.length > 2
+      ? `${safeNames.join(' &rarr; ')} &rarr; ${safeNames[0]}`
+      : safeNames.join(' &harr; ');
+  }
+
+  // The condition bar: how much of the time between services a train has left. Full is just
+  // serviced (or new); empty is due a service, when it breaks down more often.
+  function conditionBar(share) {
+    const percent = Math.round(share * 100);
+    const level = share > 0.5 ? 'good' : share > 0.2 ? 'soon' : 'due';
+    return `<span class="meter" role="img" aria-label="Condition ${percent}%">
+      <span class="meter-label">Condition</span>
+      <span class="meter-track"><span class="meter-fill ${level}" style="width: ${percent}%"></span></span>
+    </span>`;
+  }
+
+  // The two route settings, as two rows of choices, with a line on what the chosen ones do.
+  function settingsChoices(settings) {
+    const row = (choices, action, picked) => `<div class="modes">${choices.map((each) => (
+      `<button type="button" data-do="${action}" data-value="${each.id}" aria-pressed="${each.id === picked}">${each.name}</button>`)).join('')}</div>`;
+    const says = (choices, picked) => choices.find((each) => each.id === picked).says;
+    return `<h3>After the last stop</h3>${row(PATTERN_CHOICES, 'pattern', settings.pattern)}
+      <h3>Stops at</h3>${row(CALLS_CHOICES, 'calls', settings.calls)}
+      <p class="quiet">${says(PATTERN_CHOICES, settings.pattern)} ${says(CALLS_CHOICES, settings.calls)}</p>`;
+  }
+
   // Every one of the player's trains, each a row to tap.
   function trainList() {
     const list = Game.describeTrains(game);
@@ -506,9 +544,10 @@
     if (list.count === 0) return `${html}<p class="quiet">No trains yet.</p>`;
     html += `<p>${plural(list.count, 'train')} &middot; ${money(list.earnedThisYear)} earned this year</p>`;
     const rows = list.trains.map((train) => (
-      `<button type="button" data-do="open-train" data-train="${train.id}">
-        <span class="row-main"><b>${safe(train.name)}</b><span class="quiet">${train.route.map(safe).join(' &rarr; ')}</span></span>
+      `<button type="button" class="train-row" data-do="open-train" data-train="${train.id}">
+        <span class="row-main"><b>${safe(train.name)}</b><span class="quiet">${routeText(train.route, train.pattern)}</span></span>
         <span class="row-side"><span class="${train.condition === 'running' ? 'quiet' : 'warn'}">${CONDITION_NAMES[train.condition]}</span><span>${money(train.earnedThisYear)}</span></span>
+        ${conditionBar(train.serviceShare)}
       </button>`)).join('');
     return `${html}<div class="list">${rows}</div>`;
   }
@@ -523,13 +562,14 @@
       const names = route.map((id) => safe(game.stations.find((station) => station.id === id).name));
       html += `<p>Route: ${names.join(' &rarr; ')}${route.length < 2 ? ' &rarr; &hellip;' : ''}</p>`;
     }
-    const problem = route.length >= 2 ? Game.routeProblem(game, route, 'player') : null;
+    const problem = route.length >= 2 ? Game.routeProblem(game, route, 'player', routeSettings.pattern) : null;
     if (problem) html += `<p class="warn">${safe(sentence(problem))}.</p>`;
     if (models.length > 1) {
       html += `<div class="actions">${models.map((each) => (
         `<button type="button" data-do="model" data-model="${each.id}" aria-pressed="${each === model}">${each.name}</button>`)).join('')}</div>`;
     }
     html += `<p class="quiet">${model.name}: carries ${model.capacity}, ${model.speed} tiles a day, ${money(model.upkeep)} a month to keep.</p>`;
+    if (route.length > 0) html += settingsChoices(routeSettings);
     const canBuy = route.length >= 2 && !problem && game.companies.player.cash >= model.price;
     if (route.length >= 2 && !problem && !canBuy) html += '<p class="warn">Not enough cash for this train.</p>';
     return `${html}<div class="actions">
@@ -594,7 +634,7 @@
       : '<p class="quiet">Nothing. Trains can only load here.</p>';
     const owned = station.upgrades.filter((upgrade) => upgrade.owned);
     // Upgrades that are still locked don't show at all.
-    const offered = station.upgrades.filter((upgrade) => !upgrade.owned && Game.isUnlocked(game, upgrade.id));
+    const offered = station.upgrades.filter((upgrade) => !upgrade.owned && Game.isUnlocked(game, upgrade.unlock));
     let upgrades = '';
     if ((yours && offered.length > 0) || owned.length > 0) {
       upgrades = '<h3>Upgrades</h3>';
@@ -625,10 +665,12 @@
         <button type="button" data-do="stop-down" data-index="${index}" aria-label="Move ${nameOf(id)} down" ${index < stops.length - 1 ? '' : 'disabled'}>&#9660;</button>
         <button type="button" data-do="stop-off" data-index="${index}" aria-label="Take ${nameOf(id)} off">&times;</button>
       </div>`)).join('');
-    const problem = Game.stopsProblem(game, train.id, stops);
+    const settings = { pattern: editing.pattern, calls: editing.calls };
+    const problem = Game.stopsProblem(game, train.id, stops, 'player', settings);
     return `<h2>${safe(train.name)} <small>stops</small></h2>
       <div class="stops">${rows || '<p class="quiet">No stops.</p>'}</div>
       <p class="quiet">Tap a station on the map to add it.</p>
+      ${settingsChoices(settings)}
       ${problem ? `<p class="warn">${safe(sentence(problem))}.</p>` : ''}
       <div class="actions">
         <button type="button" class="main" data-do="save-stops" data-train="${train.id}" ${problem ? 'disabled' : ''}>Save</button>
@@ -653,10 +695,14 @@
     const risk = train.coveredUntil ? 'None while covered'
       : train.breakdownsAYear < 0.95 ? 'Less than 1 breakdown a year'
         : `About ${plural(aYear, 'breakdown')} a year`;
-    html += `<p>${train.route.map(safe).join(' &rarr; ')}</p>`;
+    html += `<p>${routeText(train.route, train.pattern)}</p>`;
+    html += `<p class="meter-line">${conditionBar(train.serviceShare)}
+      <span class="quiet">${train.serviceShare > 0 ? `Service due ${dateText(train.serviceDue)}` : 'Due a service now'}</span></p>`;
     // Your own train shows its buttons before these figures, so a half-open sheet shows them without scrolling.
     const details = `<table class="rows">
         <tr><td>Load</td><td>${load} (${train.carried} of ${train.model.capacity})</td></tr>
+        <tr><td>After the last stop</td><td>${train.pattern === 'loop' ? 'Loops to the first' : 'Comes back'}</td></tr>
+        <tr><td>Stops at</td><td>${train.calls === 'every' ? 'Every station' : 'Its stops only'}</td></tr>
         <tr><td>Age</td><td>${train.age.toFixed(1)} years</td></tr>
         <tr><td>Upkeep</td><td>${money(train.upkeep)} a month</td></tr>
         <tr><td>Value</td><td>${money(train.value)}</td></tr>
@@ -808,7 +854,8 @@
     if (action === 'remove-track' && take(Game.removeTrack(game, removal))) removal = [];
     const index = Number(button.dataset.index);
     if (action === 'edit-stops') {
-      editing = { train, stops: Game.describeTrain(game, train).stops };
+      const now = Game.describeTrain(game, train);
+      editing = { train, stops: now.stops, pattern: now.pattern, calls: now.calls };
       setSheet('half');
     }
     if (action === 'stop-up' || action === 'stop-down') {
@@ -817,7 +864,12 @@
       if (stops[other] !== undefined) [stops[index], stops[other]] = [stops[other], stops[index]];
     }
     if (action === 'stop-off') editing.stops.splice(index, 1);
-    if (action === 'save-stops' && take(Game.setStops(game, train, editing.stops))) {
+    if (action === 'pattern' || action === 'calls') {
+      const settings = editing || routeSettings;
+      settings[action] = button.dataset.value;
+    }
+    if (action === 'save-stops'
+      && take(Game.setStops(game, train, editing.stops, 'player', { pattern: editing.pattern, calls: editing.calls }))) {
       editing = null;
       say('Stops changed.', 'good');
     }
@@ -835,7 +887,7 @@
       return;
     }
     if (action === 'build-station' && take(Game.buildStation(game, spot.x, spot.y))) spot = null;
-    if (action === 'buy-train' && take(Game.buyTrain(game, route, button.dataset.model))) {
+    if (action === 'buy-train' && take(Game.buyTrain(game, route, button.dataset.model, 'player', routeSettings))) {
       route = [];
       say('Train bought. It is on its way.', 'good');
     }
