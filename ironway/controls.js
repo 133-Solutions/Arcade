@@ -1,0 +1,131 @@
+// Controls: turn fingers, the mouse and the keys into "move the map", "zoom", "tapped this tile"
+// and "drew a line across these tiles". They hold no rules and don't know what a tap means:
+// the main file decides that from the tool in use.
+
+const IronwayControls = (() => {
+  // A finger that moves less than this many pixels before lifting is a tap, not a drag,
+  // so moving the map is never mistaken for placing something.
+  const TAP_SLOP = 9;
+  const WHEEL_ZOOM = 0.0016; // how much one unit of wheel movement zooms
+  const KEY_PAN = 60; // pixels the map moves for one press of an arrow key
+  const KEY_ZOOM = 1.25;
+
+  // `drawsLines()` says whether a one-finger drag should draw a line of tiles (Track mode)
+  // instead of moving the map. Two fingers always move and zoom the map.
+  function attach(canvas, view, {
+    drawsLines, onTap, onLineStart, onLineMove, onLineEnd, onLineCancel, onKey,
+  }) {
+    const pointers = new Map(); // pointers that are down on the map, by pointerId
+    let gesture = null; // what the pointers are doing together, from first down to last up
+
+    const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    const spot = (event) => {
+      const box = canvas.getBoundingClientRect();
+      return { x: event.clientX - box.left, y: event.clientY - box.top };
+    };
+
+    canvas.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'mouse' && event.button > 2) return;
+      try { canvas.setPointerCapture(event.pointerId); } catch (error) { /* an old browser; drags still work */ }
+      pointers.set(event.pointerId, spot(event));
+      if (pointers.size === 1) {
+        // Holding Shift, or the right or middle button, moves the map even in Track mode.
+        const moveOnly = event.shiftKey || event.button !== 0;
+        gesture = {
+          kind: 'pending', // becomes 'pan', 'line' or 'pinch' once it's clear which
+          start: spot(event),
+          startedAt: { clientX: event.clientX, clientY: event.clientY },
+          moved: false,
+          manyFingers: false,
+          line: drawsLines() && !moveOnly,
+        };
+      } else if (gesture) {
+        // A second finger: this is a pinch from now on, and any line being drawn is put back.
+        if (gesture.kind === 'line') onLineCancel();
+        gesture.kind = 'pinch';
+        gesture.manyFingers = true;
+      }
+    });
+
+    canvas.addEventListener('pointermove', (event) => {
+      const before = pointers.get(event.pointerId);
+      if (!before || !gesture) return;
+      const now = spot(event);
+      if (pointers.size >= 2) {
+        const [first, second] = [...pointers.keys()];
+        const other = pointers.get(event.pointerId === first ? second : first);
+        const oldMiddle = midpoint(before, other);
+        const newMiddle = midpoint(now, other);
+        const oldGap = gap(before, other);
+        const newGap = gap(now, other);
+        pointers.set(event.pointerId, now);
+        view.panBy(newMiddle.x - oldMiddle.x, newMiddle.y - oldMiddle.y);
+        if (oldGap > 0 && newGap > 0) view.zoomAt(newGap / oldGap, newMiddle.x, newMiddle.y);
+        return;
+      }
+      pointers.set(event.pointerId, now);
+      if (gesture.kind === 'pinch') return; // one finger left over from a pinch does nothing more
+      if (gesture.kind === 'pending') {
+        if (gap(now, gesture.start) < TAP_SLOP) return;
+        gesture.moved = true;
+        gesture.kind = gesture.line ? 'line' : 'pan';
+        if (gesture.kind === 'line') {
+          onLineStart(view.toMap(gesture.startedAt));
+        } else {
+          view.panBy(now.x - gesture.start.x, now.y - gesture.start.y);
+          return;
+        }
+      }
+      if (gesture.kind === 'line') onLineMove(view.toMap(event));
+      else view.panBy(now.x - before.x, now.y - before.y);
+    });
+
+    function lift(event, cancelled) {
+      if (!pointers.has(event.pointerId)) return;
+      pointers.delete(event.pointerId);
+      if (pointers.size > 0 || !gesture) return;
+      const finished = gesture;
+      gesture = null;
+      if (finished.kind === 'line') {
+        if (cancelled) onLineCancel();
+        else onLineEnd();
+      } else if (!cancelled && finished.kind === 'pending' && !finished.moved && !finished.manyFingers) {
+        onTap(view.toMap(event));
+      }
+    }
+    canvas.addEventListener('pointerup', (event) => lift(event, false));
+    canvas.addEventListener('pointercancel', (event) => lift(event, true));
+
+    canvas.addEventListener('wheel', (event) => {
+      event.preventDefault(); // the wheel zooms the map instead of scrolling the page
+      const at = spot(event);
+      const amount = event.deltaMode === 1 ? event.deltaY * 30 : event.deltaY;
+      view.zoomAt(Math.exp(-amount * WHEEL_ZOOM), at.x, at.y);
+    }, { passive: false });
+
+    // Belt and braces with the page's touch-action: a slide on the map never scrolls or bounces the page,
+    // and the right mouse button moves the map instead of opening a menu.
+    canvas.addEventListener('touchmove', (event) => event.preventDefault(), { passive: false });
+    canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+
+    window.addEventListener('keydown', (event) => {
+      if (event.target instanceof HTMLElement && event.target.closest('button, a')
+        && (event.key === ' ' || event.key === 'Enter')) return; // let a focused button be pressed
+      const middle = { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 };
+      const pans = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+      if (event.key in pans) {
+        view.panBy(pans[event.key][0] * KEY_PAN, pans[event.key][1] * KEY_PAN);
+      } else if (event.key === '+' || event.key === '=') {
+        view.zoomAt(KEY_ZOOM, middle.x, middle.y);
+      } else if (event.key === '-') {
+        view.zoomAt(1 / KEY_ZOOM, middle.x, middle.y);
+      } else if (!onKey(event.key)) {
+        return;
+      }
+      event.preventDefault(); // stops Space and the arrows scrolling the page
+    });
+  }
+
+  return { attach };
+})();
