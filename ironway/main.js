@@ -5,8 +5,10 @@
   const Game = IronwayGame;
   const LONGEST_STEP = 0.1; // seconds; a slow frame never moves the game further than this
   const PANEL_REFRESH = 0.25; // seconds between refreshes of an open panel
-  const NOTICE_SECONDS = 5;
-  const TAP_NOTICE_SECONDS = 8; // a notice that can be tapped stays a little longer
+  const SAY_SECONDS = 3.5; // how long the one line that answers the player stays up
+  const MOST_ALERTS = 30; // the alerts list keeps this many, newest first
+  const SHEET_TAP = { half: 'tall', tall: 'collapsed', collapsed: 'half' }; // what a tap on the handle does
+  const SHEET_DRAG_SLOP = 6; // pixels the handle moves before it counts as a drag
   const LONGEST_PLAN = 150; // tiles in one planned line of track
   const TRAIN_REACH = 0.9; // a tap this close to a train (in tiles) picks the train
   const CARGO_NAMES = { passengers: 'Passengers', grain: 'Grain', ore: 'Ore', food: 'Food', goods: 'Goods' };
@@ -28,6 +30,7 @@
   const byId = (id) => document.getElementById(id);
   const canvas = byId('map');
   const panel = byId('panel');
+  const sheet = byId('sheet');
   const view = IronwayDraw.createView(canvas);
   const sound = IronwaySound.create();
 
@@ -46,6 +49,13 @@
   let route = []; // Train mode: the station ids tapped so far
   let modelId = null; // Train mode: the model picked, or null for the newest
   let sellAsked = null; // the train whose Sell button has been pressed once
+  let editing = null; // Edit stops: { train, stops } while a train's stops are being changed
+  let alerts = []; // what has happened, newest first: { text, kind, train, date }
+  let unread = 0; // alerts that arrived since the list was last open
+  let alertsOpen = false; // the sheet is showing the alerts list
+  let said = null; // the one line answering the player: { age }
+  let sheetSize = 'half'; // 'collapsed', 'half' or 'tall'
+  let loupe = null; // the magnifier under a held finger: { at, tile, pixelX, pixelY }
   let flashes = []; // payments rising off the map
   let clock = 0; // seconds since the page opened, for blinking
   let landChanged = false;
@@ -67,23 +77,57 @@
   const dateText = (date) => `${MONTH_NAMES[date.month - 1]} ${date.day}, Year ${date.year}`;
   const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-  // Shows an announcement over the map for a few seconds.
-  // With `onTap` it is a button: tapping it runs that and takes the notice away.
-  function notice(text, kind = '', onTap = null) {
-    const box = byId('notices');
-    const line = document.createElement(onTap ? 'button' : 'div');
-    line.className = `notice ${kind}${onTap ? ' tappable' : ''}`;
+  // Answers something the player just did, in one line over the map for a few seconds.
+  // A new line takes the place of the last, so they never stack.
+  function say(text, kind = '') {
+    const line = byId('says');
     line.textContent = text;
-    if (onTap) {
-      line.type = 'button';
-      line.addEventListener('click', () => {
-        line.remove();
-        onTap();
-      });
-    }
-    box.appendChild(line);
-    while (box.children.length > 3) box.firstChild.remove();
-    setTimeout(() => line.remove(), (onTap ? TAP_NOTICE_SECONDS : NOTICE_SECONDS) * 1000);
+    line.className = `says ${kind}`;
+    line.hidden = false;
+    said = { age: 0 };
+  }
+
+  // Files news the player didn't ask for (a breakdown, the rival, something new) under the
+  // alerts badge. With a train, tapping the alert in the list opens that train.
+  function alert(text, kind = '', train = null) {
+    alerts.unshift({ text, kind, train, date: Game.date(game) });
+    alerts.length = Math.min(alerts.length, MOST_ALERTS);
+    if (!alertsOpen) unread += 1;
+    refreshBadge();
+  }
+
+  function refreshBadge() {
+    const badge = byId('alerts');
+    const count = byId('alert-count');
+    badge.hidden = alerts.length === 0 || !game || game.phase !== 'playing';
+    badge.classList.toggle('unread', unread > 0);
+    badge.setAttribute('aria-label', unread > 0 ? `Alerts: ${unread} new` : 'Alerts');
+    count.hidden = unread === 0;
+    count.textContent = String(unread);
+  }
+
+  function openAlerts() {
+    if (!game || game.phase !== 'playing') return;
+    alertsOpen = true;
+    unread = 0;
+    editing = null;
+    refreshBadge();
+    setSheet('half');
+    refreshPanel();
+  }
+
+  // ---- The bottom sheet's size ----
+
+  function setSheet(size) {
+    sheetSize = size;
+    sheet.dataset.size = size;
+    sheet.style.height = '';
+    sheet.classList.remove('dragging');
+  }
+
+  // Opens a collapsed sheet again when something new needs showing.
+  function needSheet() {
+    if (sheetSize === 'collapsed') setSheet('half');
   }
 
   // Switches to Look, opens a train's info and puts the train in the middle of the map.
@@ -91,7 +135,7 @@
     if (!game || game.phase !== 'playing') return;
     const train = Game.describeTrain(game, id);
     if (!train) {
-      notice('That train is gone.');
+      say('That train is gone.');
       return;
     }
     setTool('look');
@@ -107,7 +151,7 @@
   // or says why it was refused. Returns whether it worked.
   function take(result) {
     if (!result.ok) {
-      notice(`${sentence(result.reason)}.`, 'warning');
+      say(`${sentence(result.reason)}.`, 'warning');
       sound.play('refused');
       return false;
     }
@@ -128,7 +172,7 @@
       if (event.type === 'stationBuilt' && mine) sound.play('stationBuilt');
       if (event.type === 'stationUpgraded' && mine) sound.play('stationBuilt');
       if (event.type === 'trainServiced' && mine) sound.play('trackBuilt'); // hammers in the works
-      if (event.type === 'stationBuilt' && !mine) notice(`${rival} built a station at ${event.name}.`, 'rival');
+      if (event.type === 'stationBuilt' && !mine) alert(`${rival} built a station at ${event.name}.`, 'rival');
       if ((event.type === 'trainBought' || event.type === 'trainReplaced') && mine) sound.play('trainBought');
       if (event.type === 'trainArrived' && mine) sound.play('trainArrived');
       if (event.type === 'cargoDelivered' && mine) {
@@ -140,19 +184,24 @@
       if (event.type === 'breakdown' && mine) {
         sound.play('breakdown');
         const train = game.trains.find((each) => each.id === event.train);
-        notice(`${train ? train.name : 'A train'} has broken down for ${event.days} days. Tap to see it.`,
-          'warning', () => jumpToTrain(event.train));
+        alert(`${train ? train.name : 'A train'} has broken down for ${event.days} days.`, 'warning', event.train);
       }
       if (event.type === 'cashWarning' && mine) {
         sound.play('cashWarning');
-        notice('Cash is below zero. Borrow or sell before the month ends, or the company goes bankrupt.', 'warning');
+        alert('Cash is below zero. Borrow or sell before the month ends, or the company goes bankrupt.', 'warning');
         setTool('money');
+        say('Cash is below zero. Borrow or sell something.', 'warning');
       }
-      if (event.type === 'bankrupt' && !mine) notice(`${rival} has gone bankrupt.`, 'rival');
+      if (event.type === 'bankrupt' && !mine) alert(`${rival} has gone bankrupt.`, 'rival');
+      if (event.type === 'unlocked' && mine) {
+        sound.play('newModel');
+        alert(`New: ${event.name}. ${event.says}`, 'good');
+        say(`New: ${event.name}.`, 'good');
+      }
       if (event.type === 'newModel') {
         sound.play('newModel');
         const model = Game.MODELS.find((each) => each.id === event.model);
-        notice(`New train on sale: the ${model.name}. Faster, carries ${model.capacity}, costs ${money(model.price)}.`, 'good');
+        alert(`New train on sale: the ${model.name}. Faster, carries ${model.capacity}, costs ${money(model.price)}.`, 'good');
       }
       if (event.type === 'gameWon') {
         sound.play('win');
@@ -183,6 +232,10 @@
     chosen = null;
     clearChoices();
     sellAsked = null;
+    editing = null;
+    alertsOpen = false;
+    if (trackMode === 'connect' && game && !Game.isUnlocked(game, 'connect')) trackMode = 'straight';
+    setSheet('half');
     for (const button of document.querySelectorAll('.tools button')) {
       button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
     }
@@ -239,18 +292,23 @@
     lastChosen = { x: at.x, y: at.y };
   }
 
-  function moveLine(at) {
+  function moveLine(at, byFinger) {
     if (trackMode === 'remove') chooseForRemoval(at);
     else if (trackMode === 'straight') straightenPlan(at);
     else extendPlan(at);
+    // Under a finger the magnifier follows the end of the line (or, taking track up, the finger).
+    const end = trackMode === 'remove' ? at : plan[plan.length - 1] || at;
+    loupe = byFinger
+      ? { at: { x: end.x + 0.5, y: end.y + 0.5 }, tile: { x: end.x, y: end.y }, pixelX: at.pixelX, pixelY: at.pixelY }
+      : null;
     refreshPanel();
   }
 
-  function startLine(at) {
+  function startLine(at, byFinger) {
     if (trackMode === 'remove') {
       removalBeforeStroke = removal.slice();
       lastChosen = null;
-      moveLine(at);
+      moveLine(at, byFinger);
       return;
     }
     planBeforeStroke = plan.slice();
@@ -258,26 +316,26 @@
     const joinsOn = last && Math.abs(last.x - at.x) + Math.abs(last.y - at.y) <= 1;
     if (!joinsOn) plan = [{ x: at.x, y: at.y }]; // a drag from somewhere new starts a new line
     strokeBase = plan.slice();
-    moveLine(at);
+    moveLine(at, byFinger);
   }
 
   // Connect mode: the first tap picks a station, the second plans the cheapest line to it.
   function tappedToConnect(at) {
     const station = stationAt(at.x, at.y);
     if (!station || station.owner !== 'player') {
-      notice('Tap one of your own stations.');
+      say('Tap one of your own stations.');
     } else if (joining === null) {
       joining = station.id;
       plan = [];
     } else if (joining === station.id) {
-      notice('Tap a different station.');
+      say('Tap a different station.');
     } else {
       const found = Game.connectStations(game, joining, station.id);
       joining = null;
       if (found.ok) {
         plan = found.tiles;
       } else {
-        notice(`${sentence(found.reason)}.`, 'warning');
+        say(`${sentence(found.reason)}.`, 'warning');
         sound.play('refused');
       }
     }
@@ -288,14 +346,26 @@
     const already = removal.findIndex((tile) => tile.x === at.x && tile.y === at.y);
     if (already !== -1) removal.splice(already, 1);
     else if (game.track[at.y * game.map.width + at.x] === 'player') removal.push({ x: at.x, y: at.y });
-    else notice('Tap or drag over your own track.');
+    else say('Tap or drag over your own track.');
   }
 
   // ---- Taps on the map ----
 
+  // Edit stops: a tap on one of the player's stations adds it to the end of the list.
+  function tappedToAddStop(at) {
+    const station = stationAt(at.x, at.y);
+    if (!station || station.owner !== 'player') say('Tap one of your own stations.');
+    else if (editing.stops[editing.stops.length - 1] === station.id) say('That is already the last stop.');
+    else editing.stops.push(station.id);
+  }
+
   function tapped(at) {
     if (game.phase !== 'playing') return;
-    if (tool === 'track' && trackMode === 'connect') {
+    alertsOpen = false;
+    needSheet();
+    if (tool === 'look' && editing) {
+      tappedToAddStop(at);
+    } else if (tool === 'track' && trackMode === 'connect') {
       tappedToConnect(at);
     } else if (tool === 'track' && trackMode === 'remove') {
       tappedToRemove(at);
@@ -304,7 +374,7 @@
     } else if (tool === 'train') {
       const station = stationAt(at.x, at.y);
       if (!station || station.owner !== 'player') {
-        notice('Tap one of your own stations.');
+        say('Tap one of your own stations.');
       } else if (route[route.length - 1] !== station.id) {
         route.push(station.id);
       }
@@ -381,7 +451,9 @@
 
   function trackPanel() {
     const mode = TRACK_MODES.find((each) => each.id === trackMode);
-    const modes = `<div class="modes" role="group" aria-label="Track tools">${TRACK_MODES.map((each) => (
+    // Connect only shows once it is unlocked.
+    const offered = TRACK_MODES.filter((each) => each.id !== 'connect' || Game.isUnlocked(game, 'connect'));
+    const modes = `<div class="modes" role="group" aria-label="Track tools">${offered.map((each) => (
       `<button type="button" data-do="track-mode" data-mode="${each.id}" aria-pressed="${each === mode}">${each.name}</button>`)).join('')}</div>`;
     const chosenHere = trackMode === 'remove' ? removePanel() : plannedTrack();
     if (chosenHere) return modes + chosenHere;
@@ -393,7 +465,7 @@
     const prices = trackMode === 'remove'
       ? 'Track under a station, or track a train needs for its route, has to stay.'
       : `Flat land ${money(Game.TRACK_COST.flat)} a tile, hills ${money(Game.TRACK_COST.hill)}, bridges over rivers ${money(Game.TRACK_COST.bridge)}.`;
-    return `${modes}<p>${mode.hint}</p><p class="quiet">${prices} Two fingers (or Shift and drag) move the map.</p>`;
+    return `${modes}<p>${mode.hint}</p><p class="quiet">${prices} Two fingers move the map.</p>`;
   }
 
   function stationPanel() {
@@ -460,7 +532,21 @@
       `<tr><td>${CARGO_NAMES[each.cargo]}</td>
         <td>${safe(each.best.name)} ${price(each.best.price)} ${arrow(each.best.trend)}<br>
         <span class="quiet">${safe(each.worst.name)} ${price(each.worst.price)} ${arrow(each.worst.trend)}</span></td></tr>`)).join('');
+    const date = Game.date(game);
+    const left = date.yearsLeft >= 1 ? `${date.yearsLeft.toFixed(1)} years left` : `${plural(Math.ceil(date.yearsLeft * 12), 'month')} left`;
+    const next = facts.nextUnlock;
+    const names = next ? next.features.map((feature) => safe(feature.name)) : [];
+    const unlock = next
+      ? `<h3>Next to unlock</h3>
+        <p><b>${names.join(' and ')}</b> <span class="quiet">at ${safe(next.needs)}.</span></p>`
+      : '';
     return `<h2>Money</h2>
+      <h3>The race to ${shortMoney(Game.GOAL.target)} <span class="quiet">&middot; ${left}</span></h3>
+      <table class="rows">
+        <tr><td>Ironway is worth</td><td>${money(facts.netWorth)}</td></tr>
+        <tr><td>${safe(game.companies.rival.name)}</td><td>${money(Game.netWorth(game, 'rival'))}</td></tr>
+      </table>
+      ${unlock}
       <h3>Last month</h3>
       <table class="rows">
         <tr><td>Income from deliveries</td><td>${money(lastMonth.income)}</td></tr>
@@ -495,9 +581,10 @@
       ? `<table class="rows">${cargoRows(station.accepts)}</table>`
       : '<p class="quiet">Nothing. Trains can only load here.</p>';
     const owned = station.upgrades.filter((upgrade) => upgrade.owned);
-    const offered = station.upgrades.filter((upgrade) => !upgrade.owned);
+    // Upgrades that are still locked don't show at all.
+    const offered = station.upgrades.filter((upgrade) => !upgrade.owned && Game.isUnlocked(game, upgrade.id));
     let upgrades = '';
-    if (yours || owned.length > 0) {
+    if ((yours && offered.length > 0) || owned.length > 0) {
       upgrades = '<h3>Upgrades</h3>';
       upgrades += owned.length > 0
         ? `<div class="chips">${owned.map((upgrade) => `<span class="chip">${upgrade.name}</span>`).join('')}</div>`
@@ -516,15 +603,38 @@
       <h3>Accepts</h3>${accepts}${upgrades}`;
   }
 
+  // Edit stops: the stops in order, each with buttons to move it up or down or take it off.
+  function editStops(train) {
+    const { stops } = editing;
+    const nameOf = (id) => safe(game.stations.find((station) => station.id === id).name);
+    const rows = stops.map((id, index) => (
+      `<div class="stop"><span class="quiet">${index + 1}</span><span class="stop-name">&nbsp;${nameOf(id)}</span>
+        <button type="button" data-do="stop-up" data-index="${index}" aria-label="Move ${nameOf(id)} up" ${index > 0 ? '' : 'disabled'}>&#9650;</button>
+        <button type="button" data-do="stop-down" data-index="${index}" aria-label="Move ${nameOf(id)} down" ${index < stops.length - 1 ? '' : 'disabled'}>&#9660;</button>
+        <button type="button" data-do="stop-off" data-index="${index}" aria-label="Take ${nameOf(id)} off">&times;</button>
+      </div>`)).join('');
+    const problem = Game.stopsProblem(game, train.id, stops);
+    return `<h2>${safe(train.name)} <small>stops</small></h2>
+      <div class="stops">${rows || '<p class="quiet">No stops.</p>'}</div>
+      <p class="quiet">Tap a station on the map to add it.</p>
+      ${problem ? `<p class="warn">${safe(sentence(problem))}.</p>` : ''}
+      <div class="actions">
+        <button type="button" class="main" data-do="save-stops" data-train="${train.id}" ${problem ? 'disabled' : ''}>Save</button>
+        <button type="button" data-do="cancel-stops">Cancel</button></div>
+      <p class="quiet">Changing stops is free. The train finishes the leg it is on first.</p>`;
+  }
+
   function trainInfo(id) {
     const train = Game.describeTrain(game, id);
     if (!train) return '';
     const yours = train.owner === 'player';
+    if (editing && editing.train === id && yours) return editStops(train);
+    const canService = Game.isUnlocked(game, 'service'); // servicing shows once it is unlocked
     const load = train.load.length > 0
       ? train.load.map((lot) => `${lot.units} ${CARGO_NAMES[lot.cargo].toLowerCase()}`).join(', ')
       : 'empty';
     let html = `<h2>${safe(train.name)} <small class="owner-${train.owner}">${yours ? 'yours' : safe(game.companies.rival.name)}</small></h2>`;
-    if (train.condition === 'broken') html += `<p class="warn">Broken down: ${plural(train.brokenDays, 'more day')}.${yours ? ' A service gets it going in 2.' : ''}</p>`;
+    if (train.condition === 'broken') html += `<p class="warn">Broken down: ${plural(train.brokenDays, 'more day')}.${yours && canService ? ' A service gets it going in 2.' : ''}</p>`;
     if (train.condition === 'works') html += `<p class="warn">In the works: ${plural(train.worksDays, 'more day')}.</p>`;
     // About how many breakdowns a year, at today's chance.
     const aYear = Math.round(train.breakdownsAYear);
@@ -543,23 +653,27 @@
       <h3>History</h3>
       <table class="rows">
         <tr><td>Breakdowns so far</td><td>${train.breakdowns}</td></tr>
-        <tr><td>Last serviced</td><td>${train.lastServiced ? dateText(train.lastServiced) : 'never'}</td></tr>
+        ${canService || train.lastServiced ? `<tr><td>Last serviced</td><td>${train.lastServiced ? dateText(train.lastServiced) : 'never'}</td></tr>` : ''}
         <tr><td>Earned this year</td><td>${money(train.earnedThisYear)}</td></tr>
         <tr><td>Earned last year</td><td>${money(train.earnedLastYear)}</td></tr>
       </table>`;
     if (!yours) return html;
     const cash = game.companies.player.cash;
-    const canService = train.condition !== 'works' && cash >= train.serviceCost;
+    const serviceNow = train.condition !== 'works' && cash >= train.serviceCost;
     const replaceName = train.replaceWith && train.replaceWith.id !== train.model.id
       ? `Upgrade to ${train.replaceWith.name}` : `Replace with a new ${train.model.name}`;
     const replace = train.replaceWith
       ? `<button type="button" data-do="replace" data-train="${id}" ${cash >= train.replaceCost ? '' : 'disabled'}>${replaceName} ${money(train.replaceCost)}</button>`
       : '';
+    const service = canService
+      ? `<button type="button" class="main" data-do="service" data-train="${id}" ${serviceNow ? '' : 'disabled'}>Service ${money(train.serviceCost)}</button>`
+      : '';
     return `${html}<div class="actions">
-      <button type="button" class="main" data-do="service" data-train="${id}" ${canService ? '' : 'disabled'}>Service ${money(train.serviceCost)}</button>
+      ${service}
+      <button type="button" data-do="edit-stops" data-train="${id}">Edit stops</button>
       ${replace}
       <button type="button" class="${sellAsked === id ? 'danger' : ''}" data-do="sell" data-train="${id}">${sellAsked === id ? 'Tap again to sell' : `Sell for ${money(train.value)}`}</button></div>
-      <p class="quiet">A service takes ${Game.SERVICE.days} days, then the train can't break down for ${Game.SERVICE.coverDays} days.</p>`;
+      ${canService ? `<p class="quiet">A service takes ${Game.SERVICE.days} days, then the train can't break down for ${Game.SERVICE.coverDays} days.</p>` : ''}`;
   }
 
   function placeInfo(id) {
@@ -581,8 +695,21 @@
     return html;
   }
 
+  // The alerts list, newest first. A breakdown is a row to tap, which opens its train.
+  function alertsPanel() {
+    const rows = alerts.map((each) => {
+      const words = `<span class="row-main"><span>${safe(each.text)}</span><span class="quiet">${dateText(each.date)}</span></span>`;
+      return each.train === null
+        ? `<div class="row">${words}</div>`
+        : `<button type="button" data-do="open-train" data-train="${each.train}">${words}<span class="row-side quiet">See train</span></button>`;
+    }).join('');
+    return `<h2>Alerts</h2>${rows ? `<div class="list">${rows}</div>` : '<p class="quiet">Nothing yet.</p>'}`;
+  }
+
   function panelHtml() {
     if (!game || game.phase !== 'playing') return '';
+    if (editing && !game.trains.some((train) => train.id === editing.train)) editing = null; // the train is gone
+    if (alertsOpen) return '<button type="button" class="close" data-do="close" aria-label="Close">&times;</button>' + alertsPanel();
     if (tool === 'track') return trackPanel();
     if (tool === 'station') return stationPanel();
     if (tool === 'train') return trainPanel();
@@ -601,9 +728,57 @@
     panelShown = html;
     const scrolled = panel.scrollTop; // a refresh keeps the panel where the player had scrolled it
     panel.innerHTML = html;
-    panel.hidden = html === '';
+    if (sheet.hidden && html !== '') setSheet('half'); // a sheet that opens, opens half-height
+    sheet.hidden = html === '';
     panel.scrollTop = scrolled;
+    // The collapsed strip says what the sheet is holding: its heading, or the tool's name.
+    const heading = /<h2>(.*?)<\/h2>/.exec(html);
+    byId('sheet-title').textContent = alertsOpen ? 'Alerts' : heading && tool !== 'train'
+      ? heading[1].replace(/<small.*?<\/small>/g, '').replace(/<[^>]+>/g, '').trim().replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+      : sentence(tool);
   }
+
+  // The handle: drag it to size the sheet, or tap it to step between half, tall and collapsed.
+  let sheetDrag = null;
+  const handle = byId('handle');
+  handle.addEventListener('pointerdown', (event) => {
+    try { handle.setPointerCapture(event.pointerId); } catch (error) { /* an old browser; taps still work */ }
+    sheetDrag = { from: event.clientY, height: sheet.getBoundingClientRect().height, moved: false };
+  });
+  handle.addEventListener('pointermove', (event) => {
+    if (!sheetDrag) return;
+    const pulled = sheetDrag.from - event.clientY;
+    if (!sheetDrag.moved && Math.abs(pulled) < SHEET_DRAG_SLOP) return;
+    sheetDrag.moved = true;
+    sheet.classList.add('dragging');
+    sheet.dataset.size = 'half'; // so the panel shows while a collapsed sheet is pulled up
+    sheet.style.height = `${Math.max(44, Math.min(window.innerHeight * 0.75, sheetDrag.height + pulled))}px`;
+  });
+  function dropSheet(event, cancelled) {
+    if (!sheetDrag) return;
+    const drag = sheetDrag;
+    sheetDrag = null;
+    if (cancelled) {
+      setSheet(sheetSize);
+    } else if (!drag.moved) {
+      setSheet(SHEET_TAP[sheetSize]);
+    } else {
+      // Let go: settle on whichever size is nearest.
+      const height = drag.height + drag.from - event.clientY;
+      const tall = window.innerHeight * 0.34;
+      setSheet(height < 100 ? 'collapsed' : height > tall + 60 ? 'tall' : 'half');
+    }
+  }
+  handle.addEventListener('pointerup', (event) => dropSheet(event, false));
+  handle.addEventListener('pointercancel', (event) => dropSheet(event, true));
+  handle.addEventListener('click', (event) => {
+    if (event.detail === 0) setSheet(SHEET_TAP[sheetSize]); // pressed from the keyboard
+  });
+
+  byId('alerts').addEventListener('click', openAlerts);
+  byId('race').addEventListener('click', () => {
+    if (game && game.phase === 'playing') setTool('money');
+  });
 
   panel.addEventListener('pointerdown', () => { panelHeld = true; });
   for (const type of ['pointerup', 'pointercancel']) {
@@ -617,6 +792,22 @@
     const train = Number(button.dataset.train);
     if (action === 'build-track' && take(Game.buildTrack(game, plan))) plan = [];
     if (action === 'remove-track' && take(Game.removeTrack(game, removal))) removal = [];
+    const index = Number(button.dataset.index);
+    if (action === 'edit-stops') {
+      editing = { train, stops: Game.describeTrain(game, train).stops };
+      setSheet('half');
+    }
+    if (action === 'stop-up' || action === 'stop-down') {
+      const other = index + (action === 'stop-up' ? -1 : 1);
+      const { stops } = editing;
+      if (stops[other] !== undefined) [stops[index], stops[other]] = [stops[other], stops[index]];
+    }
+    if (action === 'stop-off') editing.stops.splice(index, 1);
+    if (action === 'save-stops' && take(Game.setStops(game, train, editing.stops))) {
+      editing = null;
+      say('Stops changed.', 'good');
+    }
+    if (action === 'cancel-stops') editing = null;
     if (action === 'track-mode') {
       trackMode = button.dataset.mode;
       joining = null;
@@ -632,7 +823,7 @@
     if (action === 'build-station' && take(Game.buildStation(game, spot.x, spot.y))) spot = null;
     if (action === 'buy-train' && take(Game.buyTrain(game, route, button.dataset.model))) {
       route = [];
-      notice('Train bought. It is on its way.', 'good');
+      say('Train bought. It is on its way.', 'good');
     }
     if (action === 'model') modelId = button.dataset.model;
     if (action === 'cancel') clearChoices();
@@ -649,8 +840,13 @@
     }
     if (action === 'replace') take(Game.replaceTrain(game, train));
     if (action === 'close') {
-      if (tool === 'money') setTool('look');
-      chosen = null;
+      if (alertsOpen) {
+        alertsOpen = false;
+      } else {
+        if (tool === 'money') setTool('look');
+        chosen = null;
+        editing = null;
+      }
     }
     refreshPanel();
   });
@@ -668,31 +864,30 @@
     const date = Game.date(game);
     const worth = Game.netWorth(game, 'player');
     const rivalWorth = Game.netWorth(game, 'rival');
-    const left = date.yearsLeft;
-    show('date', `${MONTH_NAMES[date.month - 1]} ${date.day}, Year ${date.year}`);
-    show('years-left', left >= 1 ? `${left.toFixed(1)} years left` : `${Math.ceil(left * 12)} months left`);
+    show('date', dateText(date));
     show('cash', money(game.companies.player.cash));
-    show('worth', money(worth));
-    show('rival-worth', money(rivalWorth));
+    show('speed', `${game.speed}x`);
+    const race = `The race to ${shortMoney(Game.GOAL.target)}: Ironway ${money(worth)}, ${game.companies.rival.name} ${money(rivalWorth)}. Opens Money.`;
+    if (shown.race !== race) byId('race').setAttribute('aria-label', shown.race = race);
     byId('cash').classList.toggle('warn', game.companies.player.cash < 0);
     const width = (amount) => `${Math.max(0, Math.min(100, (amount / Game.GOAL.target) * 100)).toFixed(1)}%`;
     if (shown.worthBar !== width(worth)) byId('worth-bar').style.width = shown.worthBar = width(worth);
     if (shown.rivalBar !== width(rivalWorth)) byId('rival-bar').style.width = shown.rivalBar = width(rivalWorth);
     const running = game.phase === 'playing' && !game.paused;
     byId('pause').setAttribute('aria-pressed', String(!running));
-    for (const button of document.querySelectorAll('.speeds [data-speed]')) {
-      button.setAttribute('aria-pressed', String(running && Number(button.dataset.speed) === game.speed));
-    }
+    byId('pause').setAttribute('aria-label', running ? 'Pause' : 'Play');
     byId('paused').hidden = running || game.phase !== 'playing' || !byId('curtain').hidden;
   }
 
   byId('pause').addEventListener('click', () => setPaused(!game.paused));
-  for (const button of document.querySelectorAll('.speeds [data-speed]')) {
-    button.addEventListener('click', () => {
-      game = Game.setSpeed(game, Number(button.dataset.speed)).state;
-      setPaused(false);
-    });
-  }
+  // The speed button steps 1x, 2x, 4x and round again. Pressed while paused, it only sets the game going.
+  byId('speed').addEventListener('click', () => {
+    if (!game.paused) {
+      const next = Game.SPEEDS[(Game.SPEEDS.indexOf(game.speed) + 1) % Game.SPEEDS.length];
+      game = Game.setSpeed(game, next).state;
+    }
+    setPaused(false);
+  });
   for (const button of document.querySelectorAll('.tools button')) {
     button.addEventListener('click', () => setTool(button.dataset.tool === tool && tool !== 'look' ? 'look' : button.dataset.tool));
   }
@@ -721,6 +916,7 @@
         <li><b>Train:</b> tap two or more stations, then Buy.</li>
       </ol>
       <p class="quiet">Farms feed mills and mines feed steelworks; towns want passengers, food and goods. Longer trips pay more.</p>
+      <p class="quiet">Hold a finger on the map for a magnifier. More tools open up as your railroad grows.</p>
       <button type="button" data-do="start">Start</button>`);
   }
 
@@ -745,6 +941,8 @@
         ${rival}: ${money(Game.netWorth(game, 'rival'))}</p>
       <button type="button" data-do="again">Play again</button>`);
     setTool('look');
+    loupe = null;
+    refreshBadge();
   }
 
   byId('card').addEventListener('click', (event) => {
@@ -764,9 +962,14 @@
     game = Game.pause(Game.createGame(seed)).state;
     flashes = [];
     modelId = null;
+    alerts = [];
+    unread = 0;
+    trackMode = 'straight';
+    loupe = null;
+    byId('says').hidden = true;
+    said = null;
+    refreshBadge();
     view.paintLand(game);
-    byId('rival-name').textContent = game.companies.rival.name;
-    byId('target').textContent = shortMoney(Game.GOAL.target);
     setTool('look');
     showStart();
   }
@@ -782,12 +985,21 @@
     onLineEnd: () => {
       // A wobble that never left its tile plans nothing.
       if (trackMode !== 'remove' && plan.length < 2) plan = planBeforeStroke;
+      loupe = null;
+      needSheet(); // the line's cost and its Build button
       refreshPanel();
     },
     onLineCancel: () => {
       if (trackMode === 'remove') removal = removalBeforeStroke;
       else plan = planBeforeStroke;
+      loupe = null;
       refreshPanel();
+    },
+    // A held finger: the magnifier shows the tile under it, which letting go will tap.
+    onHold: (at) => {
+      loupe = at && game.phase === 'playing'
+        ? { at: { x: at.exactX, y: at.exactY }, tile: { x: at.x, y: at.y }, pixelX: at.pixelX, pixelY: at.pixelY }
+        : null;
     },
     onKey: (key) => {
       if (key === ' ') setPaused(!game.paused);
@@ -831,6 +1043,7 @@
   function showing() {
     const overlay = { time: clock, flashes, train: chosen && chosen.kind === 'train' ? chosen.id : null };
     if (game.phase !== 'playing') return overlay;
+    overlay.loupe = loupe;
     const tilesOf = (places) => places.flatMap((place) => game.map.places[place.id].tiles);
     if (tool === 'track' && trackMode === 'remove' && removal.length > 0) {
       const taking = Game.planRemoval(game, removal);
@@ -849,6 +1062,9 @@
     }
     if (tool === 'train') {
       overlay.stops = route.map((id) => game.stations.find((station) => station.id === id));
+    }
+    if (tool === 'look' && editing) {
+      overlay.stops = editing.stops.map((id) => game.stations.find((station) => station.id === id));
     }
     if (tool === 'look' && chosen && chosen.kind === 'station') {
       const station = Game.describeStation(game, chosen.id);
@@ -880,6 +1096,13 @@
     for (const flash of flashes) flash.age += seconds;
     flashes = flashes.filter((flash) => flash.age < view.FLASH_SECONDS);
 
+    if (said) {
+      said.age += seconds;
+      if (said.age >= SAY_SECONDS) {
+        byId('says').hidden = true;
+        said = null;
+      }
+    }
     panelAge += seconds;
     if (panelAge >= PANEL_REFRESH && !panelHeld) refreshPanel();
     refreshTopBar();
