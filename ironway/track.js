@@ -380,9 +380,12 @@ const IronwayTrack = (() => {
       if (train.owner !== companyId) continue;
       const inTheWay = train.path.slice(train.at).find((at) => going.includes(at));
       if (inTheWay !== undefined) return refusal('a train is on its way along that track', spot(inTheWay));
-      for (let i = 1; i < train.route.length; i += 1) {
-        const from = State.stationById(state, train.route[i - 1]);
-        const to = State.stationById(state, train.route[i]);
+      // Each leg of its route, and the way back onto it from a station its stops no longer include.
+      const legs = train.route.slice(1).map((id, i) => [train.route[i], id]);
+      if (train.detour !== null && train.detour !== undefined) legs.push([train.detour, train.route[0]]);
+      for (const leg of legs) {
+        const from = State.stationById(state, leg[0]);
+        const to = State.stationById(state, leg[1]);
         if (!shortestPath(after, from, to, companyId)) {
           // Point at a tile on the way the train goes now, if one of the chosen tiles is on it.
           const now = shortestPath(state, from, to, companyId) || [];

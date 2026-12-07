@@ -25,9 +25,10 @@ function line(fromX, fromY, toX, toY) {
   return tiles;
 }
 
-// A game on a hand-made map, with the rival sitting idle unless asked for.
+// A game on a hand-made map, with the rival sitting idle and every feature unlocked
+// unless asked for otherwise ({ rival: true }, { unlocked: false }).
 function gameOn(rows, places, options = {}) {
-  return Game.createGame({ seed: 1, rival: false, ...options, map: Land.handmade(rows, places) });
+  return Game.createGame({ seed: 1, rival: false, unlocked: true, ...options, map: Land.handmade(rows, places) });
 }
 
 // Moves time on, a little at a time, and gathers everything that happened.

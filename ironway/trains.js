@@ -194,9 +194,15 @@ const IronwayTrains = (() => {
     return Track.hasUpgrade(station, 'loading') ? STOP_DAYS * Track.upgradeById('loading').stopShare : STOP_DAYS;
   }
 
+  // The station a train is standing at or heading for. After its stops are changed that can be
+  // a station no longer on its route (kept in `detour`), where it still pulls in as planned.
+  function headingFor(train) {
+    return train.detour === null || train.detour === undefined ? train.route[train.stop] : train.detour;
+  }
+
   // A train pulls in to the stop it was heading for: unload, load, then stand a while.
   function arrive(state, train, events) {
-    const station = State.stationById(state, train.route[train.stop]);
+    const station = State.stationById(state, headingFor(train));
     events.push({
       type: 'trainArrived', company: train.owner, train: train.id, station: station.id, x: station.x, y: station.y,
     });
@@ -208,6 +214,22 @@ const IronwayTrains = (() => {
   // Sets a standing train off toward its next stop, turning back at either end of the route.
   // The path is found afresh each time, so new track is used as soon as it helps.
   function depart(state, train) {
+    if (train.detour !== null && train.detour !== undefined) {
+      // It pulled in at a station that is off its route now: head for the new first stop.
+      const path = Track.shortestPath(
+        state, State.stationById(state, train.detour), State.stationById(state, train.route[0]), train.owner);
+      if (!path) {
+        train.wait = STOP_DAYS;
+        return;
+      }
+      train.detour = null;
+      train.stop = 0;
+      train.heading = 1;
+      train.path = path;
+      train.at = 0;
+      train.along = 0;
+      return;
+    }
     let next = train.stop + train.heading;
     if (next < 0 || next >= train.route.length) {
       train.heading = -train.heading;
@@ -322,6 +344,7 @@ const IronwayTrains = (() => {
       path: [Land.index(next.map, first.x, first.y)], // the tiles of this leg, in order
       at: 0, // how many tiles of the leg are behind it
       along: 0, // how far it is onto the next tile, from 0 to 1
+      detour: null, // a station off the route it is still heading for, after its stops were changed
       wait: stopDays(first), // days left standing at a stop
       broken: 0, // days left broken down
       works: 0, // days left in the works, being serviced
@@ -361,6 +384,46 @@ const IronwayTrains = (() => {
     next.trains = next.trains.filter((other) => other !== train);
     next.companies[companyId].cash += amount;
     return State.done(next, [{ type: 'trainSold', company: companyId, train: trainId, amount }]);
+  }
+
+  // Why a train's stops can't be changed to `route`, or null when they can.
+  // The new stops must make a working route, and the train must be able to reach them.
+  function stopsProblem(state, trainId, route, companyId = 'player') {
+    const train = ownTrain(state, trainId, companyId);
+    if (!train) return 'that is not your train';
+    const problem = routeProblem(state, route, companyId);
+    if (problem) return problem;
+    const target = headingFor(train);
+    if (!route.includes(target)) {
+      const joined = Track.shortestPath(
+        state, State.stationById(state, target), State.stationById(state, route[0]), companyId);
+      if (!joined) return 'no track joins the train to its new first stop';
+    }
+    return null;
+  }
+
+  // Changes a train's stops, for free. The train finishes the leg it is on. If the station it
+  // is heading for (or standing at) is still a stop, it carries on from there; if not, it pulls
+  // in there as planned and then heads for its new first stop. Its load stays on board.
+  function setStops(state, trainId, route, companyId = 'player') {
+    if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
+    const problem = stopsProblem(state, trainId, route, companyId);
+    if (problem) return State.refuse(state, problem);
+    const next = State.clone(state);
+    const train = State.trainById(next, trainId);
+    const target = headingFor(train);
+    train.route = route.slice();
+    if (route[train.stop] === target) {
+      train.detour = null; // the same stop in the same place on the list
+    } else if (route.includes(target)) {
+      train.stop = route.indexOf(target);
+      train.detour = null;
+    } else {
+      train.detour = target;
+      train.stop = 0;
+      train.heading = 1;
+    }
+    return State.done(next, [{ type: 'stopsChanged', company: companyId, train: trainId }]);
   }
 
   // Services a train. It stops where it is for two days, then can't break down for a while,
@@ -435,7 +498,7 @@ const IronwayTrains = (() => {
     MODELS, HILL_SLOWDOWN, STOP_DAYS, AGEING, BREAKDOWN, SERVICE,
     modelById, modelsForSale, newestModel, ageInYears, upkeep, value, breakdownChance, covered, serviceCost,
     condition, earnings, carried, position, stopDays,
-    routeProblem, moveTrains, rollBreakdowns, endMonth, buyTrain, sellTrain, serviceTrain,
+    routeProblem, stopsProblem, setStops, headingFor, moveTrains, rollBreakdowns, endMonth, buyTrain, sellTrain, serviceTrain,
     replaceTrain, replaceCost, worthReplacing,
   };
 })();

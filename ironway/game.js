@@ -14,14 +14,16 @@ const IronwayGame = (() => {
   const Trains = inNode ? require('./trains.js') : IronwayTrains;
   const Finance = inNode ? require('./finance.js') : IronwayFinance;
   const Rival = inNode ? require('./rival.js') : IronwayRival;
+  const Unlocks = inNode ? require('./unlocks.js') : IronwayUnlocks;
 
   const PLAYER_NAME = 'Ironway';
   const SPEEDS = [1, 2, 4];
   const { CALENDAR, GOAL, DAYS_PER_YEAR } = State;
   const SECONDS_PER_MONTH = CALENDAR.daysPerMonth / CALENDAR.daysPerSecond; // at 1x
 
-  // Starts a game. Give a seed for a generated map, or { seed, map, rival } to play on a
-  // hand-made map or to leave the rival idle (both useful in tests).
+  // Starts a game. Give a seed for a generated map, or { seed, map, rival, unlocked } to play on
+  // a hand-made map, to leave the rival idle, or to start with every feature unlocked
+  // (all useful in tests).
   function createGame(options = {}) {
     const chosen = typeof options === 'object' ? options : { seed: options };
     const seed = (chosen.seed === undefined ? 1 : chosen.seed) >>> 0;
@@ -48,6 +50,7 @@ const IronwayGame = (() => {
       rivalActive: chosen.rival !== false,
       rivalHome: null, // the town the rival starts from
       rivalLastBuilt: 0, // the month the rival last built something, counted from the start
+      unlocked: chosen.unlocked === true ? Unlocks.everything() : [], // the features the player has unlocked so far
     };
     state.places = Economy.startPlaces(map, state);
     const towns = map.places.filter((place) => place.kind === 'town');
@@ -112,6 +115,7 @@ const IronwayGame = (() => {
       now = turn.state;
       events.push(...turn.events);
     }
+    Unlocks.check(now, events);
     checkForTheEnd(now, events);
     return now;
   }
@@ -211,6 +215,8 @@ const IronwayGame = (() => {
       owner: train.owner,
       model,
       route: routeNames(state, train),
+      stops: train.route.slice(), // the station ids, for editing
+      headingFor: State.stationById(state, Trains.headingFor(train)).name, // where it is standing or going next
       load: train.cargo.map((lot) => ({ cargo: lot.cargo, units: lot.units })),
       carried: Trains.carried(train),
       age: Trains.ageInYears(state, train),
@@ -267,7 +273,29 @@ const IronwayGame = (() => {
       credit: Finance.credit(state, companyId),
       nextBills: Finance.monthlyCosts(state, companyId),
       prices: Economy.priceList(state),
+      nextUnlock: companyId === 'player' ? Unlocks.next(state) : null, // what opens up next, and what it takes
     };
+  }
+
+  // ---- Features that open up as the player's company grows. The rival is never held back. ----
+
+  function isUnlocked(state, featureId) {
+    return Unlocks.has(state, featureId);
+  }
+
+  function serviceTrain(state, trainId, companyId = 'player') {
+    if (!Unlocks.allowed(state, 'service', companyId)) return State.refuse(state, Unlocks.REFUSAL);
+    return Trains.serviceTrain(state, trainId, companyId);
+  }
+
+  function upgradeStation(state, stationId, upgradeId, companyId = 'player') {
+    if (!Unlocks.allowed(state, upgradeId, companyId)) return State.refuse(state, Unlocks.REFUSAL);
+    return Track.upgradeStation(state, stationId, upgradeId, companyId);
+  }
+
+  function connectStations(state, fromId, toId, companyId = 'player') {
+    if (!Unlocks.allowed(state, 'connect', companyId)) return { ok: false, reason: Unlocks.REFUSAL, tiles: [] };
+    return Track.connectStations(state, fromId, toId, companyId);
   }
 
   return {
@@ -278,10 +306,11 @@ const IronwayGame = (() => {
     createGame, step, pause, resume, setSpeed,
     planTrack: Track.planTrack, buildTrack: Track.buildTrack,
     stationPreview: Track.stationPreview, buildStation: Track.buildStation, shortestPath: Track.shortestPath,
-    upgradeStation: Track.upgradeStation, connectStations: Track.connectStations,
+    upgradeStation, connectStations,
     planRemoval: Track.planRemoval, removeTrack: Track.removeTrack,
     buyTrain: Trains.buyTrain, sellTrain: Trains.sellTrain, replaceTrain: Trains.replaceTrain,
-    serviceTrain: Trains.serviceTrain,
+    serviceTrain, setStops: Trains.setStops, stopsProblem: Trains.stopsProblem,
+    UNLOCKS: Unlocks.FEATURES, isUnlocked, nextUnlock: Unlocks.next,
     modelsForSale: Trains.modelsForSale, routeProblem: Trains.routeProblem, trainPosition: Trains.position,
     borrow: Finance.borrow, repay: Finance.repay, netWorth: Finance.netWorth,
     date: State.date,
