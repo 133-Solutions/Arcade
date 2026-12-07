@@ -87,6 +87,18 @@
     said = { age: 0 };
   }
 
+  // Something went wrong in the page itself. It says so in the one line over the map (and in the
+  // browser's console), so the player can tell us what it said, and the game carries on.
+  function reportFault(error, where) {
+    const message = error && error.message ? error.message : String(error);
+    if (typeof console !== 'undefined' && console.error) console.error(`Ironway: ${where} failed`, error);
+    say(`Something went wrong with ${where}: ${message}`, 'warning');
+  }
+  const guard = IronwayGuard.createGuard(reportFault);
+  // Faults outside the frame too, such as in a tap, are reported the same way.
+  window.addEventListener('error', (event) => reportFault(event.error || event.message, 'the page'));
+  window.addEventListener('unhandledrejection', (event) => reportFault(event.reason, 'the page'));
+
   // Files news the player didn't ask for (a breakdown, the rival, something new) under the
   // alerts badge. With a train, tapping the alert in the list opens that train.
   function alert(text, kind = '', train = null) {
@@ -1034,10 +1046,10 @@
   // The map also refits when the panel below it opens, closes or changes height,
   // and is painted again at once so it never blinks.
   if (typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(() => {
+    new ResizeObserver(() => guard.attempt('the map', () => {
       view.fit();
       if (game) view.draw(game, showing());
-    }).observe(canvas.parentElement);
+    })).observe(canvas.parentElement);
   }
 
   // ---- What the map shows on top of the land ----
@@ -1083,17 +1095,22 @@
 
   let lastTime = null;
   function frame(time) {
+    // Ask for the next frame first, and run each part through the guard, so a fault in one part
+    // is reported on screen and skipped instead of freezing the clock, the buttons and the map.
+    requestAnimationFrame(frame);
     const seconds = lastTime === null ? 0 : Math.min((time - lastTime) / 1000, LONGEST_STEP);
     lastTime = time;
     clock += seconds;
 
-    const result = Game.step(game, seconds);
-    game = result.state;
-    react(result.events);
+    guard.attempt('the game', () => {
+      const result = Game.step(game, seconds);
+      game = result.state;
+      react(result.events);
+    });
 
     if (landChanged) {
-      view.paintLand(game);
       landChanged = false;
+      guard.attempt('the land', () => view.paintLand(game));
     }
     for (const flash of flashes) flash.age += seconds;
     flashes = flashes.filter((flash) => flash.age < view.FLASH_SECONDS);
@@ -1106,10 +1123,13 @@
       }
     }
     panelAge += seconds;
-    if (panelAge >= PANEL_REFRESH && !panelHeld) refreshPanel();
-    refreshTopBar();
-    view.draw(game, showing());
-    requestAnimationFrame(frame);
+    if (panelAge >= PANEL_REFRESH && !panelHeld) guard.attempt('the panel', refreshPanel);
+    guard.attempt('the top bar', refreshTopBar);
+    const drawn = guard.attempt('the map', () => {
+      view.draw(game, showing());
+      return true;
+    }, false);
+    if (!drawn) loupe = null; // a magnifier that can't be drawn is put away, so the map comes back
   }
 
   newGame();
