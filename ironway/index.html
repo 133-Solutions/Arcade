@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ironway</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="top-row">
+      <a class="back" href="../index.html">Arcade</a>
+      <div class="speeds" role="group" aria-label="Game speed">
+        <button type="button" id="pause" aria-label="Pause">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg>
+        </button>
+        <button type="button" data-speed="1" aria-label="Normal speed">1x</button>
+        <button type="button" data-speed="2" aria-label="Double speed">2x</button>
+        <button type="button" data-speed="4" aria-label="Four times speed">4x</button>
+      </div>
+      <button type="button" id="mute" aria-label="Sound">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9h4l5-4v14l-5-4H4z"/>
+          <path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke-width="2" stroke-linecap="round"/>
+          <path class="cross" d="M16 9l5 6M21 9l-5 6" fill="none" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+    <div class="top-row facts">
+      <span><span id="date">Jan 1, Year 1</span> <span class="quiet" id="years-left"></span></span>
+      <span>Cash <b id="cash">$200,000</b></span>
+    </div>
+    <div class="race">
+      <div class="runner">
+        <span class="runner-name">Ironway</span>
+        <span class="bar"><span class="bar-fill" id="worth-bar"></span></span>
+        <span class="runner-worth"><b id="worth">$200,000</b> <span class="quiet">/ <span id="target">$1M</span></span></span>
+      </div>
+      <div class="runner rival">
+        <span class="runner-name" id="rival-name">Rival</span>
+        <span class="bar"><span class="bar-fill" id="rival-bar"></span></span>
+        <span class="runner-worth"><b id="rival-worth">$200,000</b></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="stage">
+    <canvas id="map" aria-label="Ironway map"></canvas>
+    <div class="paused" id="paused" hidden>Paused &middot; press 1x to go</div>
+    <div class="notices" id="notices" aria-live="polite"></div>
+  </main>
+
+  <section class="panel" id="panel" hidden></section>
+
+  <nav class="tools" aria-label="Tools">
+    <button type="button" data-tool="look">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke-width="2.5"/><path d="M15 15l5.5 5.5" stroke-width="2.5" stroke-linecap="round"/></svg>
+      Look
+    </button>
+    <button type="button" data-tool="track">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18M17 3v18M4 7h16M4 12h16M4 17h16" fill="none" stroke-width="2.2" stroke-linecap="round"/></svg>
+      Track
+    </button>
+    <button type="button" data-tool="station">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9H3z" fill="none" stroke-width="2.2" stroke-linejoin="round"/><rect x="10" y="14" width="4" height="6"/></svg>
+      Station
+    </button>
+    <button type="button" data-tool="train">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="9" rx="2" fill="none" stroke-width="2.2"/><circle cx="8" cy="19" r="2"/><circle cx="16" cy="19" r="2"/><path d="M7 4h4v3H7z"/></svg>
+      Train
+    </button>
+    <button type="button" data-tool="money">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke-width="2.2"/><path d="M14.5 9.2c-.5-.9-1.4-1.3-2.5-1.3-1.5 0-2.6.8-2.6 2 0 2.9 5.3 1.3 5.3 4.2 0 1.2-1.2 2-2.7 2-1.3 0-2.3-.5-2.8-1.500M12 6v12" fill="none" stroke-width="1.8" stroke-linecap="round"/></svg>
+      Money
+    </button>
+  </nav>
+
+  <div class="curtain" id="curtain" hidden>
+    <div class="card" id="card"></div>
+  </div>
+
+  <script src="random.js"></script>
+  <script src="state.js"></script>
+  <script src="map.js"></script>
+  <script src="track.js"></script>
+  <script src="economy.js"></script>
+  <script src="trains.js"></script>
+  <script src="finance.js"></script>
+  <script src="rival.js"></script>
+  <script src="game.js"></script>
+  <script src="draw.js"></script>
+  <script src="controls.js"></script>
+  <script src="sound.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

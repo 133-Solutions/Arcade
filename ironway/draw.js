@@ -1,0 +1,420 @@
+// Drawing: reads the game state and paints the map on the canvas. It holds no rules.
+// The land, track and stations change rarely, so they are painted once onto a hidden canvas
+// and copied to the screen each frame, with the moving things drawn on top.
+
+const IronwayDraw = (() => {
+  const COLOURS = {
+    background: '#14161f',
+    flat: '#3f7652',
+    flatAlt: '#437b56', // every other tile, so the grid shows without lines
+    hill: '#7d7355',
+    hillMark: '#9a8f6c',
+    river: '#2e6fb5',
+    riverMark: '#5b9bdb',
+    town: '#d9ccab',
+    house: '#f4f5fa',
+    roof: '#ef5350',
+    farm: '#ffca28',
+    farmMark: '#c79a16',
+    mine: '#546e7a',
+    mineMark: '#263238',
+    mill: '#ff8a65',
+    millMark: '#f4f5fa',
+    steelworks: '#ab47bc',
+    steelworksMark: '#4a2456',
+    trackBed: '#1d2030',
+    bridge: '#8d6e63',
+    player: '#4fc3f7',
+    rival: '#ff7043',
+    stationEdge: '#f4f5fa',
+    train: '#f4f5fa',
+    label: '#f4f5fa',
+    labelEdge: 'rgba(20, 22, 31, 0.85)',
+    plan: 'rgba(244, 245, 250, 0.55)',
+    planBad: 'rgba(239, 83, 80, 0.75)',
+    outline: '#f4f5fa',
+    money: '#ffca28',
+    broken: '#ef5350',
+  };
+  const TILE = 32; // pixels a tile on the hidden canvas; the screen scales this up or down
+  const MOST_SHARPNESS = 2; // screens sharper than this are drawn at this, to stay smooth
+  const ZOOM = { tilesAcrossAtStart: 16, closest: 72 }; // closest is the most pixels a tile may take
+  const FLASH_SECONDS = 1.6; // how long a payment stays on the map
+  const NAMES_FROM = 17; // industries are named once tiles are at least this many pixels
+
+  function createView(canvas) {
+    const context = canvas.getContext('2d');
+    const space = canvas.parentElement;
+    const land = document.createElement('canvas'); // the hidden canvas
+    const landContext = land.getContext('2d');
+    let size = { width: 1, height: 1 }; // the canvas on the page, in CSS pixels
+    let sharpness = 1;
+    let map = null;
+    // The camera: which tile (and part of a tile) is at the canvas's top left, and pixels per tile.
+    const camera = { x: 0, y: 0, scale: 24 };
+
+    function farthestOut() {
+      // Zoomed out, the map still covers the whole canvas, so nothing past its edges ever shows.
+      return Math.max(size.width / map.width, size.height / map.height);
+    }
+
+    function clamp() {
+      if (!map) return;
+      camera.scale = Math.min(ZOOM.closest, Math.max(farthestOut(), camera.scale));
+      camera.x = Math.min(map.width - size.width / camera.scale, Math.max(0, camera.x));
+      camera.y = Math.min(map.height - size.height / camera.scale, Math.max(0, camera.y));
+    }
+
+    // Sizes the canvas to the space the page gives it. The view's top left corner stays where it
+    // was, so the map doesn't slide under a finger when the panel below it opens or grows.
+    function fit() {
+      size = { width: Math.max(1, space.clientWidth), height: Math.max(1, space.clientHeight) };
+      sharpness = Math.min(MOST_SHARPNESS, window.devicePixelRatio || 1);
+      canvas.style.width = `${size.width}px`;
+      canvas.style.height = `${size.height}px`;
+      canvas.width = Math.round(size.width * sharpness);
+      canvas.height = Math.round(size.height * sharpness);
+      clamp();
+    }
+
+    function centreOn(x, y) {
+      camera.x = x - size.width / camera.scale / 2;
+      camera.y = y - size.height / camera.scale / 2;
+      clamp();
+    }
+
+    // Starts a new map zoomed in a little, looking at its middle.
+    function showMap(newMap) {
+      map = newMap;
+      land.width = map.width * TILE;
+      land.height = map.height * TILE;
+      camera.scale = Math.max(size.width / ZOOM.tilesAcrossAtStart, farthestOut());
+      centreOn(map.width / 2, map.height / 2);
+    }
+
+    function panBy(pixelsAcross, pixelsDown) {
+      camera.x -= pixelsAcross / camera.scale;
+      camera.y -= pixelsDown / camera.scale;
+      clamp();
+    }
+
+    // Zooms by a factor, keeping the tile under the point (in pixels from the canvas corner) still.
+    function zoomAt(factor, pointX, pointY) {
+      const tileX = camera.x + pointX / camera.scale;
+      const tileY = camera.y + pointY / camera.scale;
+      camera.scale *= factor;
+      clamp();
+      camera.x = tileX - pointX / camera.scale;
+      camera.y = tileY - pointY / camera.scale;
+      clamp();
+    }
+
+    // Turns a point on the screen into a place on the map: the tile, and the exact spot in tiles.
+    function toMap(point) {
+      const box = canvas.getBoundingClientRect();
+      const at = { x: point.clientX - box.left, y: point.clientY - box.top };
+      const exactX = camera.x + at.x / camera.scale;
+      const exactY = camera.y + at.y / camera.scale;
+      return { x: Math.floor(exactX), y: Math.floor(exactY), exactX, exactY, pixelX: at.x, pixelY: at.y };
+    }
+
+    // ---- The hidden canvas: land, places, track and stations. ----
+
+    function paintTerrain(x, y, terrain) {
+      const left = x * TILE;
+      const top = y * TILE;
+      const c = landContext;
+      if (terrain === 'river') {
+        c.fillStyle = COLOURS.river;
+        c.fillRect(left, top, TILE, TILE);
+        c.fillStyle = COLOURS.riverMark;
+        c.fillRect(left + 5, top + 9, 10, 3);
+        c.fillRect(left + 17, top + 20, 10, 3);
+        return;
+      }
+      if (terrain === 'hill') {
+        c.fillStyle = COLOURS.hill;
+        c.fillRect(left, top, TILE, TILE);
+        c.fillStyle = COLOURS.hillMark;
+        c.beginPath();
+        c.moveTo(left + 5, top + 25);
+        c.lineTo(left + 14, top + 8);
+        c.lineTo(left + 20, top + 18);
+        c.lineTo(left + 23, top + 13);
+        c.lineTo(left + 28, top + 25);
+        c.fill();
+        return;
+      }
+      c.fillStyle = (x + y) % 2 === 0 ? COLOURS.flat : COLOURS.flatAlt;
+      c.fillRect(left, top, TILE, TILE);
+    }
+
+    // Each kind of place has its own simple shape, so it reads without a label.
+    function paintPlace(place) {
+      const c = landContext;
+      for (const tile of place.tiles) {
+        const left = tile.x * TILE;
+        const top = tile.y * TILE;
+        if (place.kind === 'town') {
+          c.fillStyle = COLOURS.town;
+          c.fillRect(left, top, TILE, TILE);
+          // Two little houses, shifted from tile to tile so a town doesn't look stamped.
+          const shift = ((tile.x * 3 + tile.y * 5) % 3) * 2;
+          for (const [dx, dy] of [[4 + shift, 6], [17 - shift, 17]]) {
+            c.fillStyle = COLOURS.house;
+            c.fillRect(left + dx, top + dy + 4, 10, 6);
+            c.fillStyle = COLOURS.roof;
+            c.beginPath();
+            c.moveTo(left + dx - 1, top + dy + 4);
+            c.lineTo(left + dx + 5, top + dy - 1);
+            c.lineTo(left + dx + 11, top + dy + 4);
+            c.fill();
+          }
+        } else if (place.kind === 'farm') {
+          c.fillStyle = COLOURS.farm;
+          c.fillRect(left + 2, top + 2, TILE - 4, TILE - 4);
+          c.fillStyle = COLOURS.farmMark;
+          for (let row = 0; row < 4; row += 1) c.fillRect(left + 5, top + 6 + row * 6, TILE - 10, 2);
+        } else if (place.kind === 'mine') {
+          c.fillStyle = COLOURS.mine;
+          c.beginPath();
+          c.moveTo(left + 2, top + 29);
+          c.lineTo(left + 16, top + 3);
+          c.lineTo(left + 30, top + 29);
+          c.fill();
+          c.fillStyle = COLOURS.mineMark;
+          c.fillRect(left + 12, top + 19, 8, 10);
+        } else if (place.kind === 'mill') {
+          c.fillStyle = COLOURS.mill;
+          c.fillRect(left + 8, top + 12, 16, 18);
+          c.strokeStyle = COLOURS.millMark;
+          c.lineWidth = 3;
+          c.beginPath();
+          c.moveTo(left + 5, top + 3);
+          c.lineTo(left + 27, top + 21);
+          c.moveTo(left + 27, top + 3);
+          c.lineTo(left + 5, top + 21);
+          c.stroke();
+        } else {
+          c.fillStyle = COLOURS.steelworks;
+          c.fillRect(left + 3, top + 14, 26, 16);
+          c.fillRect(left + 6, top + 3, 6, 12);
+          c.fillRect(left + 17, top + 7, 6, 8);
+          c.fillStyle = COLOURS.steelworksMark;
+          c.fillRect(left + 7, top + 20, 5, 5);
+          c.fillRect(left + 15, top + 20, 5, 5);
+          c.fillRect(left + 23, top + 20, 3, 5);
+        }
+      }
+    }
+
+    function paintTrack(state) {
+      const c = landContext;
+      const owner = (x, y) => (x < map.width && y < map.height ? state.track[y * map.width + x] : null);
+      const middle = (n) => n * TILE + TILE / 2;
+      // Bridges first, under the rails.
+      for (let y = 0; y < map.height; y += 1) {
+        for (let x = 0; x < map.width; x += 1) {
+          if (owner(x, y) && map.terrain[y * map.width + x] === 'river') {
+            c.fillStyle = COLOURS.bridge;
+            c.fillRect(x * TILE + 3, y * TILE + 3, TILE - 6, TILE - 6);
+          }
+        }
+      }
+      // Each tile's track runs to the track of the same company on the tiles beside it.
+      // A dark bed goes down first, then the company's colour on top.
+      for (const [width, colourOf] of [[11, () => COLOURS.trackBed], [5, (company) => COLOURS[company]]]) {
+        c.lineWidth = width;
+        c.lineCap = 'round';
+        for (let y = 0; y < map.height; y += 1) {
+          for (let x = 0; x < map.width; x += 1) {
+            const company = owner(x, y);
+            if (!company) continue;
+            c.strokeStyle = colourOf(company);
+            c.fillStyle = colourOf(company);
+            c.beginPath();
+            c.arc(middle(x), middle(y), width / 2, 0, Math.PI * 2); // so a lone tile still shows, as a dot
+            c.fill();
+            c.beginPath();
+            if (owner(x + 1, y) === company) {
+              c.moveTo(middle(x), middle(y));
+              c.lineTo(middle(x + 1), middle(y));
+            }
+            if (owner(x, y + 1) === company) {
+              c.moveTo(middle(x), middle(y));
+              c.lineTo(middle(x), middle(y + 1));
+            }
+            c.stroke();
+          }
+        }
+      }
+      for (const station of state.stations) {
+        c.fillStyle = COLOURS.stationEdge;
+        c.fillRect(station.x * TILE + 4, station.y * TILE + 4, TILE - 8, TILE - 8);
+        c.fillStyle = COLOURS[station.owner];
+        c.fillRect(station.x * TILE + 8, station.y * TILE + 8, TILE - 16, TILE - 16);
+      }
+    }
+
+    // Repaints the hidden canvas. Called when a game starts and whenever track or a station is built.
+    function paintLand(state) {
+      if (map !== state.map) showMap(state.map);
+      for (let y = 0; y < map.height; y += 1) {
+        for (let x = 0; x < map.width; x += 1) paintTerrain(x, y, map.terrain[y * map.width + x]);
+      }
+      for (const place of map.places) paintPlace(place);
+      paintTrack(state);
+    }
+
+    // ---- The screen: the hidden canvas, then everything that moves or is being chosen. ----
+
+    const acrossOf = (x) => (x - camera.x) * camera.scale;
+    const downOf = (y) => (y - camera.y) * camera.scale;
+
+    function outlineTiles(left, top, right, bottom, colour, dashed) {
+      context.strokeStyle = colour;
+      context.lineWidth = 2;
+      context.setLineDash(dashed ? [6, 4] : []);
+      context.strokeRect(acrossOf(left) + 1, downOf(top) + 1,
+        (right - left + 1) * camera.scale - 2, (bottom - top + 1) * camera.scale - 2);
+      context.setLineDash([]);
+    }
+
+    function drawLabel(text, x, y, pixels) {
+      context.font = `600 ${pixels}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+      context.textAlign = 'center';
+      context.textBaseline = 'top';
+      context.lineWidth = 3;
+      context.lineJoin = 'round';
+      context.strokeStyle = COLOURS.labelEdge;
+      context.strokeText(text, x, y);
+      context.fillStyle = COLOURS.label;
+      context.fillText(text, x, y);
+    }
+
+    function drawNames() {
+      for (const place of map.places) {
+        const isTown = place.kind === 'town';
+        if (!isTown && camera.scale < NAMES_FROM) continue;
+        const left = Math.min(...place.tiles.map((tile) => tile.x));
+        const right = Math.max(...place.tiles.map((tile) => tile.x)) + 1;
+        const bottom = Math.max(...place.tiles.map((tile) => tile.y)) + 1;
+        drawLabel(place.name, acrossOf((left + right) / 2), downOf(bottom) + 2, isTown ? 12 : 10);
+      }
+    }
+
+    function drawTrain(state, train, time, chosen) {
+      const where = IronwayGame.trainPosition(state, train);
+      const x = acrossOf(where.x + 0.5);
+      const y = downOf(where.y + 0.5);
+      // It points along the track: sideways unless its next tile is above or below.
+      const next = train.path[Math.min(train.at + 1, train.path.length - 1)];
+      const upright = Math.abs(next - train.path[train.at]) === map.width;
+      const long = camera.scale * 0.74;
+      const short = camera.scale * 0.46;
+      const width = upright ? short : long;
+      const height = upright ? long : short;
+      context.fillStyle = COLOURS.trackBed;
+      context.fillRect(x - width / 2 - 1.5, y - height / 2 - 1.5, width + 3, height + 3);
+      context.fillStyle = COLOURS.train;
+      context.fillRect(x - width / 2, y - height / 2, width, height);
+      context.fillStyle = COLOURS[train.owner];
+      context.fillRect(x - width / 4, y - height / 4, width / 2, height / 2);
+      if (chosen) {
+        context.strokeStyle = COLOURS.outline;
+        context.lineWidth = 2;
+        context.beginPath();
+        context.arc(x, y, camera.scale * 0.62, 0, Math.PI * 2);
+        context.stroke();
+      }
+      if (train.broken > 0 && Math.floor(time * 3) % 2 === 0) {
+        // A red warning mark over a broken-down train, blinking.
+        const mark = Math.max(7, camera.scale * 0.3);
+        context.fillStyle = COLOURS.broken;
+        context.beginPath();
+        context.arc(x, y - height / 2 - mark, mark, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = COLOURS.label;
+        context.fillRect(x - 1.5, y - height / 2 - mark * 1.6, 3, mark * 0.8);
+        context.fillRect(x - 1.5, y - height / 2 - mark * 0.6, 3, 3);
+      }
+    }
+
+    // Paints one frame. `showing` says what the player is choosing or looking at:
+    // plan (tiles and whether each may be built), catchment, marked tiles, numbered stops,
+    // the chosen train, payment flashes, and the clock time for blinking.
+    function draw(state, showing) {
+      context.setTransform(sharpness, 0, 0, sharpness, 0, 0);
+      context.fillStyle = COLOURS.background;
+      context.fillRect(0, 0, size.width, size.height);
+      context.imageSmoothingEnabled = camera.scale < TILE;
+      // Copy only the part of the hidden canvas that is really there; some browsers
+      // draw nothing at all if asked for even a sliver past its edge.
+      const fromX = Math.max(0, camera.x * TILE);
+      const fromY = Math.max(0, camera.y * TILE);
+      const across = Math.min(land.width - fromX, (size.width / camera.scale) * TILE);
+      const down = Math.min(land.height - fromY, (size.height / camera.scale) * TILE);
+      context.drawImage(land, fromX, fromY, across, down,
+        0, 0, (across / TILE) * camera.scale, (down / TILE) * camera.scale);
+
+      if (showing.plan) {
+        showing.plan.tiles.forEach((tile) => {
+          context.fillStyle = showing.plan.bad && showing.plan.bad.x === tile.x && showing.plan.bad.y === tile.y
+            ? COLOURS.planBad : COLOURS.plan;
+          const inset = camera.scale * 0.18;
+          context.fillRect(acrossOf(tile.x) + inset, downOf(tile.y) + inset,
+            camera.scale - inset * 2, camera.scale - inset * 2);
+        });
+      }
+      if (showing.catchment) {
+        const { left, top, right, bottom } = showing.catchment;
+        outlineTiles(left, top, right, bottom, COLOURS.outline, true);
+      }
+      for (const mark of showing.marks || []) {
+        outlineTiles(mark.x, mark.y, mark.x, mark.y, mark.bad ? COLOURS.broken : COLOURS.outline, false);
+      }
+
+      for (const train of state.trains) drawTrain(state, train, showing.time, train.id === showing.train);
+
+      (showing.stops || []).forEach((stop, number) => {
+        // The stops of a route being picked, numbered in order.
+        const x = acrossOf(stop.x + 0.5);
+        const y = downOf(stop.y + 0.5);
+        const radius = Math.max(10, camera.scale * 0.42);
+        context.fillStyle = COLOURS.outline;
+        context.beginPath();
+        context.arc(x, y, radius, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = COLOURS.background;
+        context.font = `700 ${Math.round(radius * 1.2)}px system-ui, sans-serif`;
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        context.fillText(String(number + 1), x, y + 1);
+      });
+
+      drawNames();
+
+      for (const flash of showing.flashes || []) {
+        // A payment rises from its station and fades.
+        const age = flash.age / FLASH_SECONDS;
+        context.globalAlpha = Math.max(0, 1 - age * age);
+        context.font = '700 14px system-ui, -apple-system, "Segoe UI", sans-serif';
+        context.textAlign = 'center';
+        context.textBaseline = 'bottom';
+        context.lineWidth = 3;
+        context.strokeStyle = COLOURS.labelEdge;
+        const x = acrossOf(flash.x + 0.5);
+        const y = downOf(flash.y) - age * 26;
+        context.strokeText(flash.text, x, y);
+        context.fillStyle = COLOURS.money;
+        context.fillText(flash.text, x, y);
+        context.globalAlpha = 1;
+      }
+    }
+
+    fit();
+    return { fit, paintLand, draw, toMap, panBy, zoomAt, centreOn, FLASH_SECONDS };
+  }
+
+  return { createView, COLOURS };
+})();

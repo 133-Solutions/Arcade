@@ -1,0 +1,383 @@
+* { box-sizing: border-box; }
+
+:root {
+  --bg: #14161f;
+  --surface: #222636;
+  --raised: #2e3348;
+  --text: #f4f5fa;
+  --quiet: #a9aec4;
+  --accent: #4fc3f7;
+  --rival: #ff7043;
+  --money: #ffca28;
+  --good: #66bb6a;
+  --bad: #ef5350;
+}
+
+html, body {
+  height: 100%;
+  touch-action: none; /* a finger on the map moves the map, never the page */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* Top bar, map, info panel and toolbar, stacked. The map takes whatever is left. */
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation; /* no double-tap zoom, so quick taps all count */
+}
+
+svg { fill: currentColor; stroke: currentColor; stroke-width: 0; }
+
+.quiet { color: var(--quiet); font-weight: 400; }
+
+/* ---- Top bar ---- */
+
+.top {
+  flex: none;
+  padding: max(0.5rem, env(safe-area-inset-top)) max(0.5rem, env(safe-area-inset-right)) 0.4rem max(0.5rem, env(safe-area-inset-left));
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+
+.top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.facts { margin-top: 0.4rem; }
+
+.back {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.9rem;
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 1rem;
+}
+
+.speeds {
+  display: flex;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.speeds button, #mute {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem; /* 44px: big enough for a thumb */
+  padding: 0 0.5rem;
+  border-radius: 0.5rem;
+  background: var(--raised);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.speeds button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.speeds svg, #mute svg { width: 1.4rem; height: 1.4rem; }
+
+#mute .cross { display: none; }
+#mute[aria-pressed="true"] { color: var(--quiet); }
+#mute[aria-pressed="true"] .waves { display: none; }
+#mute[aria-pressed="true"] .cross { display: inline; }
+
+/* The race to the target: one bar for the player, one for the rival, lined up in one grid. */
+.race {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+  margin-top: 0.35rem;
+  font-size: 0.8125rem;
+}
+
+.runner { display: contents; }
+
+.runner-name { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.rival .runner-name { color: var(--rival); }
+.runner-worth { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.bar {
+  height: 0.5rem;
+  border-radius: 0.25rem;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.bar-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 0.25rem;
+  background: var(--accent);
+}
+
+.rival .bar-fill { background: var(--rival); }
+
+/* ---- Map ---- */
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+canvas {
+  display: block;
+  touch-action: none;
+}
+
+.paused {
+  position: absolute;
+  top: 0.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.3rem 0.9rem;
+  border-radius: 1rem;
+  background: rgba(20, 22, 31, 0.85);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* Announcements slide in over the bottom of the map and fade by themselves. */
+.notices {
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  pointer-events: none;
+}
+
+.notice {
+  max-width: 30rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 0.6rem;
+  background: rgba(20, 22, 31, 0.92);
+  border-left: 0.25rem solid var(--accent);
+  font-size: 0.875rem;
+  animation: notice-in 0.2s ease-out;
+}
+
+.notice.warning { border-left-color: var(--bad); }
+.notice.rival { border-left-color: var(--rival); }
+.notice.good { border-left-color: var(--money); }
+
+@keyframes notice-in {
+  from { opacity: 0; transform: translateY(0.5rem); }
+}
+
+/* ---- Info panel ---- */
+
+.panel {
+  position: relative;
+  flex: none;
+  max-height: 42%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y; /* the panel may scroll when it is taller than its space */
+  padding: 0.7rem max(0.8rem, env(safe-area-inset-right)) 0.7rem max(0.8rem, env(safe-area-inset-left));
+  background: var(--surface);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 0.9375rem;
+}
+
+.panel[hidden], .paused[hidden], .curtain[hidden] { display: none; }
+
+.panel h2 {
+  margin: 0 3rem 0.4rem 0;
+  font-size: 1.05rem;
+}
+
+.panel h2 small { color: var(--quiet); font-weight: 400; font-size: 0.8125rem; }
+
+.panel h3 {
+  margin: 0.7rem 0 0.25rem;
+  color: var(--quiet);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.panel p { margin: 0.3rem 0; }
+
+.panel .close {
+  position: absolute;
+  top: 0.3rem;
+  right: max(0.4rem, env(safe-area-inset-right));
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--quiet);
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.rows {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.rows td { padding: 0.18rem 0; vertical-align: top; }
+.rows td + td { text-align: right; padding-left: 0.75rem; white-space: nowrap; }
+.rows .total td { padding-top: 0.35rem; border-top: 1px solid rgba(255, 255, 255, 0.15); font-weight: 600; }
+
+.up { color: var(--good); }
+.down { color: var(--bad); }
+.warn { color: var(--bad); }
+.panel h2 small.owner-player { color: var(--accent); }
+.panel h2 small.owner-rival { color: var(--rival); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+
+.chip {
+  padding: 0.2rem 0.6rem;
+  border-radius: 1rem;
+  background: var(--raised);
+  font-size: 0.875rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.7rem;
+}
+
+.actions button, .card button {
+  flex: 1 1 8rem;
+  min-height: 2.9rem;
+  padding: 0.4rem 0.9rem;
+  border-radius: 0.6rem;
+  background: var(--raised);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.actions button.main, .card button { background: var(--accent); color: var(--bg); }
+.actions button.danger { background: var(--bad); color: var(--text); }
+.actions button[aria-pressed="true"] { outline: 2px solid var(--accent); }
+.actions button:disabled { opacity: 0.4; cursor: default; }
+
+/* ---- Toolbar ---- */
+
+.tools {
+  flex: none;
+  display: flex;
+  gap: 0.3rem;
+  padding: 0.4rem max(0.4rem, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom, 0px) + 0.4rem) max(0.4rem, env(safe-area-inset-left));
+  background: var(--surface);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.tools button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  min-height: 3.4rem;
+  padding: 0.3rem 0;
+  border-radius: 0.6rem;
+  background: var(--raised);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.tools svg { width: 1.5rem; height: 1.5rem; }
+
+.tools button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+button:focus-visible, .back:focus-visible { outline: 3px solid var(--text); outline-offset: 1px; }
+
+/* ---- The start, win and game over screens ---- */
+
+.curtain {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(20, 22, 31, 0.82);
+}
+
+.card {
+  width: 100%;
+  max-width: 24rem;
+  max-height: 100%;
+  overflow-y: auto;
+  touch-action: pan-y;
+  padding: 1.4rem;
+  border-radius: 1rem;
+  background: var(--surface);
+  text-align: center;
+}
+
+.card h1 { margin: 0 0 0.6rem; font-size: 1.8rem; }
+.card.won h1 { color: var(--money); }
+.card.lost h1 { color: var(--rival); }
+.card p { margin: 0.5rem 0; line-height: 1.4; }
+.card ol { margin: 0.6rem 0; padding-left: 1.3rem; text-align: left; line-height: 1.45; }
+.card .figure { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.card button { width: 100%; min-height: 3.4rem; margin-top: 0.9rem; font-size: 1.15rem; }
+
+/* A very narrow phone: the top row's buttons give up a little width so they all still fit. */
+@media (max-width: 21.5rem) {
+  .top-row { gap: 0.3rem; }
+  .back { padding: 0 0.55rem; }
+  .speeds button, #mute { min-width: 2.5rem; padding: 0 0.3rem; }
+}
+
+/* On a wide screen the panel sits beside the map's lower edge rather than across it. */
+@media (min-width: 48rem) {
+  .top { font-size: 1rem; }
+  .race { font-size: 0.9375rem; }
+  .panel {
+    position: absolute;
+    right: 0.75rem;
+    bottom: 5rem;
+    width: 24rem;
+    max-height: 60%;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 0.8rem;
+  }
+  .tools { justify-content: center; }
+  .tools button { flex: 0 1 8rem; }
+}

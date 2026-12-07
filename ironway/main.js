@@ -1,0 +1,662 @@
+// Wires the rules, drawing, controls and sound together, runs the game loop,
+// and fills in the top bar, the info panel and the start and end screens.
+
+(() => {
+  const Game = IronwayGame;
+  const LONGEST_STEP = 0.1; // seconds; a slow frame never moves the game further than this
+  const PANEL_REFRESH = 0.25; // seconds between refreshes of an open panel
+  const NOTICE_SECONDS = 5;
+  const LONGEST_PLAN = 150; // tiles in one planned line of track
+  const TRAIN_REACH = 0.9; // a tap this close to a train (in tiles) picks the train
+  const CARGO_NAMES = { passengers: 'Passengers', grain: 'Grain', ore: 'Ore', food: 'Food', goods: 'Goods' };
+  const KIND_NAMES = { town: 'Town', farm: 'Farm', mine: 'Mine', mill: 'Mill', steelworks: 'Steelworks' };
+  const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const TOOL_HINTS = {
+    track: 'Drag across the map to plan a line of track.',
+    station: 'Tap a tile of your own track to place a station.',
+    train: 'Tap your stations in the order the train should call at them.',
+  };
+
+  const byId = (id) => document.getElementById(id);
+  const canvas = byId('map');
+  const panel = byId('panel');
+  const view = IronwayDraw.createView(canvas);
+  const sound = IronwaySound.create();
+
+  let game = null;
+  let tool = 'look';
+  let chosen = null; // what Look mode is showing: { kind: 'station' | 'train' | 'place', id }
+  let plan = []; // Track mode: the tiles of the line being planned, in order
+  let planBeforeStroke = []; // the plan as it was when the current drag began
+  let spot = null; // Station mode: the tile tapped for a new station
+  let route = []; // Train mode: the station ids tapped so far
+  let modelId = null; // Train mode: the model picked, or null for the newest
+  let sellAsked = null; // the train whose Sell button has been pressed once
+  let flashes = []; // payments rising off the map
+  let clock = 0; // seconds since the page opened, for blinking
+  let landChanged = false;
+  let panelAge = 0;
+  let panelHeld = false; // a finger is down on the panel, so it isn't redrawn under it
+
+  // ---- Small helpers ----
+
+  const money = (amount) => `${amount < 0 ? '-' : ''}$${Math.abs(Math.round(amount)).toLocaleString('en-US')}`;
+  const shortMoney = (amount) => (amount >= 1000000 ? `$${amount / 1000000}M` : money(amount));
+  const price = (amount) => `$${amount.toFixed(2)}`;
+  const safe = (text) => String(text).replace(/[&<>"]/g, (letter) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[letter]));
+  const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+  const arrow = (trend) => (
+    trend > 0 ? '<span class="up">&#9650;</span>' : trend < 0 ? '<span class="down">&#9660;</span>' : '&ndash;');
+  const percent = (share) => `${Math.round(share * 100)}%`;
+  const stationAt = (x, y) => game.stations.find((station) => station.x === x && station.y === y) || null;
+
+  function notice(text, kind = '') {
+    const box = byId('notices');
+    const line = document.createElement('div');
+    line.className = `notice ${kind}`;
+    line.textContent = text;
+    box.appendChild(line);
+    while (box.children.length > 3) box.firstChild.remove();
+    setTimeout(() => line.remove(), NOTICE_SECONDS * 1000);
+  }
+
+  // ---- Doing things: every change to the game goes through here ----
+
+  // Takes an action's answer: keeps the new state and reacts to what happened,
+  // or says why it was refused. Returns whether it worked.
+  function take(result) {
+    if (!result.ok) {
+      notice(`${sentence(result.reason)}.`, 'warning');
+      sound.play('refused');
+      return false;
+    }
+    game = result.state;
+    react(result.events);
+    return true;
+  }
+
+  // Sound, flashes and announcements for what the rules say just happened.
+  function react(events) {
+    const rival = game.companies.rival.name;
+    let flashesHere = 0;
+    for (const event of events) {
+      const mine = event.company === 'player';
+      if (event.type === 'trackBuilt' || event.type === 'stationBuilt') landChanged = true;
+      if (event.type === 'trackBuilt' && mine) sound.play('trackBuilt');
+      if (event.type === 'stationBuilt' && mine) sound.play('stationBuilt');
+      if (event.type === 'stationBuilt' && !mine) notice(`${rival} built a station at ${event.name}.`, 'rival');
+      if ((event.type === 'trainBought' || event.type === 'trainReplaced') && mine) sound.play('trainBought');
+      if (event.type === 'trainArrived' && mine) sound.play('trainArrived');
+      if (event.type === 'cargoDelivered' && mine) {
+        flashes.push({ x: event.x, y: event.y - flashesHere * 0.5, text: `+${money(event.amount)}`, age: 0 });
+        flashesHere += 1;
+        sound.play('money', event.amount);
+      }
+      if ((event.type === 'trainSold' || event.type === 'borrowed') && mine) sound.play('money', event.amount);
+      if (event.type === 'breakdown' && mine) {
+        sound.play('breakdown');
+        const train = game.trains.find((each) => each.id === event.train);
+        notice(`${train ? train.name : 'A train'} has broken down for ${event.days} days.`, 'warning');
+      }
+      if (event.type === 'cashWarning' && mine) {
+        sound.play('cashWarning');
+        notice('Cash is below zero. Borrow or sell before the month ends, or the company goes bankrupt.', 'warning');
+        setTool('money');
+      }
+      if (event.type === 'bankrupt' && !mine) notice(`${rival} has gone bankrupt.`, 'rival');
+      if (event.type === 'newModel') {
+        sound.play('newModel');
+        const model = Game.MODELS.find((each) => each.id === event.model);
+        notice(`New train on sale: the ${model.name}. Faster, carries ${model.capacity}, costs ${money(model.price)}.`, 'good');
+      }
+      if (event.type === 'gameWon') {
+        sound.play('win');
+        showEnd();
+      }
+      if (event.type === 'gameLost') {
+        sound.play('gameOver');
+        showEnd();
+      }
+    }
+  }
+
+  function setPaused(paused) {
+    game = (paused ? Game.pause(game) : Game.resume(game)).state;
+  }
+
+  function setTool(next) {
+    tool = next;
+    chosen = null;
+    plan = [];
+    spot = null;
+    route = [];
+    sellAsked = null;
+    for (const button of document.querySelectorAll('.tools button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
+    }
+    refreshPanel();
+  }
+
+  // ---- Planning track by dragging ----
+
+  // Carries the plan on from its end to `tile`, one neighbour at a time.
+  // Dragging back over the last tile takes it off again.
+  function extendPlan(tile) {
+    const inside = (at) => at.x >= 0 && at.y >= 0 && at.x < game.map.width && at.y < game.map.height;
+    if (!inside(tile)) return;
+    for (let guard = 0; guard < 200; guard += 1) {
+      const last = plan[plan.length - 1];
+      const across = tile.x - last.x;
+      const down = tile.y - last.y;
+      if (across === 0 && down === 0) return;
+      const next = Math.abs(across) >= Math.abs(down)
+        ? { x: last.x + Math.sign(across), y: last.y }
+        : { x: last.x, y: last.y + Math.sign(down) };
+      const previous = plan[plan.length - 2];
+      if (previous && previous.x === next.x && previous.y === next.y) plan.pop();
+      else if (plan.length < LONGEST_PLAN) plan.push(next);
+      else return;
+    }
+  }
+
+  function startLine(at) {
+    planBeforeStroke = plan.slice();
+    const last = plan[plan.length - 1];
+    const joinsOn = last && Math.abs(last.x - at.x) + Math.abs(last.y - at.y) <= 1;
+    if (!joinsOn) plan = [{ x: at.x, y: at.y }]; // a drag from somewhere new starts a new line
+    extendPlan(at);
+    refreshPanel();
+  }
+
+  // ---- Taps on the map ----
+
+  function tapped(at) {
+    if (game.phase !== 'playing') return;
+    if (tool === 'station') {
+      spot = { x: at.x, y: at.y };
+    } else if (tool === 'train') {
+      const station = stationAt(at.x, at.y);
+      if (!station || station.owner !== 'player') {
+        notice('Tap one of your own stations.');
+      } else if (route[route.length - 1] !== station.id) {
+        route.push(station.id);
+      }
+    } else if (tool === 'look' || tool === 'money') {
+      if (tool === 'money') setTool('look');
+      const near = (train) => {
+        const where = Game.trainPosition(game, train);
+        return Math.hypot(where.x + 0.5 - at.exactX, where.y + 0.5 - at.exactY);
+      };
+      const train = game.trains.filter((each) => near(each) <= TRAIN_REACH).sort((a, b) => near(a) - near(b))[0];
+      const station = stationAt(at.x, at.y);
+      const placeId = game.map.placeOn[at.y * game.map.width + at.x];
+      sellAsked = null;
+      if (train) chosen = { kind: 'train', id: train.id };
+      else if (station) chosen = { kind: 'station', id: station.id };
+      else if (placeId !== -1 && placeId !== undefined) chosen = { kind: 'place', id: placeId };
+      else chosen = null;
+    }
+    // In Track mode a tap on its own does nothing: only a drag plans track.
+    refreshPanel();
+  }
+
+  // ---- The info panel ----
+
+  function cargoRows(lines) {
+    return lines.map((line) => (
+      `<tr><td>${CARGO_NAMES[line.cargo]}</td><td>${price(line.price)} ${arrow(line.trend)}</td></tr>`)).join('');
+  }
+
+  function placeLine(place) {
+    const what = place.kind === 'town'
+      ? `town of ${Math.round(place.size * 1000).toLocaleString('en-US')}`
+      : place.kind;
+    const split = place.shared
+      ? ` &middot; shared: you ${percent(place.shares.player)}, rival ${percent(place.shares.rival)}`
+      : '';
+    return `<p>${safe(place.name)} <span class="quiet">(${what})${split}</span></p>`;
+  }
+
+  function trackPanel() {
+    if (plan.length === 0) return `<p>${TOOL_HINTS.track}</p><p class="quiet">Flat land ${money(Game.TRACK_COST.flat)} a tile, hills ${money(Game.TRACK_COST.hill)}, bridges over rivers ${money(Game.TRACK_COST.bridge)}. Two fingers (or Shift and drag) move the map.</p>`;
+    const cost = Game.planTrack(game, plan);
+    const row = (name, part) => (part.tiles > 0
+      ? `<tr><td>${name} &times; ${part.tiles}</td><td>${money(part.cost)}</td></tr>` : '');
+    let html = '<h2>Planned track</h2>';
+    if (cost.ok) {
+      html += `<table class="rows">${row('Flat', cost.parts.flat)}${row('Hill', cost.parts.hill)}${row('Bridge', cost.parts.bridge)}
+        <tr class="total"><td>Total</td><td>${money(cost.total)}</td></tr></table>`;
+      if (!cost.affordable) html += '<p class="warn">Not enough cash for this line.</p>';
+    } else {
+      html += `<p class="warn">${safe(sentence(cost.reason))}.</p>`;
+    }
+    const canBuild = cost.ok && cost.affordable;
+    return `${html}<div class="actions">
+      <button type="button" class="main" data-do="build-track" ${canBuild ? '' : 'disabled'}>Build ${cost.ok ? money(cost.total) : ''}</button>
+      <button type="button" data-do="cancel">Cancel</button></div>`;
+  }
+
+  function stationPanel() {
+    if (!spot) return `<p>${TOOL_HINTS.station}</p><p class="quiet">A station costs ${money(Game.STATION_PRICE)} and serves everything within 2 tiles.</p>`;
+    const preview = Game.stationPreview(game, spot.x, spot.y);
+    let html = '<h2>New station</h2>';
+    if (!preview.ok) html += `<p class="warn">${safe(sentence(preview.reason))}.</p>`;
+    html += '<h3>Would serve</h3>';
+    html += preview.serves.length > 0
+      ? preview.serves.map((place) => placeLine(Game.describePlace(game, place.id))).join('')
+      : '<p class="quiet">Nothing within 2 tiles. It would have no cargo.</p>';
+    return `${html}<div class="actions">
+      <button type="button" class="main" data-do="build-station" ${preview.ok ? '' : 'disabled'}>Build ${money(preview.price)}</button>
+      <button type="button" data-do="cancel">Cancel</button></div>`;
+  }
+
+  function trainPanel() {
+    const models = Game.modelsForSale(game);
+    const model = models.find((each) => each.id === modelId) || models[models.length - 1];
+    let html = '<h2>New train</h2>';
+    if (route.length === 0) {
+      html += `<p>${TOOL_HINTS.train}</p>`;
+    } else {
+      const names = route.map((id) => safe(game.stations.find((station) => station.id === id).name));
+      html += `<p>Route: ${names.join(' &rarr; ')}${route.length < 2 ? ' &rarr; &hellip;' : ''}</p>`;
+    }
+    const problem = route.length >= 2 ? Game.routeProblem(game, route, 'player') : null;
+    if (problem) html += `<p class="warn">${safe(sentence(problem))}.</p>`;
+    if (models.length > 1) {
+      html += `<div class="actions">${models.map((each) => (
+        `<button type="button" data-do="model" data-model="${each.id}" aria-pressed="${each === model}">${each.name}</button>`)).join('')}</div>`;
+    }
+    html += `<p class="quiet">${model.name}: carries ${model.capacity}, ${model.speed} tiles a day, ${money(model.upkeep)} a month to keep.</p>`;
+    const canBuy = route.length >= 2 && !problem && game.companies.player.cash >= model.price;
+    if (route.length >= 2 && !problem && !canBuy) html += '<p class="warn">Not enough cash for this train.</p>';
+    return `${html}<div class="actions">
+      <button type="button" class="main" data-do="buy-train" data-model="${model.id}" ${canBuy ? '' : 'disabled'}>Buy ${money(model.price)}</button>
+      <button type="button" data-do="cancel" ${route.length > 0 ? '' : 'disabled'}>Clear route</button></div>`;
+  }
+
+  function moneyPanel() {
+    const facts = Game.describeMoney(game);
+    const { lastMonth, credit } = facts;
+    const prices = facts.prices.filter((each) => each.best).map((each) => (
+      `<tr><td>${CARGO_NAMES[each.cargo]}</td>
+        <td>${safe(each.best.name)} ${price(each.best.price)} ${arrow(each.best.trend)}<br>
+        <span class="quiet">${safe(each.worst.name)} ${price(each.worst.price)} ${arrow(each.worst.trend)}</span></td></tr>`)).join('');
+    return `<h2>Money</h2>
+      <h3>Last month</h3>
+      <table class="rows">
+        <tr><td>Income from deliveries</td><td>${money(lastMonth.income)}</td></tr>
+        <tr><td>Track upkeep</td><td>${money(-lastMonth.trackUpkeep)}</td></tr>
+        <tr><td>Train upkeep</td><td>${money(-lastMonth.trainUpkeep)}</td></tr>
+        <tr><td>Loan interest</td><td>${money(-lastMonth.interest)}</td></tr>
+        <tr class="total"><td>Profit</td><td class="${lastMonth.profit < 0 ? 'warn' : ''}">${money(lastMonth.profit)}</td></tr>
+      </table>
+      <h3>Loans</h3>
+      <table class="rows">
+        <tr><td>Debt</td><td>${money(credit.debt)}</td></tr>
+        <tr><td>Interest</td><td>${Math.round(credit.yearlyRate * 100)}% a year, charged monthly</td></tr>
+        <tr><td>Can still borrow</td><td>${money(credit.room)}</td></tr>
+      </table>
+      <div class="actions">
+        <button type="button" data-do="borrow" ${credit.room >= credit.step ? '' : 'disabled'}>Borrow ${money(credit.step)}</button>
+        <button type="button" data-do="repay" ${credit.debt >= credit.step && facts.cash >= credit.step ? '' : 'disabled'}>Repay ${money(credit.step)}</button>
+      </div>
+      <h3>Prices: best and worst place for each cargo</h3>
+      <table class="rows">${prices}</table>
+      <p class="quiet">Per unit, per tile carried. A delivery pays price &times; units &times; tiles between the two stations.</p>`;
+  }
+
+  function stationInfo(id) {
+    const station = Game.describeStation(game, id);
+    if (!station) return '';
+    const yours = station.owner === 'player';
+    const waiting = station.waiting.length > 0
+      ? `<div class="chips">${station.waiting.map((line) => `<span class="chip">${CARGO_NAMES[line.cargo]} ${line.units}</span>`).join('')}</div>`
+      : '<p class="quiet">Nothing waiting.</p>';
+    const accepts = station.accepts.length > 0
+      ? `<table class="rows">${cargoRows(station.accepts)}</table>`
+      : '<p class="quiet">Nothing. Trains can only load here.</p>';
+    return `<h2>${safe(station.name)} station <small class="owner-${station.owner}">${yours ? 'yours' : safe(game.companies.rival.name)}</small></h2>
+      <h3>Serves</h3>${station.serves.map(placeLine).join('') || '<p class="quiet">Nothing within 2 tiles.</p>'}
+      <h3>Waiting</h3>${waiting}
+      <h3>Accepts</h3>${accepts}`;
+  }
+
+  function trainInfo(id) {
+    const train = Game.describeTrain(game, id);
+    if (!train) return '';
+    const yours = train.owner === 'player';
+    const load = train.load.length > 0
+      ? train.load.map((lot) => `${lot.units} ${CARGO_NAMES[lot.cargo].toLowerCase()}`).join(', ')
+      : 'empty';
+    let html = `<h2>${safe(train.name)} <small class="owner-${train.owner}">${yours ? 'yours' : safe(game.companies.rival.name)}</small></h2>`;
+    if (train.brokenDays > 0) html += `<p class="warn">Broken down: ${train.brokenDays} more ${train.brokenDays === 1 ? 'day' : 'days'}.</p>`;
+    html += `<p>${train.route.map(safe).join(' &rarr; ')}</p>
+      <table class="rows">
+        <tr><td>Load</td><td>${load} (${train.carried} of ${train.model.capacity})</td></tr>
+        <tr><td>Age</td><td>${train.age.toFixed(1)} years</td></tr>
+        <tr><td>Upkeep</td><td>${money(train.upkeep)} a month</td></tr>
+        <tr><td>Value</td><td>${money(train.value)}</td></tr>
+        <tr><td>Earned this year</td><td>${money(train.earnedThisYear)}</td></tr>
+      </table>`;
+    if (!yours) return html;
+    const canReplace = game.companies.player.cash >= train.replaceCost;
+    return `${html}<div class="actions">
+      <button type="button" class="${sellAsked === id ? 'danger' : ''}" data-do="sell" data-train="${id}">${sellAsked === id ? 'Tap again to sell' : `Sell for ${money(train.value)}`}</button>
+      <button type="button" data-do="replace" data-train="${id}" ${canReplace ? '' : 'disabled'}>Replace with ${train.replaceWith.name} ${money(train.replaceCost)}</button></div>`;
+  }
+
+  function placeInfo(id) {
+    const place = Game.describePlace(game, id);
+    const served = place.servedBy.player && place.servedBy.rival ? 'you and the rival'
+      : place.servedBy.player ? 'you' : place.servedBy.rival ? 'the rival' : 'nobody yet';
+    let html = `<h2>${safe(place.name)} <small>${KIND_NAMES[place.kind]}</small></h2>`;
+    if (place.kind === 'town') html += `<p>Population ${Math.round(place.size * 1000).toLocaleString('en-US')}. Makes passengers; grows when food and goods arrive.</p>`;
+    if (place.kind === 'farm' || place.kind === 'mine') html += `<p>Makes ${place.makes} every month.</p>`;
+    if (place.recipe) {
+      html += `<p>Turns ${place.recipe.from} into ${place.recipe.to}, but only what trains deliver.</p>
+        <table class="rows">
+          <tr><td>Took in last month</td><td>${Math.round(place.lastIn)} ${place.recipe.from}</td></tr>
+          <tr><td>Made last month</td><td>${Math.round(place.lastOut)} ${place.recipe.to}</td></tr>
+        </table>`;
+    }
+    html += `<p>Served by ${served}.${place.shared ? ` Its output is shared: you ${percent(place.shares.player)}, rival ${percent(place.shares.rival)}.` : ''}</p>`;
+    if (place.uses.length > 0) html += `<h3>Pays for</h3><table class="rows">${cargoRows(place.uses)}</table>`;
+    return html;
+  }
+
+  function panelHtml() {
+    if (!game || game.phase !== 'playing') return '';
+    if (tool === 'track') return trackPanel();
+    if (tool === 'station') return stationPanel();
+    if (tool === 'train') return trainPanel();
+    const close = '<button type="button" class="close" data-do="close" aria-label="Close">&times;</button>';
+    if (tool === 'money') return close + moneyPanel();
+    if (!chosen) return '';
+    const info = { station: stationInfo, train: trainInfo, place: placeInfo }[chosen.kind](chosen.id);
+    return info ? close + info : '';
+  }
+
+  let panelShown = null;
+  function refreshPanel() {
+    panelAge = 0;
+    const html = panelHtml();
+    if (html === panelShown) return;
+    panelShown = html;
+    const scrolled = panel.scrollTop; // a refresh keeps the panel where the player had scrolled it
+    panel.innerHTML = html;
+    panel.hidden = html === '';
+    panel.scrollTop = scrolled;
+  }
+
+  panel.addEventListener('pointerdown', () => { panelHeld = true; });
+  for (const type of ['pointerup', 'pointercancel']) {
+    window.addEventListener(type, () => { panelHeld = false; });
+  }
+
+  panel.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-do]');
+    if (!button || button.disabled) return;
+    const action = button.dataset.do;
+    const train = Number(button.dataset.train);
+    if (action === 'build-track' && take(Game.buildTrack(game, plan))) plan = [];
+    if (action === 'build-station' && take(Game.buildStation(game, spot.x, spot.y))) spot = null;
+    if (action === 'buy-train' && take(Game.buyTrain(game, route, button.dataset.model))) {
+      route = [];
+      notice('Train bought. It is on its way.', 'good');
+    }
+    if (action === 'model') modelId = button.dataset.model;
+    if (action === 'cancel') {
+      plan = [];
+      spot = null;
+      route = [];
+    }
+    if (action === 'borrow') take(Game.borrow(game));
+    if (action === 'repay') take(Game.repay(game));
+    if (action === 'sell') {
+      if (sellAsked !== train) {
+        sellAsked = train; // the first press only asks; the second sells
+      } else if (take(Game.sellTrain(game, train))) {
+        chosen = null;
+      }
+    } else {
+      sellAsked = null;
+    }
+    if (action === 'replace') take(Game.replaceTrain(game, train));
+    if (action === 'close') {
+      if (tool === 'money') setTool('look');
+      chosen = null;
+    }
+    refreshPanel();
+  });
+
+  // ---- The top bar ----
+
+  const shown = {};
+  function show(id, text) {
+    if (shown[id] === text) return;
+    shown[id] = text;
+    byId(id).textContent = text;
+  }
+
+  function refreshTopBar() {
+    const date = Game.date(game);
+    const worth = Game.netWorth(game, 'player');
+    const rivalWorth = Game.netWorth(game, 'rival');
+    const left = date.yearsLeft;
+    show('date', `${MONTH_NAMES[date.month - 1]} ${date.day}, Year ${date.year}`);
+    show('years-left', left >= 1 ? `${left.toFixed(1)} years left` : `${Math.ceil(left * 12)} months left`);
+    show('cash', money(game.companies.player.cash));
+    show('worth', money(worth));
+    show('rival-worth', money(rivalWorth));
+    byId('cash').classList.toggle('warn', game.companies.player.cash < 0);
+    const width = (amount) => `${Math.max(0, Math.min(100, (amount / Game.GOAL.target) * 100)).toFixed(1)}%`;
+    if (shown.worthBar !== width(worth)) byId('worth-bar').style.width = shown.worthBar = width(worth);
+    if (shown.rivalBar !== width(rivalWorth)) byId('rival-bar').style.width = shown.rivalBar = width(rivalWorth);
+    const running = game.phase === 'playing' && !game.paused;
+    byId('pause').setAttribute('aria-pressed', String(!running));
+    for (const button of document.querySelectorAll('.speeds [data-speed]')) {
+      button.setAttribute('aria-pressed', String(running && Number(button.dataset.speed) === game.speed));
+    }
+    byId('paused').hidden = running || game.phase !== 'playing' || !byId('curtain').hidden;
+  }
+
+  byId('pause').addEventListener('click', () => setPaused(!game.paused));
+  for (const button of document.querySelectorAll('.speeds [data-speed]')) {
+    button.addEventListener('click', () => {
+      game = Game.setSpeed(game, Number(button.dataset.speed)).state;
+      setPaused(false);
+    });
+  }
+  for (const button of document.querySelectorAll('.tools button')) {
+    button.addEventListener('click', () => setTool(button.dataset.tool === tool && tool !== 'look' ? 'look' : button.dataset.tool));
+  }
+  byId('mute').addEventListener('click', () => {
+    sound.setMuted(!sound.isMuted());
+    byId('mute').setAttribute('aria-pressed', String(sound.isMuted()));
+  });
+  byId('mute').setAttribute('aria-pressed', String(sound.isMuted()));
+
+  // ---- The start, win and game over screens ----
+
+  function showCard(kind, html) {
+    byId('card').className = `card ${kind}`;
+    byId('card').innerHTML = html;
+    byId('curtain').hidden = false;
+  }
+
+  function showStart() {
+    const rival = safe(game.companies.rival.name);
+    const home = game.rivalHome === null ? '' : ` It is setting up near ${safe(game.map.places[game.rivalHome].name)}.`;
+    showCard('start', `<h1>Ironway</h1>
+      <p>Build a railroad worth <b>${money(Game.GOAL.target)}</b> within ${Game.GOAL.years} years, before the ${rival} does.${home}</p>
+      <ol>
+        <li><b>Track:</b> drag to plan a line, then Build.</li>
+        <li><b>Station:</b> tap your track beside a town, farm, mine, mill or steelworks.</li>
+        <li><b>Train:</b> tap two or more stations, then Buy.</li>
+      </ol>
+      <p class="quiet">Farms feed mills and mines feed steelworks; towns want passengers, food and goods. Longer trips pay more.</p>
+      <button type="button" data-do="start">Start</button>`);
+  }
+
+  function showEnd() {
+    const date = Game.date(game);
+    const rival = safe(game.companies.rival.name);
+    const won = game.phase === 'won';
+    const headline = won ? 'You made it!' : {
+      time: 'Out of time',
+      rival: 'The rival got there first',
+      bankrupt: 'Bankrupt',
+    }[game.lostBecause];
+    const story = won ? `Ironway is worth more than ${money(Game.GOAL.target)}, with ${date.yearsLeft.toFixed(1)} years to spare.` : {
+      time: `Ten years are up and Ironway fell short of ${money(Game.GOAL.target)}.`,
+      rival: `The ${rival} reached ${money(Game.GOAL.target)} before you did.`,
+      bankrupt: 'Ironway could not pay its bills two months running.',
+    }[game.lostBecause];
+    showCard(won ? 'won' : 'lost', `<h1>${headline}</h1>
+      <p>${story}</p>
+      <p class="figure">${money(Game.netWorth(game, 'player'))}</p>
+      <p class="quiet">Final net worth on ${MONTH_NAMES[date.month - 1]} ${date.day}, Year ${date.year}<br>
+        ${rival}: ${money(Game.netWorth(game, 'rival'))}</p>
+      <button type="button" data-do="again">Play again</button>`);
+    setTool('look');
+  }
+
+  byId('card').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-do]');
+    if (!button) return;
+    if (button.dataset.do === 'again') {
+      newGame();
+      return;
+    }
+    byId('curtain').hidden = true;
+    setPaused(false);
+  });
+
+  // A fresh game on a new seed, paused behind the start screen.
+  function newGame() {
+    const seed = (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
+    game = Game.pause(Game.createGame(seed)).state;
+    flashes = [];
+    modelId = null;
+    view.paintLand(game);
+    byId('rival-name').textContent = game.companies.rival.name;
+    byId('target').textContent = shortMoney(Game.GOAL.target);
+    setTool('look');
+    showStart();
+  }
+
+  // ---- Controls ----
+
+  IronwayControls.attach(canvas, view, {
+    drawsLines: () => tool === 'track' && game.phase === 'playing',
+    onTap: tapped,
+    onLineStart: startLine,
+    onLineMove: (at) => {
+      extendPlan(at);
+      refreshPanel();
+    },
+    onLineEnd: () => {
+      if (plan.length < 2) plan = planBeforeStroke; // a wobble that never left its tile plans nothing
+      refreshPanel();
+    },
+    onLineCancel: () => {
+      plan = planBeforeStroke;
+      refreshPanel();
+    },
+    onKey: (key) => {
+      if (key === ' ') setPaused(!game.paused);
+      else if (key === 'Escape') setTool('look');
+      else return false;
+      return true;
+    },
+  });
+
+  // Turning the phone, resizing the window or leaving the page pauses the game.
+  // Nothing else about the state changes, so it carries on from where it was.
+  function pauseForAbsence() {
+    if (game.phase === 'playing') setPaused(true);
+  }
+  // A small change in height alone is the phone's browser bars sliding in or out, not a resize.
+  const BARS_SLIDING = 100; // pixels
+  let windowSize = { width: window.innerWidth, height: window.innerHeight };
+  window.addEventListener('resize', () => {
+    const widthChanged = window.innerWidth !== windowSize.width;
+    const heightChanged = Math.abs(window.innerHeight - windowSize.height) > BARS_SLIDING;
+    windowSize = { width: window.innerWidth, height: window.innerHeight };
+    if (widthChanged || heightChanged) pauseForAbsence();
+    view.fit();
+  });
+  window.addEventListener('orientationchange', pauseForAbsence);
+  window.addEventListener('pagehide', pauseForAbsence);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pauseForAbsence();
+  });
+  // The map also refits when the panel below it opens, closes or changes height,
+  // and is painted again at once so it never blinks.
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => {
+      view.fit();
+      if (game) view.draw(game, showing());
+    }).observe(canvas.parentElement);
+  }
+
+  // ---- What the map shows on top of the land ----
+
+  function showing() {
+    const overlay = { time: clock, flashes, train: chosen && chosen.kind === 'train' ? chosen.id : null };
+    if (game.phase !== 'playing') return overlay;
+    const tilesOf = (places) => places.flatMap((place) => game.map.places[place.id].tiles);
+    if (tool === 'track' && plan.length > 0) {
+      const cost = Game.planTrack(game, plan);
+      overlay.plan = { tiles: plan, bad: cost.ok ? null : cost.tile };
+    }
+    if (tool === 'station' && spot) {
+      const preview = Game.stationPreview(game, spot.x, spot.y);
+      overlay.catchment = preview.catchment;
+      overlay.marks = [{ ...spot, bad: !preview.ok }, ...tilesOf(preview.serves)];
+    }
+    if (tool === 'train') {
+      overlay.stops = route.map((id) => game.stations.find((station) => station.id === id));
+    }
+    if (tool === 'look' && chosen && chosen.kind === 'station') {
+      const station = game.stations.find((each) => each.id === chosen.id);
+      if (station) {
+        const preview = Game.stationPreview(game, station.x, station.y);
+        overlay.catchment = preview.catchment;
+        overlay.marks = tilesOf(preview.serves);
+      }
+    }
+    if (tool === 'look' && chosen && chosen.kind === 'place') overlay.marks = game.map.places[chosen.id].tiles;
+    return overlay;
+  }
+
+  // ---- The loop ----
+
+  let lastTime = null;
+  function frame(time) {
+    const seconds = lastTime === null ? 0 : Math.min((time - lastTime) / 1000, LONGEST_STEP);
+    lastTime = time;
+    clock += seconds;
+
+    const result = Game.step(game, seconds);
+    game = result.state;
+    react(result.events);
+
+    if (landChanged) {
+      view.paintLand(game);
+      landChanged = false;
+    }
+    for (const flash of flashes) flash.age += seconds;
+    flashes = flashes.filter((flash) => flash.age < view.FLASH_SECONDS);
+
+    panelAge += seconds;
+    if (panelAge >= PANEL_REFRESH && !panelHeld) refreshPanel();
+    refreshTopBar();
+    view.draw(game, showing());
+    requestAnimationFrame(frame);
+  }
+
+  newGame();
+  requestAnimationFrame(frame);
+})();

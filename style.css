@@ -60,3 +60,14 @@ h1 {
     repeating-linear-gradient(90deg, var(--brick) 0 22%, transparent 22% 25%) top 15% left 0 / 100% 12% no-repeat,
     var(--bg);
 }
+
+/* Ironway's picture: green land, a hill, a river, and a train on a line of track. */
+.tile-art-ironway {
+  background:
+    linear-gradient(#f4f5fa, #f4f5fa) 28% 56% / 24% 16% no-repeat,
+    linear-gradient(var(--accent), var(--accent)) center 69% / 100% 4% no-repeat,
+    linear-gradient(var(--bg), var(--bg)) center 70% / 100% 10% no-repeat,
+    linear-gradient(105deg, transparent 0 60%, #2e6fb5 60% 74%, transparent 74%),
+    linear-gradient(#7d7355, #7d7355) 8% 12% / 26% 22% no-repeat,
+    #3f7652;
+}

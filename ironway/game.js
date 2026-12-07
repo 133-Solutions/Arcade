@@ -1,0 +1,243 @@
+// Ironway's rules, all in one place for the page and the tests: starting a game, moving time
+// forward, and every action a player can take. The other rules files do the work; this one
+// runs the calendar, decides when the game ends, and says what the info panels show.
+// No browser APIs here, so the rules run in Node's tests as well as on the page.
+// A plain script (not a module) so the game still works when opened straight from its folder.
+
+const IronwayGame = (() => {
+  const inNode = typeof module !== 'undefined';
+  const Random = inNode ? require('./random.js') : IronwayRandom;
+  const State = inNode ? require('./state.js') : IronwayState;
+  const Land = inNode ? require('./map.js') : IronwayMap;
+  const Track = inNode ? require('./track.js') : IronwayTrack;
+  const Economy = inNode ? require('./economy.js') : IronwayEconomy;
+  const Trains = inNode ? require('./trains.js') : IronwayTrains;
+  const Finance = inNode ? require('./finance.js') : IronwayFinance;
+  const Rival = inNode ? require('./rival.js') : IronwayRival;
+
+  const PLAYER_NAME = 'Ironway';
+  const SPEEDS = [1, 2, 4];
+  const { CALENDAR, GOAL, DAYS_PER_YEAR } = State;
+  const SECONDS_PER_MONTH = CALENDAR.daysPerMonth / CALENDAR.daysPerSecond; // at 1x
+
+  // Starts a game. Give a seed for a generated map, or { seed, map, rival } to play on a
+  // hand-made map or to leave the rival idle (both useful in tests).
+  function createGame(options = {}) {
+    const chosen = typeof options === 'object' ? options : { seed: options };
+    const seed = (chosen.seed === undefined ? 1 : chosen.seed) >>> 0;
+    const map = chosen.map || Land.generate(seed);
+    const state = {
+      seed,
+      rng: (seed ^ 0x5eed1e55) | 0, // the dice; every roll moves them on
+      map,
+      day: 0, // days since the game began; whole days are day boundaries
+      paused: false,
+      speed: 1,
+      phase: 'playing', // then 'won' or 'lost'
+      lostBecause: null, // 'time', 'rival' or 'bankrupt'
+      track: new Array(map.width * map.height).fill(null), // which company's track is on each tile
+      stations: [],
+      trains: [],
+      nextStationId: 1,
+      nextTrainId: 1,
+      places: [],
+      companies: {
+        player: State.newCompany('player', PLAYER_NAME),
+        rival: State.newCompany('rival', Rival.RIVAL.name),
+      },
+      rivalActive: chosen.rival !== false,
+      rivalHome: null, // the town the rival starts from
+      rivalLastBuilt: 0, // the month the rival last built something, counted from the start
+    };
+    state.places = Economy.startPlaces(map, state);
+    const towns = map.places.filter((place) => place.kind === 'town');
+    if (towns.length > 0) state.rivalHome = towns[Math.floor(Random.roll(state) * towns.length)].id;
+    return state;
+  }
+
+  function pause(state) {
+    if (state.paused) return State.done(state);
+    return State.done({ ...state, paused: true });
+  }
+
+  function resume(state) {
+    if (!state.paused || state.phase !== 'playing') return State.done(state);
+    return State.done({ ...state, paused: false });
+  }
+
+  function setSpeed(state, speed) {
+    if (!SPEEDS.includes(speed)) return State.refuse(state, 'speed can be 1, 2 or 4');
+    return State.done({ ...state, speed });
+  }
+
+  // Ends the game if someone has reached the target, the player is bankrupt, or time is up.
+  function checkForTheEnd(state, events) {
+    const lose = (reason) => {
+      state.phase = 'lost';
+      state.lostBecause = reason;
+      events.push({ type: 'gameLost', reason, netWorth: Finance.netWorth(state, 'player') });
+    };
+    if (state.companies.player.bankrupt) {
+      lose('bankrupt');
+    } else if (Finance.netWorth(state, 'player') >= GOAL.target) {
+      state.phase = 'won';
+      events.push({ type: 'gameWon', netWorth: Finance.netWorth(state, 'player') });
+    } else if (!state.companies.rival.bankrupt && Finance.netWorth(state, 'rival') >= GOAL.target) {
+      lose('rival');
+    } else if (state.day >= GOAL.years * DAYS_PER_YEAR) {
+      lose('time');
+    }
+  }
+
+  // What happens as each day ends. Changes the state it is given, and returns the state to
+  // carry on with (the rival's turn hands back a new one).
+  function endDay(state, events) {
+    let now = state;
+    Economy.produceDay(now);
+    Trains.rollBreakdowns(now, events);
+    if (now.day % CALENDAR.daysPerMonth === 0) {
+      Economy.endMonth(now);
+      Trains.endMonth(now);
+      Finance.endMonth(now, events);
+      const today = State.date(now);
+      events.push({
+        type: 'monthEnded', month: today.month, year: today.year, books: { ...now.companies.player.lastMonth },
+      });
+      if (today.month === 1) {
+        for (const model of Trains.MODELS) {
+          if (model.year === today.year && model.year > 1) events.push({ type: 'newModel', model: model.id, name: model.name });
+        }
+      }
+      const turn = Rival.takeTurn(now);
+      now = turn.state;
+      events.push(...turn.events);
+    }
+    checkForTheEnd(now, events);
+    return now;
+  }
+
+  // Moves time forward by `seconds` of real time, at the game's speed.
+  // Trains move smoothly; everything else happens as each day ends.
+  function step(state, seconds) {
+    if (state.phase !== 'playing' || state.paused || !(seconds > 0)) return State.done(state);
+    let now = State.clone(state);
+    const events = [];
+    let days = seconds * CALENDAR.daysPerSecond * now.speed;
+    while (days > 1e-9 && now.phase === 'playing' && !now.paused) {
+      const toDayEnd = Math.floor(now.day + 1e-9) + 1 - now.day;
+      if (days >= toDayEnd - 1e-9) {
+        Trains.moveTrains(now, toDayEnd, events);
+        now.day = Math.floor(now.day + 1e-9) + 1;
+        days -= toDayEnd;
+        now = endDay(now, events);
+      } else {
+        Trains.moveTrains(now, days, events);
+        now.day += days;
+        days = 0;
+      }
+    }
+    return State.done(now, events);
+  }
+
+  // ---- What the info panels show. These only read the state. ----
+
+  function describePlace(state, placeId) {
+    const fixed = state.map.places[placeId];
+    const place = state.places[placeId];
+    const recipe = Economy.CONVERTS[fixed.kind] || null;
+    const served = Economy.servedBy(state, placeId);
+    return {
+      id: placeId,
+      name: fixed.name,
+      kind: fixed.kind,
+      size: place.size,
+      makes: Economy.MAKES[fixed.kind],
+      uses: Economy.USES[fixed.kind].map((cargo) => ({
+        cargo, price: Economy.placePrice(state, placeId, cargo), trend: Economy.placeTrend(state, placeId, cargo),
+      })),
+      recipe,
+      lastIn: place.lastIn,
+      lastOut: place.lastOut,
+      servedBy: served,
+      shared: served.player && served.rival,
+      shares: Economy.sharesAt(state, placeId),
+    };
+  }
+
+  function describeStation(state, stationId) {
+    const station = State.stationById(state, stationId);
+    if (!station) return null;
+    return {
+      id: station.id,
+      name: station.name,
+      owner: station.owner,
+      x: station.x,
+      y: station.y,
+      serves: station.serves.map((id) => describePlace(state, id)),
+      waiting: Economy.CARGO_TYPES
+        .map((cargo) => ({ cargo, units: Math.floor(station.waiting[cargo]) }))
+        .filter((line) => line.units > 0),
+      accepts: Economy.acceptedCargo(state, station).map((cargo) => ({
+        cargo, price: Economy.priceAt(state, station, cargo), trend: Economy.trendAt(state, station, cargo),
+      })),
+    };
+  }
+
+  function describeTrain(state, trainId) {
+    const train = State.trainById(state, trainId);
+    if (!train) return null;
+    const model = Trains.modelById(train.model);
+    const newest = Trains.newestModel(state);
+    const where = Trains.position(state, train);
+    return {
+      id: train.id,
+      name: train.name,
+      owner: train.owner,
+      model,
+      route: train.route.map((id) => State.stationById(state, id).name),
+      load: train.cargo.map((lot) => ({ cargo: lot.cargo, units: lot.units })),
+      carried: Trains.carried(train),
+      age: Trains.ageInYears(state, train),
+      upkeep: Trains.upkeep(state, train),
+      value: Trains.value(state, train),
+      earnedThisYear: train.earnedIn === State.date(state).year ? train.earnedThisYear : 0,
+      brokenDays: Math.ceil(train.broken),
+      replaceWith: newest,
+      replaceCost: Trains.replaceCost(state, train),
+      x: where.x,
+      y: where.y,
+    };
+  }
+
+  function describeMoney(state, companyId = 'player') {
+    const company = state.companies[companyId];
+    const books = company.lastMonth;
+    const costs = books.trackUpkeep + books.trainUpkeep + books.interest;
+    return {
+      cash: company.cash,
+      netWorth: Finance.netWorth(state, companyId),
+      lastMonth: { ...books, costs, profit: books.income - costs },
+      credit: Finance.credit(state, companyId),
+      nextBills: Finance.monthlyCosts(state, companyId),
+      prices: Economy.priceList(state),
+    };
+  }
+
+  return {
+    PLAYER_NAME, SPEEDS, SECONDS_PER_MONTH, GOAL, CALENDAR,
+    TRACK_COST: Track.TRACK_COST, STATION_PRICE: Track.STATION_PRICE, MODELS: Trains.MODELS,
+    RIVAL_NAME: Rival.RIVAL.name,
+    createGame, step, pause, resume, setSpeed,
+    planTrack: Track.planTrack, buildTrack: Track.buildTrack,
+    stationPreview: Track.stationPreview, buildStation: Track.buildStation, shortestPath: Track.shortestPath,
+    buyTrain: Trains.buyTrain, sellTrain: Trains.sellTrain, replaceTrain: Trains.replaceTrain,
+    modelsForSale: Trains.modelsForSale, routeProblem: Trains.routeProblem, trainPosition: Trains.position,
+    borrow: Finance.borrow, repay: Finance.repay, netWorth: Finance.netWorth,
+    date: State.date,
+    describePlace, describeStation, describeTrain, describeMoney,
+  };
+})();
+
+if (typeof module !== 'undefined') {
+  module.exports = IronwayGame;
+}
