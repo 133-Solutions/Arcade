@@ -20,7 +20,7 @@ const IronwayEconomy = (() => {
     mill: { from: 'grain', to: 'food', ratio: 0.8 },
     steelworks: { from: 'ore', to: 'goods', ratio: 0.7 },
   };
-  const WAITING_CAP = 150; // units of one cargo a station will hold; a warehouse holds more
+  const WAITING_CAP = 150; // units of one cargo a station will hold
   const DEMAND = {
     lowest: 0.5, // demand multiplies the base price, and stays between these
     highest: 1.5,
@@ -51,11 +51,6 @@ const IronwayEconomy = (() => {
         lastPickups: { player: 0, rival: 0 },
       };
     });
-  }
-
-  // How many units of one cargo a station will hold.
-  function holdsAt(station) {
-    return Track.hasUpgrade(station, 'warehouse') ? Track.upgradeById('warehouse').holds : WAITING_CAP;
   }
 
   // The places in a station's catchment that use a cargo.
@@ -132,7 +127,7 @@ const IronwayEconomy = (() => {
         station.owner === companyId && station.serves.includes(placeId)));
       for (const station of stations) {
         const more = (units * shares[companyId]) / stations.length;
-        station.waiting[cargo] = Math.min(holdsAt(station), station.waiting[cargo] + more);
+        station.waiting[cargo] = Math.min(WAITING_CAP, station.waiting[cargo] + more);
       }
     }
   }
@@ -232,7 +227,7 @@ const IronwayEconomy = (() => {
 
   return {
     CARGO_TYPES, BASE_PRICE, MAKES, USES, MONTHLY_OUTPUT, CONVERTS, WAITING_CAP, DEMAND, GROWTH,
-    startPlaces, holdsAt, accepts, acceptedCargo, priceAt, placePrice, placeTrend, trendAt,
+    startPlaces, accepts, acceptedCargo, priceAt, placePrice, placeTrend, trendAt,
     servedBy, sharesAt, produceDay, deliver, notePickup, endMonth, priceList,
   };
 })();

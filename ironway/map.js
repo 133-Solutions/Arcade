@@ -62,9 +62,8 @@ const IronwayMap = (() => {
   }
 
   // Every place with a tile inside the catchment of a station at (x, y).
-  // `reach` is how many tiles the catchment stretches; an upgraded station reaches further.
-  function placesInCatchment(map, x, y, reach = CATCHMENT) {
-    return map.places.filter((place) => distanceToPlace(place, { x, y }, squareDistance) <= reach);
+  function placesInCatchment(map, x, y) {
+    return map.places.filter((place) => distanceToPlace(place, { x, y }, squareDistance) <= CATCHMENT);
   }
 
   // An all-flat map with nothing on it.
