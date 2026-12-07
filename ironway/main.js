@@ -641,8 +641,9 @@
     const risk = train.coveredUntil ? 'None while covered'
       : train.breakdownsAYear < 0.95 ? 'Less than 1 breakdown a year'
         : `About ${plural(aYear, 'breakdown')} a year`;
-    html += `<p>${train.route.map(safe).join(' &rarr; ')}</p>
-      <table class="rows">
+    html += `<p>${train.route.map(safe).join(' &rarr; ')}</p>`;
+    // Your own train shows its buttons before these figures, so a half-open sheet shows them without scrolling.
+    const details = `<table class="rows">
         <tr><td>Load</td><td>${load} (${train.carried} of ${train.model.capacity})</td></tr>
         <tr><td>Age</td><td>${train.age.toFixed(1)} years</td></tr>
         <tr><td>Upkeep</td><td>${money(train.upkeep)} a month</td></tr>
@@ -657,7 +658,7 @@
         <tr><td>Earned this year</td><td>${money(train.earnedThisYear)}</td></tr>
         <tr><td>Earned last year</td><td>${money(train.earnedLastYear)}</td></tr>
       </table>`;
-    if (!yours) return html;
+    if (!yours) return html + details;
     const cash = game.companies.player.cash;
     const serviceNow = train.condition !== 'works' && cash >= train.serviceCost;
     const replaceName = train.replaceWith && train.replaceWith.id !== train.model.id
@@ -673,7 +674,8 @@
       <button type="button" data-do="edit-stops" data-train="${id}">Edit stops</button>
       ${replace}
       <button type="button" class="${sellAsked === id ? 'danger' : ''}" data-do="sell" data-train="${id}">${sellAsked === id ? 'Tap again to sell' : `Sell for ${money(train.value)}`}</button></div>
-      ${canService ? `<p class="quiet">A service takes ${Game.SERVICE.days} days, then the train can't break down for ${Game.SERVICE.coverDays} days.</p>` : ''}`;
+      ${canService ? `<p class="quiet">A service takes ${Game.SERVICE.days} days, then the train can't break down for ${Game.SERVICE.coverDays} days.</p>` : ''}
+      ${details}`;
   }
 
   function placeInfo(id) {
