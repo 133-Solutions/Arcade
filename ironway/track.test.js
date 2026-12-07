@@ -139,9 +139,17 @@ test('a river tile can be built on as a bridge, at the bridge price', () => {
 
 // Stations (#28).
 
-// Stations off the track are in stations.test.js (#47).
+test('a station off the track is refused', () => {
+  const state = must(Game.buildTrack(twoTowns(), line(1, 2, 5, 2)));
 
-test('building a station on your own track takes its fixed price', () => {
+  const result = Game.buildStation(state, 3, 3);
+
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /track/);
+  assert.equal(result.state, state);
+});
+
+test('building a station takes its fixed price', () => {
   const state = must(Game.buildTrack(twoTowns(), line(1, 2, 5, 2)));
   const before = state.companies.player.cash;
 

@@ -4,7 +4,7 @@
 
 const IronwayDraw = (() => {
   const COLOURS = {
-    background: '#1a1d26',
+    background: '#14161f',
     flat: '#3f7652',
     flatAlt: '#437b56', // every other tile, so the grid shows without lines
     hill: '#7d7355',
@@ -32,8 +32,6 @@ const IronwayDraw = (() => {
     labelEdge: 'rgba(20, 22, 31, 0.85)',
     plan: 'rgba(244, 245, 250, 0.55)',
     planBad: 'rgba(239, 83, 80, 0.75)',
-    planRemove: 'rgba(255, 138, 101, 0.6)', // track chosen to be taken up
-    planRemoveBad: '#ef5350', // the tile that stops it
     outline: '#f4f5fa',
     money: '#ffca28',
     broken: '#ef5350',
@@ -42,15 +40,6 @@ const IronwayDraw = (() => {
   const MOST_SHARPNESS = 2; // screens sharper than this are drawn at this, to stay smooth
   const ZOOM = { tilesAcrossAtStart: 16, closest: 72 }; // closest is the most pixels a tile may take
   const FLASH_SECONDS = 1.6; // how long a payment stays on the map
-  // The magnifier shown under a held finger: a round window onto the map, about three times closer.
-  const LOUPE = {
-    radius: 60, // pixels
-    zoom: 3,
-    smallestTile: 44, // a tile in it is never drawn smaller than this, or larger than biggestTile
-    biggestTile: 96,
-    lift: 46, // the gap between the finger and the magnifier's rim
-    edge: 6, // it keeps this far inside the map's edges
-  };
   const NAMES_FROM = 17; // industries are named once tiles are at least this many pixels
 
   function createView(canvas) {
@@ -267,8 +256,7 @@ const IronwayDraw = (() => {
       }
     }
 
-    // Repaints the hidden canvas. Called when a game starts and whenever track or a station
-    // is built or track is taken up.
+    // Repaints the hidden canvas. Called when a game starts and whenever track or a station is built.
     function paintLand(state) {
       if (map !== state.map) showMap(state.map);
       for (let y = 0; y < map.height; y += 1) {
@@ -352,30 +340,27 @@ const IronwayDraw = (() => {
       }
     }
 
-    // Paints the map as the camera sees it into a box `width` by `height` at the context's origin:
-    // the hidden canvas, then what is being chosen, the trains and the numbered stops.
-    function paintScene(state, showing, width, height) {
+    // Paints one frame. `showing` says what the player is choosing or looking at:
+    // plan (tiles and whether each may be built), catchment, marked tiles, numbered stops,
+    // the chosen train, payment flashes, and the clock time for blinking.
+    function draw(state, showing) {
+      context.setTransform(sharpness, 0, 0, sharpness, 0, 0);
       context.fillStyle = COLOURS.background;
-      context.fillRect(0, 0, width, height);
+      context.fillRect(0, 0, size.width, size.height);
       context.imageSmoothingEnabled = camera.scale < TILE;
       // Copy only the part of the hidden canvas that is really there; some browsers
       // draw nothing at all if asked for even a sliver past its edge.
       const fromX = Math.max(0, camera.x * TILE);
       const fromY = Math.max(0, camera.y * TILE);
-      const toX = Math.min(land.width, (camera.x + width / camera.scale) * TILE);
-      const toY = Math.min(land.height, (camera.y + height / camera.scale) * TILE);
-      if (toX > fromX && toY > fromY) {
-        context.drawImage(land, fromX, fromY, toX - fromX, toY - fromY,
-          acrossOf(fromX / TILE), downOf(fromY / TILE),
-          ((toX - fromX) / TILE) * camera.scale, ((toY - fromY) / TILE) * camera.scale);
-      }
+      const across = Math.min(land.width - fromX, (size.width / camera.scale) * TILE);
+      const down = Math.min(land.height - fromY, (size.height / camera.scale) * TILE);
+      context.drawImage(land, fromX, fromY, across, down,
+        0, 0, (across / TILE) * camera.scale, (down / TILE) * camera.scale);
 
       if (showing.plan) {
-        const [fine, wrong] = showing.plan.removing
-          ? [COLOURS.planRemove, COLOURS.planRemoveBad] : [COLOURS.plan, COLOURS.planBad];
         showing.plan.tiles.forEach((tile) => {
           context.fillStyle = showing.plan.bad && showing.plan.bad.x === tile.x && showing.plan.bad.y === tile.y
-            ? wrong : fine;
+            ? COLOURS.planBad : COLOURS.plan;
           const inset = camera.scale * 0.18;
           context.fillRect(acrossOf(tile.x) + inset, downOf(tile.y) + inset,
             camera.scale - inset * 2, camera.scale - inset * 2);
@@ -406,69 +391,6 @@ const IronwayDraw = (() => {
         context.textBaseline = 'middle';
         context.fillText(String(number + 1), x, y + 1);
       });
-    }
-
-    // Where the magnifier goes: above the finger, or beside it when the finger is near the top
-    // of the map, so the finger never hides it.
-    function loupeCentre(finger) {
-      const { radius, lift, edge } = LOUPE;
-      const within = (value, least, most) => Math.max(least, Math.min(Math.max(least, most), value));
-      let x = finger.pixelX;
-      let y = finger.pixelY - lift - radius;
-      if (y - radius < edge) {
-        const goRight = finger.pixelX < size.width / 2;
-        x = finger.pixelX + (goRight ? 1 : -1) * (lift + radius);
-        y = finger.pixelY - radius / 2;
-      }
-      return {
-        x: within(x, radius + edge, size.width - radius - edge),
-        y: within(y, radius + edge, size.height - radius - edge),
-      };
-    }
-
-    // The magnifier: the tiles round `loupe.at` (a spot on the map, in tiles) drawn large in a
-    // round window, with the tile that will be used outlined. It is the same scene painted
-    // once more through a closer camera, so it costs one more copy of the land a frame.
-    function drawLoupe(state, showing) {
-      const { loupe } = showing;
-      const { radius } = LOUPE;
-      const centre = loupeCentre(loupe);
-      const scale = Math.max(camera.scale * 1.4,
-        Math.min(LOUPE.biggestTile, Math.max(LOUPE.smallestTile, camera.scale * LOUPE.zoom)));
-      const usual = { ...camera };
-      camera.scale = scale;
-      camera.x = loupe.at.x - radius / scale;
-      camera.y = loupe.at.y - radius / scale;
-      context.save();
-      context.beginPath();
-      context.arc(centre.x, centre.y, radius, 0, Math.PI * 2);
-      context.clip();
-      context.translate(centre.x - radius, centre.y - radius);
-      paintScene(state, showing, radius * 2, radius * 2);
-      context.lineWidth = 3;
-      context.strokeStyle = COLOURS.labelEdge;
-      context.strokeRect(acrossOf(loupe.tile.x), downOf(loupe.tile.y), scale, scale);
-      context.lineWidth = 2;
-      context.strokeStyle = COLOURS.outline;
-      context.strokeRect(acrossOf(loupe.tile.x) + 1.5, downOf(loupe.tile.y) + 1.5, scale - 3, scale - 3);
-      context.restore();
-      Object.assign(camera, usual);
-      // A dark rim under a light one, so it stands out over any land.
-      for (const [width, colour] of [[5, COLOURS.labelEdge], [2, COLOURS.outline]]) {
-        context.lineWidth = width;
-        context.strokeStyle = colour;
-        context.beginPath();
-        context.arc(centre.x, centre.y, radius, 0, Math.PI * 2);
-        context.stroke();
-      }
-    }
-
-    // Paints one frame. `showing` says what the player is choosing or looking at:
-    // plan (tiles, the one in the way if any, and whether it is track to remove), catchment, marked tiles, numbered stops,
-    // the chosen train, payment flashes, the magnifier (loupe), and the clock time for blinking.
-    function draw(state, showing) {
-      context.setTransform(sharpness, 0, 0, sharpness, 0, 0);
-      paintScene(state, showing, size.width, size.height);
 
       drawNames();
 
@@ -488,8 +410,6 @@ const IronwayDraw = (() => {
         context.fillText(flash.text, x, y);
         context.globalAlpha = 1;
       }
-
-      if (showing.loupe) drawLoupe(state, showing);
     }
 
     fit();

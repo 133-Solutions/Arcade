@@ -25,10 +25,9 @@ function line(fromX, fromY, toX, toY) {
   return tiles;
 }
 
-// A game on a hand-made map, with the rival sitting idle and every feature unlocked
-// unless asked for otherwise ({ rival: true }, { unlocked: false }).
+// A game on a hand-made map, with the rival sitting idle unless asked for.
 function gameOn(rows, places, options = {}) {
-  return Game.createGame({ seed: 1, rival: false, unlocked: true, ...options, map: Land.handmade(rows, places) });
+  return Game.createGame({ seed: 1, rival: false, ...options, map: Land.handmade(rows, places) });
 }
 
 // Moves time on, a little at a time, and gathers everything that happened.
@@ -114,11 +113,6 @@ function withTrainAged(state, trainId, years) {
   return { ...state, trains };
 }
 
-// The same state with the calendar moved to the start of a year (1 is the first).
-function inYear(state, year) {
-  return { ...state, day: (year - 1) * 360 };
-}
-
 // The same state with cargo already waiting at a station.
 function withWaiting(state, stationId, cargo, units) {
   const stations = state.stations.map((station) => (
@@ -128,5 +122,5 @@ function withWaiting(state, stationId, cargo, units) {
 
 module.exports = {
   must, line, gameOn, run, runMonths, twoTowns, twoTownsJoined, farmMillTown,
-  withCash, withDemand, withTrainAged, withWaiting, inYear,
+  withCash, withDemand, withTrainAged, withWaiting,
 };

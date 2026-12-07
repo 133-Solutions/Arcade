@@ -24,86 +24,9 @@ const IronwaySound = (() => {
       // Private browsing can refuse storage; the choice just won't be remembered.
     }
 
-    // Half a second of silence as a WAV file, made here so the game still needs no audio files.
-    function silentWav() {
-      const rate = 8000;
-      const samples = rate / 2;
-      const bytes = new Uint8Array(44 + samples);
-      const data = new DataView(bytes.buffer);
-      const text = (at, letters) => {
-        for (let i = 0; i < letters.length; i += 1) bytes[at + i] = letters.charCodeAt(i);
-      };
-      text(0, 'RIFF');
-      data.setUint32(4, 36 + samples, true);
-      text(8, 'WAVEfmt ');
-      data.setUint32(16, 16, true); // size of the format block
-      data.setUint16(20, 1, true); // plain samples
-      data.setUint16(22, 1, true); // one channel
-      data.setUint32(24, rate, true);
-      data.setUint32(28, rate, true); // bytes a second
-      data.setUint16(32, 1, true); // bytes a sample
-      data.setUint16(34, 8, true); // bits a sample
-      text(36, 'data');
-      data.setUint32(40, samples, true);
-      bytes.fill(128, 44); // 128 is silence at 8 bits
-      let letters = '';
-      for (const byte of bytes) letters += String.fromCharCode(byte);
-      return `data:audio/wav;base64,${window.btoa(letters)}`;
-    }
-
-    // With the ring/silent switch on silent, an iPhone silences a web page's sound unless the
-    // page plays like a media app. Newer iPhones (iOS 17 on) can be asked directly. Older ones
-    // treat the page that way while an ordinary audio element is playing, so a silent one loops.
-    // Muted, the game goes back to ordinary behaviour, so it doesn't stop the player's music.
-    let silentLoop = null; // the looping silent audio element, on phones that need it
-    let loopFailed = false;
-    // Only iPhones and iPads have the switch, so nothing else gets the silent loop.
-    // (An iPad can say it is a Mac; a Mac with a touch screen is an iPad.)
-    function isApplePhoneOrTablet() {
-      const { userAgent = '', platform = '', maxTouchPoints = 0 } = window.navigator || {};
-      return /iPad|iPhone|iPod/.test(userAgent) || (platform === 'MacIntel' && maxTouchPoints > 1);
-    }
-    function playThroughSilentSwitch(inTap) {
-      try {
-        const session = window.navigator && window.navigator.audioSession;
-        if (session) {
-          const type = muted ? 'ambient' : 'playback';
-          if (session.type !== type) session.type = type;
-          return;
-        }
-      } catch (error) {
-        // Fall through to the silent loop.
-      }
-      try {
-        if (muted) {
-          if (silentLoop) silentLoop.pause();
-          return;
-        }
-        if (!inTap || loopFailed || !isApplePhoneOrTablet()) return; // only a tap may start it
-        if (!silentLoop) {
-          if (typeof window.Audio !== 'function' || typeof window.btoa !== 'function') {
-            loopFailed = true;
-            return;
-          }
-          silentLoop = new window.Audio(silentWav());
-          silentLoop.loop = true;
-          silentLoop.preload = 'auto';
-          silentLoop.setAttribute('playsinline', '');
-          silentLoop.setAttribute('x-webkit-airplay', 'deny');
-        }
-        if (silentLoop.paused) {
-          const started = silentLoop.play();
-          if (started && typeof started.catch === 'function') started.catch(() => {});
-        }
-      } catch (error) {
-        loopFailed = true; // this device can't; sound still plays with the switch off silent
-      }
-    }
-
-    // iPhones only allow sound that starts from a tap, so this runs on the first tap
+    // iPhones only allow sound that starts from a touch, so this runs on the first tap
     // (and again on later ones, in case the phone put the sound to sleep).
     function unlock() {
-      playThroughSilentSwitch(true);
       try {
         if (!audio) {
           const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -122,32 +45,13 @@ const IronwaySound = (() => {
           silence.connect(audio.destination);
           silence.start(0);
         }
-        // A phone that puts the sound to sleep may call it 'suspended' or 'interrupted'.
-        if (audio.state !== 'running') {
-          const woken = audio.resume();
-          if (woken && typeof woken.catch === 'function') woken.catch(() => {});
-        }
+        if (audio.state === 'suspended') audio.resume();
       } catch (error) {
         audio = null; // no sound on this device; the game carries on silently
       }
     }
-    // Only these count as a tap to an iPhone. A finger going down ('pointerdown') does not.
-    for (const type of ['touchend', 'pointerup', 'click', 'keydown']) {
+    for (const type of ['pointerdown', 'touchend', 'keydown']) {
       window.addEventListener(type, unlock, { capture: true, passive: true });
-    }
-
-    // Away from the page, the silent loop stops, so it never holds on to the phone's sound.
-    // The next tap starts it again.
-    try {
-      document.addEventListener('visibilitychange', () => {
-        try {
-          if (document.hidden && silentLoop) silentLoop.pause();
-        } catch (error) {
-          // Nothing to stop.
-        }
-      });
-    } catch (error) {
-      // No page to listen to.
     }
 
     // One note: a tone that starts at once and dies away.
@@ -277,8 +181,6 @@ const IronwaySound = (() => {
         // Not remembered, but still muted for now.
       }
       if (output) output.gain.value = muted ? 0 : VOLUME;
-      // The mute button is pressed with a tap, so unmuting may start the silent loop here.
-      playThroughSilentSwitch(true);
     }
 
     return { play, setMuted, isMuted: () => muted, names: Object.keys(SOUNDS) };

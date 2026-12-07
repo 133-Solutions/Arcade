@@ -2,7 +2,7 @@
 
 Small browser games, built one pull request at a time. The first is BlockBreak, a brick-breaker: move the paddle, keep the ball in play, and break every brick.
 
-The second is Ironway, a railroad business game: lay track across hills and rivers, run trains between towns, farms, mines, mills and steelworks, and build a company worth $1,000,000 within ten years, before the rival railroad does. Trains can be serviced so they don't break down, stations can be upgraded, and track can be drawn straight, planned automatically between two stations, or taken up again. It has sound effects, with a mute button.
+The second is Ironway, a railroad business game: lay track across hills and rivers, run trains between towns, farms, mines, mills and steelworks, and build a company worth $1,000,000 within ten years, before the rival railroad does. It has sound effects, with a mute button.
 
 It's plain HTML, CSS and JavaScript with no build step, so it will run by opening `index.html`. Each game lives in its own folder (`blockbreak/` and `ironway/`).
 
