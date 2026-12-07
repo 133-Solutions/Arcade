@@ -326,6 +326,20 @@ test('replacing a train swaps it for the newest model on the same route, for the
   assert.equal(Game.replaceTrain(withCash(running, 100), old.id).ok, false);
 });
 
+test('a train of the newest model under a year old offers no replacing', () => {
+  const { state, west, east } = twoTownsJoined();
+  const running = runMonths(must(Game.buyTrain(state, [west, east])), 30).state;
+  const replaced = must(Game.replaceTrain(running, running.trains[0].id));
+  const id = replaced.trains[0].id;
+
+  assert.equal(Game.describeTrain(replaced, id).replaceWith, null);
+  assert.equal(Game.replaceTrain(replaced, id).ok, false);
+
+  const aYearOn = withTrainAged(replaced, id, 1);
+  assert.equal(Game.describeTrain(aYearOn, id).replaceWith.id, BRIGHTWATER.id);
+  assert.equal(Game.replaceTrain(aYearOn, id).ok, true);
+});
+
 // Cargo of every kind (#33).
 
 test('a train on a farm-to-mill route carries grain and is paid at grain\'s own price', () => {

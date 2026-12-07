@@ -202,7 +202,7 @@ const IronwayGame = (() => {
       value: Trains.value(state, train),
       earnedThisYear: train.earnedIn === State.date(state).year ? train.earnedThisYear : 0,
       brokenDays: Math.ceil(train.broken),
-      replaceWith: newest,
+      replaceWith: Trains.worthReplacing(state, train) ? newest : null, // null: nothing to gain
       replaceCost: Trains.replaceCost(state, train),
       x: where.x,
       y: where.y,

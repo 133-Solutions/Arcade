@@ -341,9 +341,12 @@
       </table>`;
     if (!yours) return html;
     const canReplace = game.companies.player.cash >= train.replaceCost;
+    const replace = train.replaceWith
+      ? `<button type="button" data-do="replace" data-train="${id}" ${canReplace ? '' : 'disabled'}>Replace with ${train.replaceWith.name} ${money(train.replaceCost)}</button>`
+      : '';
     return `${html}<div class="actions">
       <button type="button" class="${sellAsked === id ? 'danger' : ''}" data-do="sell" data-train="${id}">${sellAsked === id ? 'Tap again to sell' : `Sell for ${money(train.value)}`}</button>
-      <button type="button" data-do="replace" data-train="${id}" ${canReplace ? '' : 'disabled'}>Replace with ${train.replaceWith.name} ${money(train.replaceCost)}</button></div>`;
+      ${replace}</div>`;
   }
 
   function placeInfo(id) {

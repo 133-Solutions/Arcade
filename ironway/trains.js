@@ -308,6 +308,12 @@ const IronwayTrains = (() => {
     return State.done(next, [{ type: 'trainSold', company: companyId, train: trainId, amount }]);
   }
 
+  // Whether swapping a train for the newest model gains anything. Upkeep and breakdowns only
+  // grow with each whole year of age, so a newest-model train under a year old would gain nothing.
+  function worthReplacing(state, train) {
+    return train.model !== newestModel(state).id || ageInYears(state, train) >= 1;
+  }
+
   // What swapping a train for the newest model would cost: the new price less the old one's value.
   function replaceCost(state, train) {
     return newestModel(state).price - value(state, train);
@@ -319,6 +325,7 @@ const IronwayTrains = (() => {
     if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
     const old = ownTrain(state, trainId, companyId);
     if (!old) return State.refuse(state, 'that is not your train');
+    if (!worthReplacing(state, old)) return State.refuse(state, 'it is already the newest model');
     const cost = replaceCost(state, old);
     if (state.companies[companyId].cash < cost) return State.refuse(state, 'not enough cash');
     const next = State.clone(state);
@@ -343,7 +350,7 @@ const IronwayTrains = (() => {
   return {
     MODELS, HILL_SLOWDOWN, STOP_DAYS, AGEING, BREAKDOWN,
     modelById, modelsForSale, newestModel, ageInYears, upkeep, value, breakdownChance, carried, position,
-    routeProblem, moveTrains, rollBreakdowns, endMonth, buyTrain, sellTrain, replaceTrain, replaceCost,
+    routeProblem, moveTrains, rollBreakdowns, endMonth, buyTrain, sellTrain, replaceTrain, replaceCost, worthReplacing,
   };
 })();
 
