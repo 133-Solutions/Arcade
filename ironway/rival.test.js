@@ -83,6 +83,18 @@ test('a company cannot build something it cannot pay for, the rival included', (
   assert.match(result.reason, /cash/);
 });
 
+test('the rival\'s stations stand on its own track, and its track count matches the map', () => {
+  for (const seed of [1, 2, 3]) {
+    const { state } = watchRival(seed, 36);
+    const laid = state.track.filter((owner) => owner === 'rival').length;
+
+    for (const station of state.stations.filter((each) => each.owner === 'rival')) {
+      assert.equal(state.track[station.y * state.map.width + station.x], 'rival', `seed ${seed}`);
+    }
+    assert.equal(state.companies.rival.trackTiles, laid, `seed ${seed}`);
+  }
+});
+
 test('the player cannot build on the rival\'s track', () => {
   const { state } = watchRival(3, 12);
   const at = state.track.indexOf('rival');

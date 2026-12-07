@@ -113,6 +113,11 @@ function withTrainAged(state, trainId, years) {
   return { ...state, trains };
 }
 
+// The same state with the calendar moved to the start of a year (1 is the first).
+function inYear(state, year) {
+  return { ...state, day: (year - 1) * 360 };
+}
+
 // The same state with cargo already waiting at a station.
 function withWaiting(state, stationId, cargo, units) {
   const stations = state.stations.map((station) => (
@@ -122,5 +127,5 @@ function withWaiting(state, stationId, cargo, units) {
 
 module.exports = {
   must, line, gameOn, run, runMonths, twoTowns, twoTownsJoined, farmMillTown,
-  withCash, withDemand, withTrainAged, withWaiting,
+  withCash, withDemand, withTrainAged, withWaiting, inYear,
 };

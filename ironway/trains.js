@@ -24,10 +24,15 @@ const IronwayTrains = (() => {
     lowestValue: 0.15,
   };
   const BREAKDOWN = {
-    chancePerDay: 0.0015, // for a new train
-    morePerYear: 0.0015, // added for each whole year of age
+    chancePerDay: 0.0015, // for a new or newly serviced train
+    morePerYear: 0.0015, // added for each whole year since it was bought or last serviced
     shortest: 3, // days stopped
     longest: 6,
+  };
+  const SERVICE = {
+    priceShare: 0.1, // a service costs this share of the model's price
+    days: 2, // in the works, stopped where it is
+    coverDays: 180, // then it can't break down for this long
   };
 
   function modelById(id) {
@@ -61,10 +66,42 @@ const IronwayTrains = (() => {
     return Math.round(modelById(train.model).price * Math.max(AGEING.lowestValue, share));
   }
 
-  // The chance a train breaks down on any one day.
+  // The day a train was last made as good as new: its last service, or the day it was bought.
+  function lastOverhaul(train) {
+    return train.serviced === null || train.serviced === undefined
+      ? train.bought : Math.max(train.bought, train.serviced);
+  }
+
+  // Whether a service's cover still stops the train breaking down.
+  function covered(state, train) {
+    return state.day < (train.coveredUntil || 0) - 1e-9;
+  }
+
+  // The chance a train breaks down on any one day. It grows with each whole year since the
+  // train was last serviced (or bought, if it never was), and is nothing while a service covers it.
   function breakdownChance(state, train) {
-    const years = Math.floor(ageInYears(state, train) + 1e-9);
+    if (covered(state, train)) return 0;
+    const years = Math.floor((state.day - lastOverhaul(train)) / State.DAYS_PER_YEAR + 1e-9);
     return BREAKDOWN.chancePerDay + BREAKDOWN.morePerYear * years;
+  }
+
+  // What a service costs: a share of the model's price.
+  function serviceCost(train) {
+    return Math.round(modelById(train.model).price * SERVICE.priceShare);
+  }
+
+  // What a train is doing: 'works' (being serviced), 'broken' (broken down) or 'running'.
+  function condition(train) {
+    if (train.works > 0) return 'works';
+    return train.broken > 0 ? 'broken' : 'running';
+  }
+
+  // What a train has earned this calendar year and the one before.
+  function earnings(state, train) {
+    const { year } = State.date(state);
+    if (train.earnedIn === year) return { thisYear: train.earnedThisYear, lastYear: train.earnedLastYear || 0 };
+    if (train.earnedIn === year - 1) return { thisYear: 0, lastYear: train.earnedThisYear };
+    return { thisYear: 0, lastYear: 0 };
   }
 
   function carried(train) {
@@ -137,6 +174,8 @@ const IronwayTrains = (() => {
       const amount = Economy.deliver(state, station, lot, train.owner);
       const { year } = State.date(state);
       if (train.earnedIn !== year) {
+        // The first delivery of a new year: what was earned before becomes last year's.
+        train.earnedLastYear = train.earnedIn === year - 1 ? train.earnedThisYear : 0;
         train.earnedIn = year;
         train.earnedThisYear = 0;
       }
@@ -150,6 +189,11 @@ const IronwayTrains = (() => {
     train.cargo = staying;
   }
 
+  // How long a train stands at a station. Fast loading shortens it.
+  function stopDays(station) {
+    return Track.hasUpgrade(station, 'loading') ? STOP_DAYS * Track.upgradeById('loading').stopShare : STOP_DAYS;
+  }
+
   // A train pulls in to the stop it was heading for: unload, load, then stand a while.
   function arrive(state, train, events) {
     const station = State.stationById(state, train.route[train.stop]);
@@ -158,7 +202,7 @@ const IronwayTrains = (() => {
     });
     unload(state, train, station, events);
     load(state, train, station);
-    train.wait = STOP_DAYS;
+    train.wait = stopDays(station);
   }
 
   // Sets a standing train off toward its next stop, turning back at either end of the route.
@@ -173,7 +217,7 @@ const IronwayTrains = (() => {
     const to = State.stationById(state, train.route[next]);
     const path = Track.shortestPath(state, from, to, train.owner);
     if (!path) {
-      train.wait = STOP_DAYS; // can't happen while track is never removed; wait rather than vanish
+      train.wait = STOP_DAYS; // track a train needs can't be removed, so this shouldn't happen; wait rather than vanish
       return;
     }
     train.stop = next;
@@ -192,7 +236,12 @@ const IronwayTrains = (() => {
   function moveTrain(state, train, days, events) {
     let left = days;
     while (left > 1e-9) {
-      if (train.broken > 0) {
+      if (train.works > 0) {
+        const spent = Math.min(left, train.works);
+        train.works -= spent;
+        left -= spent;
+        if (train.works <= 1e-9) train.works = 0;
+      } else if (train.broken > 0) {
         const spent = Math.min(left, train.broken);
         train.broken -= spent;
         left -= spent;
@@ -226,14 +275,15 @@ const IronwayTrains = (() => {
     for (const train of state.trains) moveTrain(state, train, days, events);
   }
 
-  // Once a day each running train may break down, more likely the older it is.
+  // Once a day each running train may break down, more likely the longer since its last service.
   // A broken-down train stops where it is for a few days. Changes the state it is given.
   function rollBreakdowns(state, events) {
     for (const train of state.trains) {
-      if (train.broken > 0) continue;
+      if (train.broken > 0 || train.works > 0) continue;
       if (Random.roll(state) >= breakdownChance(state, train)) continue;
       const spread = BREAKDOWN.longest - BREAKDOWN.shortest + 1;
       train.broken = BREAKDOWN.shortest + Math.floor(Random.roll(state) * spread);
+      train.breakdowns = (train.breakdowns || 0) + 1;
       const where = position(state, train);
       events.push({
         type: 'breakdown', company: train.owner, train: train.id, days: train.broken, x: where.x, y: where.y,
@@ -272,12 +322,17 @@ const IronwayTrains = (() => {
       path: [Land.index(next.map, first.x, first.y)], // the tiles of this leg, in order
       at: 0, // how many tiles of the leg are behind it
       along: 0, // how far it is onto the next tile, from 0 to 1
-      wait: STOP_DAYS, // days left standing at a stop
+      wait: stopDays(first), // days left standing at a stop
       broken: 0, // days left broken down
+      works: 0, // days left in the works, being serviced
       cargo: [], // lots on board: what, how much, and where it boarded
-      bought: next.day,
+      bought: next.day, // for its age, which sets upkeep and value
+      serviced: null, // the day of its last service, or null if it never had one
+      coveredUntil: 0, // the day a service's cover against breakdowns ends
+      breakdowns: 0, // how many times it has broken down
       earnedIn: State.date(next).year,
       earnedThisYear: 0,
+      earnedLastYear: 0,
       earnedThisMonth: 0,
       earnedLastMonth: 0,
     };
@@ -308,8 +363,32 @@ const IronwayTrains = (() => {
     return State.done(next, [{ type: 'trainSold', company: companyId, train: trainId, amount }]);
   }
 
-  // Whether swapping a train for the newest model gains anything. Upkeep and breakdowns only
-  // grow with each whole year of age, so a newest-model train under a year old would gain nothing.
+  // Services a train. It stops where it is for two days, then can't break down for a while,
+  // and its chance of breaking down starts again from a new train's.
+  // A broken-down train is mended by the service, so it waits only the two days.
+  function serviceTrain(state, trainId, companyId = 'player') {
+    if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
+    const found = ownTrain(state, trainId, companyId);
+    if (!found) return State.refuse(state, 'that is not your train');
+    if (found.works > 0) return State.refuse(state, 'it is already in the works');
+    const cost = serviceCost(found);
+    if (state.companies[companyId].cash < cost) return State.refuse(state, 'not enough cash');
+    const next = State.clone(state);
+    const train = State.trainById(next, trainId);
+    train.broken = 0;
+    train.works = SERVICE.days;
+    train.serviced = next.day;
+    train.coveredUntil = next.day + SERVICE.days + SERVICE.coverDays;
+    next.companies[companyId].cash -= cost;
+    const where = position(next, train);
+    return State.done(next, [{
+      type: 'trainServiced', company: companyId, train: trainId, cost, x: where.x, y: where.y,
+    }]);
+  }
+
+  // Whether swapping a train for the newest model gains anything. Upkeep only grows with each
+  // whole year of age, and a service sees to breakdowns, so a newest-model train under a year
+  // old would gain nothing.
   function worthReplacing(state, train) {
     return train.model !== newestModel(state).id || ageInYears(state, train) >= 1;
   }
@@ -335,6 +414,11 @@ const IronwayTrains = (() => {
     train.name = `${model.name} ${train.id}`;
     train.bought = next.day;
     train.broken = 0;
+    // It is a new engine: no service record, no cover and no breakdowns yet.
+    train.works = 0;
+    train.serviced = null;
+    train.coveredUntil = 0;
+    train.breakdowns = 0;
     let room = model.capacity;
     for (const lot of train.cargo) {
       lot.units = Math.min(lot.units, room);
@@ -348,9 +432,11 @@ const IronwayTrains = (() => {
   }
 
   return {
-    MODELS, HILL_SLOWDOWN, STOP_DAYS, AGEING, BREAKDOWN,
-    modelById, modelsForSale, newestModel, ageInYears, upkeep, value, breakdownChance, carried, position,
-    routeProblem, moveTrains, rollBreakdowns, endMonth, buyTrain, sellTrain, replaceTrain, replaceCost, worthReplacing,
+    MODELS, HILL_SLOWDOWN, STOP_DAYS, AGEING, BREAKDOWN, SERVICE,
+    modelById, modelsForSale, newestModel, ageInYears, upkeep, value, breakdownChance, covered, serviceCost,
+    condition, earnings, carried, position, stopDays,
+    routeProblem, moveTrains, rollBreakdowns, endMonth, buyTrain, sellTrain, serviceTrain,
+    replaceTrain, replaceCost, worthReplacing,
   };
 })();
 

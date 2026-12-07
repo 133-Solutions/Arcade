@@ -150,7 +150,7 @@ test('building a station and buying a train report their own events', () => {
 });
 
 test('a refused action reports no events', () => {
-  assert.deepEqual(Game.buildStation(twoTowns(), 3, 3).events, []);
+  assert.deepEqual(Game.buildStation(twoTowns(), 0, 2).events, []); // on a town
 });
 
 test('a train arriving reports its arrival, then each delivery with the amount paid, as it happens', () => {

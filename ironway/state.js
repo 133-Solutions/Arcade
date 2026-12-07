@@ -59,16 +59,20 @@ const IronwayState = (() => {
   }
 
   // The calendar date for a count of days since the game began. Years, months and days count from 1.
-  function date(state) {
-    const day = Math.floor(state.day + 1e-9);
+  function dateOn(days) {
+    const day = Math.floor(days + 1e-9);
     const monthsGone = Math.floor(day / CALENDAR.daysPerMonth);
     return {
       year: Math.floor(day / DAYS_PER_YEAR) + 1,
       month: (monthsGone % CALENDAR.monthsPerYear) + 1,
       day: (day % CALENDAR.daysPerMonth) + 1,
       monthsGone,
-      yearsLeft: Math.max(0, GOAL.years - state.day / DAYS_PER_YEAR),
     };
+  }
+
+  // Today's date, and how many years of the game are left.
+  function date(state) {
+    return { ...dateOn(state.day), yearsLeft: Math.max(0, GOAL.years - state.day / DAYS_PER_YEAR) };
   }
 
   function stationById(state, id) {
@@ -81,7 +85,7 @@ const IronwayState = (() => {
 
   return {
     CALENDAR, GOAL, COMPANY_IDS, DAYS_PER_YEAR,
-    clone, done, refuse, emptyLedger, newCompany, date, stationById, trainById,
+    clone, done, refuse, emptyLedger, newCompany, date, dateOn, stationById, trainById,
   };
 })();
 
