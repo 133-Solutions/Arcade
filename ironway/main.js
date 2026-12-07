@@ -6,16 +6,24 @@
   const LONGEST_STEP = 0.1; // seconds; a slow frame never moves the game further than this
   const PANEL_REFRESH = 0.25; // seconds between refreshes of an open panel
   const NOTICE_SECONDS = 5;
+  const TAP_NOTICE_SECONDS = 8; // a notice that can be tapped stays a little longer
   const LONGEST_PLAN = 150; // tiles in one planned line of track
   const TRAIN_REACH = 0.9; // a tap this close to a train (in tiles) picks the train
   const CARGO_NAMES = { passengers: 'Passengers', grain: 'Grain', ore: 'Ore', food: 'Food', goods: 'Goods' };
   const KIND_NAMES = { town: 'Town', farm: 'Farm', mine: 'Mine', mill: 'Mill', steelworks: 'Steelworks' };
   const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const TOOL_HINTS = {
-    track: 'Drag across the map to plan a line of track.',
-    station: 'Tap a tile of your own track to place a station.',
+    station: 'Tap empty land or your own track to place a station.',
     train: 'Tap your stations in the order the train should call at them.',
   };
+  // The Track tool's four ways of working, and what each one's empty panel says.
+  const TRACK_MODES = [
+    { id: 'straight', name: 'Straight', hint: 'Drag to plan a straight line. To turn a corner, drag again from the end of the line.' },
+    { id: 'freehand', name: 'Freehand', hint: 'Drag across the map to plan a line that follows your finger.' },
+    { id: 'connect', name: 'Connect', hint: 'Tap two of your stations to plan the cheapest line between them.' },
+    { id: 'remove', name: 'Remove', hint: 'Drag over your own track to take it up. You get back half of what it cost.' },
+  ];
+  const CONDITION_NAMES = { running: 'Running', broken: 'Broken down', works: 'In the works' };
 
   const byId = (id) => document.getElementById(id);
   const canvas = byId('map');
@@ -26,8 +34,14 @@
   let game = null;
   let tool = 'look';
   let chosen = null; // what Look mode is showing: { kind: 'station' | 'train' | 'place', id }
+  let trackMode = 'straight'; // Track mode: 'straight', 'freehand', 'connect' or 'remove'
   let plan = []; // Track mode: the tiles of the line being planned, in order
   let planBeforeStroke = []; // the plan as it was when the current drag began
+  let strokeBase = []; // Straight: the plan the current drag's straight run is added to
+  let joining = null; // Connect: the first station tapped, until the second is
+  let removal = []; // Remove: the tiles of track chosen to take up
+  let removalBeforeStroke = [];
+  let lastChosen = null; // Remove: the last tile the current drag passed over
   let spot = null; // Station mode: the tile tapped for a new station
   let route = []; // Train mode: the station ids tapped so far
   let modelId = null; // Train mode: the model picked, or null for the newest
@@ -50,15 +64,41 @@
     trend > 0 ? '<span class="up">&#9650;</span>' : trend < 0 ? '<span class="down">&#9660;</span>' : '&ndash;');
   const percent = (share) => `${Math.round(share * 100)}%`;
   const stationAt = (x, y) => game.stations.find((station) => station.x === x && station.y === y) || null;
+  const dateText = (date) => `${MONTH_NAMES[date.month - 1]} ${date.day}, Year ${date.year}`;
+  const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-  function notice(text, kind = '') {
+  // Shows an announcement over the map for a few seconds.
+  // With `onTap` it is a button: tapping it runs that and takes the notice away.
+  function notice(text, kind = '', onTap = null) {
     const box = byId('notices');
-    const line = document.createElement('div');
-    line.className = `notice ${kind}`;
+    const line = document.createElement(onTap ? 'button' : 'div');
+    line.className = `notice ${kind}${onTap ? ' tappable' : ''}`;
     line.textContent = text;
+    if (onTap) {
+      line.type = 'button';
+      line.addEventListener('click', () => {
+        line.remove();
+        onTap();
+      });
+    }
     box.appendChild(line);
     while (box.children.length > 3) box.firstChild.remove();
-    setTimeout(() => line.remove(), NOTICE_SECONDS * 1000);
+    setTimeout(() => line.remove(), (onTap ? TAP_NOTICE_SECONDS : NOTICE_SECONDS) * 1000);
+  }
+
+  // Switches to Look, opens a train's info and puts the train in the middle of the map.
+  function jumpToTrain(id) {
+    if (!game || game.phase !== 'playing') return;
+    const train = Game.describeTrain(game, id);
+    if (!train) {
+      notice('That train is gone.');
+      return;
+    }
+    setTool('look');
+    chosen = { kind: 'train', id };
+    refreshPanel();
+    view.fit(); // the panel has just opened, so the map's space has changed
+    view.centreOn(train.x + 0.5, train.y + 0.5);
   }
 
   // ---- Doing things: every change to the game goes through here ----
@@ -82,9 +122,12 @@
     let flashesHere = 0;
     for (const event of events) {
       const mine = event.company === 'player';
-      if (event.type === 'trackBuilt' || event.type === 'stationBuilt') landChanged = true;
+      if (['trackBuilt', 'stationBuilt', 'trackRemoved', 'stationUpgraded'].includes(event.type)) landChanged = true;
       if (event.type === 'trackBuilt' && mine) sound.play('trackBuilt');
+      if (event.type === 'trackRemoved' && mine) sound.play('money', event.refund);
       if (event.type === 'stationBuilt' && mine) sound.play('stationBuilt');
+      if (event.type === 'stationUpgraded' && mine) sound.play('stationBuilt');
+      if (event.type === 'trainServiced' && mine) sound.play('trackBuilt'); // hammers in the works
       if (event.type === 'stationBuilt' && !mine) notice(`${rival} built a station at ${event.name}.`, 'rival');
       if ((event.type === 'trainBought' || event.type === 'trainReplaced') && mine) sound.play('trainBought');
       if (event.type === 'trainArrived' && mine) sound.play('trainArrived');
@@ -97,7 +140,8 @@
       if (event.type === 'breakdown' && mine) {
         sound.play('breakdown');
         const train = game.trains.find((each) => each.id === event.train);
-        notice(`${train ? train.name : 'A train'} has broken down for ${event.days} days.`, 'warning');
+        notice(`${train ? train.name : 'A train'} has broken down for ${event.days} days. Tap to see it.`,
+          'warning', () => jumpToTrain(event.train));
       }
       if (event.type === 'cashWarning' && mine) {
         sound.play('cashWarning');
@@ -125,12 +169,19 @@
     game = (paused ? Game.pause(game) : Game.resume(game)).state;
   }
 
+  // Forgets whatever is half chosen: a planned line, track to remove, a station spot, a route.
+  function clearChoices() {
+    plan = [];
+    joining = null;
+    removal = [];
+    spot = null;
+    route = [];
+  }
+
   function setTool(next) {
     tool = next;
     chosen = null;
-    plan = [];
-    spot = null;
-    route = [];
+    clearChoices();
     sellAsked = null;
     for (const button of document.querySelectorAll('.tools button')) {
       button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
@@ -160,20 +211,95 @@
     }
   }
 
+  // Straight mode: the plan is what it was when the drag began, plus one straight run from
+  // there along whichever way the finger has moved further, so a wobble adds no steps.
+  function straightenPlan(at) {
+    plan = strokeBase.slice();
+    const anchor = plan[plan.length - 1];
+    const across = at.x - anchor.x;
+    const down = at.y - anchor.y;
+    const within = (value, most) => Math.max(0, Math.min(most, value));
+    extendPlan(Math.abs(across) >= Math.abs(down)
+      ? { x: within(at.x, game.map.width - 1), y: anchor.y }
+      : { x: anchor.x, y: within(at.y, game.map.height - 1) });
+  }
+
+  // Remove mode: adds the player's track between the last tile the drag passed and `at`.
+  function chooseForRemoval(at) {
+    const from = lastChosen || at;
+    const steps = Math.max(Math.abs(at.x - from.x), Math.abs(at.y - from.y));
+    for (let step = 0; step <= steps; step += 1) {
+      const x = Math.round(from.x + ((at.x - from.x) * step) / Math.max(1, steps));
+      const y = Math.round(from.y + ((at.y - from.y) * step) / Math.max(1, steps));
+      const inside = x >= 0 && y >= 0 && x < game.map.width && y < game.map.height;
+      if (!inside || game.track[y * game.map.width + x] !== 'player') continue;
+      if (removal.some((tile) => tile.x === x && tile.y === y) || removal.length >= LONGEST_PLAN) continue;
+      removal.push({ x, y });
+    }
+    lastChosen = { x: at.x, y: at.y };
+  }
+
+  function moveLine(at) {
+    if (trackMode === 'remove') chooseForRemoval(at);
+    else if (trackMode === 'straight') straightenPlan(at);
+    else extendPlan(at);
+    refreshPanel();
+  }
+
   function startLine(at) {
+    if (trackMode === 'remove') {
+      removalBeforeStroke = removal.slice();
+      lastChosen = null;
+      moveLine(at);
+      return;
+    }
     planBeforeStroke = plan.slice();
     const last = plan[plan.length - 1];
     const joinsOn = last && Math.abs(last.x - at.x) + Math.abs(last.y - at.y) <= 1;
     if (!joinsOn) plan = [{ x: at.x, y: at.y }]; // a drag from somewhere new starts a new line
-    extendPlan(at);
-    refreshPanel();
+    strokeBase = plan.slice();
+    moveLine(at);
+  }
+
+  // Connect mode: the first tap picks a station, the second plans the cheapest line to it.
+  function tappedToConnect(at) {
+    const station = stationAt(at.x, at.y);
+    if (!station || station.owner !== 'player') {
+      notice('Tap one of your own stations.');
+    } else if (joining === null) {
+      joining = station.id;
+      plan = [];
+    } else if (joining === station.id) {
+      notice('Tap a different station.');
+    } else {
+      const found = Game.connectStations(game, joining, station.id);
+      joining = null;
+      if (found.ok) {
+        plan = found.tiles;
+      } else {
+        notice(`${sentence(found.reason)}.`, 'warning');
+        sound.play('refused');
+      }
+    }
+  }
+
+  // Remove mode: a tap adds one tile of your track to the choice, or takes it out again.
+  function tappedToRemove(at) {
+    const already = removal.findIndex((tile) => tile.x === at.x && tile.y === at.y);
+    if (already !== -1) removal.splice(already, 1);
+    else if (game.track[at.y * game.map.width + at.x] === 'player') removal.push({ x: at.x, y: at.y });
+    else notice('Tap or drag over your own track.');
   }
 
   // ---- Taps on the map ----
 
   function tapped(at) {
     if (game.phase !== 'playing') return;
-    if (tool === 'station') {
+    if (tool === 'track' && trackMode === 'connect') {
+      tappedToConnect(at);
+    } else if (tool === 'track' && trackMode === 'remove') {
+      tappedToRemove(at);
+    } else if (tool === 'station') {
       spot = { x: at.x, y: at.y };
     } else if (tool === 'train') {
       const station = stationAt(at.x, at.y);
@@ -197,7 +323,7 @@
       else if (placeId !== -1 && placeId !== undefined) chosen = { kind: 'place', id: placeId };
       else chosen = null;
     }
-    // In Track mode a tap on its own does nothing: only a drag plans track.
+    // In Straight and Freehand a tap on its own does nothing: only a drag plans track.
     refreshPanel();
   }
 
@@ -218,8 +344,24 @@
     return `<p>${safe(place.name)} <span class="quiet">(${what})${split}</span></p>`;
   }
 
-  function trackPanel() {
-    if (plan.length === 0) return `<p>${TOOL_HINTS.track}</p><p class="quiet">Flat land ${money(Game.TRACK_COST.flat)} a tile, hills ${money(Game.TRACK_COST.hill)}, bridges over rivers ${money(Game.TRACK_COST.bridge)}. Two fingers (or Shift and drag) move the map.</p>`;
+  function removePanel() {
+    if (removal.length === 0) return '';
+    const taking = Game.planRemoval(game, removal);
+    let html = '<h2>Remove track</h2>';
+    if (taking.ok) {
+      html += `<table class="rows"><tr><td>Track to take up</td><td>${plural(taking.tiles.length, 'tile')}</td></tr>
+        <tr class="total"><td>Refund</td><td>${money(taking.refund)}</td></tr></table>`;
+    } else {
+      html += `<p class="warn">${safe(sentence(taking.reason))}.</p>
+        <p class="quiet">Tap the tile marked in red to leave it out.</p>`;
+    }
+    return `${html}<div class="actions">
+      <button type="button" class="danger" data-do="remove-track" ${taking.ok ? '' : 'disabled'}>Remove ${taking.ok ? `+${money(taking.refund)}` : ''}</button>
+      <button type="button" data-do="cancel">Cancel</button></div>`;
+  }
+
+  function plannedTrack() {
+    if (plan.length === 0) return '';
     const cost = Game.planTrack(game, plan);
     const row = (name, part) => (part.tiles > 0
       ? `<tr><td>${name} &times; ${part.tiles}</td><td>${money(part.cost)}</td></tr>` : '');
@@ -237,24 +379,60 @@
       <button type="button" data-do="cancel">Cancel</button></div>`;
   }
 
+  function trackPanel() {
+    const mode = TRACK_MODES.find((each) => each.id === trackMode);
+    const modes = `<div class="modes" role="group" aria-label="Track tools">${TRACK_MODES.map((each) => (
+      `<button type="button" data-do="track-mode" data-mode="${each.id}" aria-pressed="${each === mode}">${each.name}</button>`)).join('')}</div>`;
+    const chosenHere = trackMode === 'remove' ? removePanel() : plannedTrack();
+    if (chosenHere) return modes + chosenHere;
+    if (trackMode === 'connect' && joining !== null) {
+      const first = game.stations.find((station) => station.id === joining);
+      return `${modes}<p>From ${safe(first.name)}. Now tap the station to join it to.</p>
+        <div class="actions"><button type="button" data-do="cancel">Cancel</button></div>`;
+    }
+    const prices = trackMode === 'remove'
+      ? 'Track under a station, or track a train needs for its route, has to stay.'
+      : `Flat land ${money(Game.TRACK_COST.flat)} a tile, hills ${money(Game.TRACK_COST.hill)}, bridges over rivers ${money(Game.TRACK_COST.bridge)}.`;
+    return `${modes}<p>${mode.hint}</p><p class="quiet">${prices} Two fingers (or Shift and drag) move the map.</p>`;
+  }
+
   function stationPanel() {
-    if (!spot) return `<p>${TOOL_HINTS.station}</p><p class="quiet">A station costs ${money(Game.STATION_PRICE)} and serves everything within 2 tiles.</p>`;
+    if (!spot) return `<p>${TOOL_HINTS.station}</p><p class="quiet">A station costs ${money(Game.STATION_PRICE)}, plus one tile of track if it goes on empty land, and serves everything within ${Game.CATCHMENT} tiles.</p>`;
     const preview = Game.stationPreview(game, spot.x, spot.y);
     let html = '<h2>New station</h2>';
     if (!preview.ok) html += `<p class="warn">${safe(sentence(preview.reason))}.</p>`;
+    if (preview.trackCost > 0) {
+      html += `<table class="rows"><tr><td>Station</td><td>${money(Game.STATION_PRICE)}</td></tr>
+        <tr><td>One tile of track under it</td><td>${money(preview.trackCost)}</td></tr>
+        <tr class="total"><td>Total</td><td>${money(preview.price)}</td></tr></table>`;
+    }
     html += '<h3>Would serve</h3>';
     html += preview.serves.length > 0
       ? preview.serves.map((place) => placeLine(Game.describePlace(game, place.id))).join('')
-      : '<p class="quiet">Nothing within 2 tiles. It would have no cargo.</p>';
+      : `<p class="quiet">Nothing within ${Game.CATCHMENT} tiles. It would have no cargo.</p>`;
     return `${html}<div class="actions">
       <button type="button" class="main" data-do="build-station" ${preview.ok ? '' : 'disabled'}>Build ${money(preview.price)}</button>
       <button type="button" data-do="cancel">Cancel</button></div>`;
   }
 
+  // Every one of the player's trains, each a row to tap.
+  function trainList() {
+    const list = Game.describeTrains(game);
+    let html = '<h2>Your trains</h2>';
+    if (list.count === 0) return `${html}<p class="quiet">No trains yet.</p>`;
+    html += `<p>${plural(list.count, 'train')} &middot; ${money(list.earnedThisYear)} earned this year</p>`;
+    const rows = list.trains.map((train) => (
+      `<button type="button" data-do="open-train" data-train="${train.id}">
+        <span class="row-main"><b>${safe(train.name)}</b><span class="quiet">${train.route.map(safe).join(' &rarr; ')}</span></span>
+        <span class="row-side"><span class="${train.condition === 'running' ? 'quiet' : 'warn'}">${CONDITION_NAMES[train.condition]}</span><span>${money(train.earnedThisYear)}</span></span>
+      </button>`)).join('');
+    return `${html}<div class="list">${rows}</div>`;
+  }
+
   function trainPanel() {
     const models = Game.modelsForSale(game);
     const model = models.find((each) => each.id === modelId) || models[models.length - 1];
-    let html = '<h2>New train</h2>';
+    let html = `${route.length === 0 ? trainList() : ''}<h2>New train</h2>`;
     if (route.length === 0) {
       html += `<p>${TOOL_HINTS.train}</p>`;
     } else {
@@ -316,10 +494,26 @@
     const accepts = station.accepts.length > 0
       ? `<table class="rows">${cargoRows(station.accepts)}</table>`
       : '<p class="quiet">Nothing. Trains can only load here.</p>';
+    const owned = station.upgrades.filter((upgrade) => upgrade.owned);
+    const offered = station.upgrades.filter((upgrade) => !upgrade.owned);
+    let upgrades = '';
+    if (yours || owned.length > 0) {
+      upgrades = '<h3>Upgrades</h3>';
+      upgrades += owned.length > 0
+        ? `<div class="chips">${owned.map((upgrade) => `<span class="chip">${upgrade.name}</span>`).join('')}</div>`
+        : '<p class="quiet">None yet.</p>';
+    }
+    if (yours && offered.length > 0) {
+      upgrades += `<div class="list">${offered.map((upgrade) => (
+        `<button type="button" data-do="upgrade" data-station="${id}" data-upgrade="${upgrade.id}" ${game.companies.player.cash >= upgrade.price ? '' : 'disabled'}>
+          <span class="row-main"><b>${upgrade.name}</b><span class="quiet">${upgrade.does}</span></span>
+          <span class="row-side"><span>${money(upgrade.price)}</span></span>
+        </button>`)).join('')}</div>`;
+    }
     return `<h2>${safe(station.name)} station <small class="owner-${station.owner}">${yours ? 'yours' : safe(game.companies.rival.name)}</small></h2>
-      <h3>Serves</h3>${station.serves.map(placeLine).join('') || '<p class="quiet">Nothing within 2 tiles.</p>'}
-      <h3>Waiting</h3>${waiting}
-      <h3>Accepts</h3>${accepts}`;
+      <h3>Serves</h3>${station.serves.map(placeLine).join('') || `<p class="quiet">Nothing within ${station.reach} tiles.</p>`}
+      <h3>Waiting <span class="quiet">(holds ${station.holds} of each)</span></h3>${waiting}
+      <h3>Accepts</h3>${accepts}${upgrades}`;
   }
 
   function trainInfo(id) {
@@ -330,23 +524,42 @@
       ? train.load.map((lot) => `${lot.units} ${CARGO_NAMES[lot.cargo].toLowerCase()}`).join(', ')
       : 'empty';
     let html = `<h2>${safe(train.name)} <small class="owner-${train.owner}">${yours ? 'yours' : safe(game.companies.rival.name)}</small></h2>`;
-    if (train.brokenDays > 0) html += `<p class="warn">Broken down: ${train.brokenDays} more ${train.brokenDays === 1 ? 'day' : 'days'}.</p>`;
+    if (train.condition === 'broken') html += `<p class="warn">Broken down: ${plural(train.brokenDays, 'more day')}.${yours ? ' A service gets it going in 2.' : ''}</p>`;
+    if (train.condition === 'works') html += `<p class="warn">In the works: ${plural(train.worksDays, 'more day')}.</p>`;
+    // About how many breakdowns a year, at today's chance.
+    const aYear = Math.round(train.breakdownsAYear);
+    const risk = train.coveredUntil ? 'None while covered'
+      : train.breakdownsAYear < 0.95 ? 'Less than 1 breakdown a year'
+        : `About ${plural(aYear, 'breakdown')} a year`;
     html += `<p>${train.route.map(safe).join(' &rarr; ')}</p>
       <table class="rows">
         <tr><td>Load</td><td>${load} (${train.carried} of ${train.model.capacity})</td></tr>
         <tr><td>Age</td><td>${train.age.toFixed(1)} years</td></tr>
         <tr><td>Upkeep</td><td>${money(train.upkeep)} a month</td></tr>
         <tr><td>Value</td><td>${money(train.value)}</td></tr>
+        <tr><td>Breakdown risk</td><td>${risk}</td></tr>
+        ${train.coveredUntil ? `<tr><td>Cover ends</td><td>${dateText(train.coveredUntil)}</td></tr>` : ''}
+      </table>
+      <h3>History</h3>
+      <table class="rows">
+        <tr><td>Breakdowns so far</td><td>${train.breakdowns}</td></tr>
+        <tr><td>Last serviced</td><td>${train.lastServiced ? dateText(train.lastServiced) : 'never'}</td></tr>
         <tr><td>Earned this year</td><td>${money(train.earnedThisYear)}</td></tr>
+        <tr><td>Earned last year</td><td>${money(train.earnedLastYear)}</td></tr>
       </table>`;
     if (!yours) return html;
-    const canReplace = game.companies.player.cash >= train.replaceCost;
+    const cash = game.companies.player.cash;
+    const canService = train.condition !== 'works' && cash >= train.serviceCost;
+    const replaceName = train.replaceWith && train.replaceWith.id !== train.model.id
+      ? `Upgrade to ${train.replaceWith.name}` : `Replace with a new ${train.model.name}`;
     const replace = train.replaceWith
-      ? `<button type="button" data-do="replace" data-train="${id}" ${canReplace ? '' : 'disabled'}>Replace with ${train.replaceWith.name} ${money(train.replaceCost)}</button>`
+      ? `<button type="button" data-do="replace" data-train="${id}" ${cash >= train.replaceCost ? '' : 'disabled'}>${replaceName} ${money(train.replaceCost)}</button>`
       : '';
     return `${html}<div class="actions">
-      <button type="button" class="${sellAsked === id ? 'danger' : ''}" data-do="sell" data-train="${id}">${sellAsked === id ? 'Tap again to sell' : `Sell for ${money(train.value)}`}</button>
-      ${replace}</div>`;
+      <button type="button" class="main" data-do="service" data-train="${id}" ${canService ? '' : 'disabled'}>Service ${money(train.serviceCost)}</button>
+      ${replace}
+      <button type="button" class="${sellAsked === id ? 'danger' : ''}" data-do="sell" data-train="${id}">${sellAsked === id ? 'Tap again to sell' : `Sell for ${money(train.value)}`}</button></div>
+      <p class="quiet">A service takes ${Game.SERVICE.days} days, then the train can't break down for ${Game.SERVICE.coverDays} days.</p>`;
   }
 
   function placeInfo(id) {
@@ -403,17 +616,26 @@
     const action = button.dataset.do;
     const train = Number(button.dataset.train);
     if (action === 'build-track' && take(Game.buildTrack(game, plan))) plan = [];
+    if (action === 'remove-track' && take(Game.removeTrack(game, removal))) removal = [];
+    if (action === 'track-mode') {
+      trackMode = button.dataset.mode;
+      joining = null;
+      removal = [];
+      if (trackMode === 'remove') plan = [];
+    }
+    if (action === 'upgrade') take(Game.upgradeStation(game, Number(button.dataset.station), button.dataset.upgrade));
+    if (action === 'service') take(Game.serviceTrain(game, train));
+    if (action === 'open-train') {
+      jumpToTrain(train);
+      return;
+    }
     if (action === 'build-station' && take(Game.buildStation(game, spot.x, spot.y))) spot = null;
     if (action === 'buy-train' && take(Game.buyTrain(game, route, button.dataset.model))) {
       route = [];
       notice('Train bought. It is on its way.', 'good');
     }
     if (action === 'model') modelId = button.dataset.model;
-    if (action === 'cancel') {
-      plan = [];
-      spot = null;
-      route = [];
-    }
+    if (action === 'cancel') clearChoices();
     if (action === 'borrow') take(Game.borrow(game));
     if (action === 'repay') take(Game.repay(game));
     if (action === 'sell') {
@@ -494,8 +716,8 @@
     showCard('start', `<h1>Ironway</h1>
       <p>Build a railroad worth <b>${money(Game.GOAL.target)}</b> within ${Game.GOAL.years} years, before the ${rival} does.${home}</p>
       <ol>
-        <li><b>Track:</b> drag to plan a line, then Build.</li>
-        <li><b>Station:</b> tap your track beside a town, farm, mine, mill or steelworks.</li>
+        <li><b>Station:</b> tap beside a town, farm, mine, mill or steelworks.</li>
+        <li><b>Track:</b> drag to plan a line between stations, then Build.</li>
         <li><b>Train:</b> tap two or more stations, then Buy.</li>
       </ol>
       <p class="quiet">Farms feed mills and mines feed steelworks; towns want passengers, food and goods. Longer trips pay more.</p>
@@ -552,19 +774,19 @@
   // ---- Controls ----
 
   IronwayControls.attach(canvas, view, {
-    drawsLines: () => tool === 'track' && game.phase === 'playing',
+    // In Connect mode stations are tapped, so a drag moves the map as usual.
+    drawsLines: () => tool === 'track' && trackMode !== 'connect' && game.phase === 'playing',
     onTap: tapped,
     onLineStart: startLine,
-    onLineMove: (at) => {
-      extendPlan(at);
-      refreshPanel();
-    },
+    onLineMove: moveLine,
     onLineEnd: () => {
-      if (plan.length < 2) plan = planBeforeStroke; // a wobble that never left its tile plans nothing
+      // A wobble that never left its tile plans nothing.
+      if (trackMode !== 'remove' && plan.length < 2) plan = planBeforeStroke;
       refreshPanel();
     },
     onLineCancel: () => {
-      plan = planBeforeStroke;
+      if (trackMode === 'remove') removal = removalBeforeStroke;
+      else plan = planBeforeStroke;
       refreshPanel();
     },
     onKey: (key) => {
@@ -610,9 +832,15 @@
     const overlay = { time: clock, flashes, train: chosen && chosen.kind === 'train' ? chosen.id : null };
     if (game.phase !== 'playing') return overlay;
     const tilesOf = (places) => places.flatMap((place) => game.map.places[place.id].tiles);
-    if (tool === 'track' && plan.length > 0) {
+    if (tool === 'track' && trackMode === 'remove' && removal.length > 0) {
+      const taking = Game.planRemoval(game, removal);
+      overlay.plan = { tiles: removal, bad: taking.ok ? null : taking.tile, removing: true };
+    } else if (tool === 'track' && plan.length > 0) {
       const cost = Game.planTrack(game, plan);
       overlay.plan = { tiles: plan, bad: cost.ok ? null : cost.tile };
+    }
+    if (tool === 'track' && trackMode === 'connect' && joining !== null) {
+      overlay.stops = game.stations.filter((station) => station.id === joining);
     }
     if (tool === 'station' && spot) {
       const preview = Game.stationPreview(game, spot.x, spot.y);
@@ -623,11 +851,10 @@
       overlay.stops = route.map((id) => game.stations.find((station) => station.id === id));
     }
     if (tool === 'look' && chosen && chosen.kind === 'station') {
-      const station = game.stations.find((each) => each.id === chosen.id);
+      const station = Game.describeStation(game, chosen.id);
       if (station) {
-        const preview = Game.stationPreview(game, station.x, station.y);
-        overlay.catchment = preview.catchment;
-        overlay.marks = tilesOf(preview.serves);
+        overlay.catchment = station.catchment; // wider once the station's reach is upgraded
+        overlay.marks = tilesOf(station.serves);
       }
     }
     if (tool === 'look' && chosen && chosen.kind === 'place') overlay.marks = game.map.places[chosen.id].tiles;

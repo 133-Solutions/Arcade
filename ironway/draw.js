@@ -32,6 +32,8 @@ const IronwayDraw = (() => {
     labelEdge: 'rgba(20, 22, 31, 0.85)',
     plan: 'rgba(244, 245, 250, 0.55)',
     planBad: 'rgba(239, 83, 80, 0.75)',
+    planRemove: 'rgba(255, 138, 101, 0.6)', // track chosen to be taken up
+    planRemoveBad: '#ef5350', // the tile that stops it
     outline: '#f4f5fa',
     money: '#ffca28',
     broken: '#ef5350',
@@ -256,7 +258,8 @@ const IronwayDraw = (() => {
       }
     }
 
-    // Repaints the hidden canvas. Called when a game starts and whenever track or a station is built.
+    // Repaints the hidden canvas. Called when a game starts and whenever track or a station
+    // is built or track is taken up.
     function paintLand(state) {
       if (map !== state.map) showMap(state.map);
       for (let y = 0; y < map.height; y += 1) {
@@ -341,7 +344,7 @@ const IronwayDraw = (() => {
     }
 
     // Paints one frame. `showing` says what the player is choosing or looking at:
-    // plan (tiles and whether each may be built), catchment, marked tiles, numbered stops,
+    // plan (tiles, the one in the way if any, and whether it is track to remove), catchment, marked tiles, numbered stops,
     // the chosen train, payment flashes, and the clock time for blinking.
     function draw(state, showing) {
       context.setTransform(sharpness, 0, 0, sharpness, 0, 0);
@@ -358,9 +361,11 @@ const IronwayDraw = (() => {
         0, 0, (across / TILE) * camera.scale, (down / TILE) * camera.scale);
 
       if (showing.plan) {
+        const [fine, wrong] = showing.plan.removing
+          ? [COLOURS.planRemove, COLOURS.planRemoveBad] : [COLOURS.plan, COLOURS.planBad];
         showing.plan.tiles.forEach((tile) => {
           context.fillStyle = showing.plan.bad && showing.plan.bad.x === tile.x && showing.plan.bad.y === tile.y
-            ? COLOURS.planBad : COLOURS.plan;
+            ? wrong : fine;
           const inset = camera.scale * 0.18;
           context.fillRect(acrossOf(tile.x) + inset, downOf(tile.y) + inset,
             camera.scale - inset * 2, camera.scale - inset * 2);

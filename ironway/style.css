@@ -188,6 +188,16 @@ canvas {
   animation: notice-in 0.2s ease-out;
 }
 
+/* A notice that can be tapped, such as a breakdown, is a button. */
+.notice.tappable {
+  min-height: 2.75rem;
+  pointer-events: auto;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--quiet);
+  text-underline-offset: 0.2em;
+}
+
 .notice.warning { border-left-color: var(--bad); }
 .notice.rival { border-left-color: var(--rival); }
 .notice.good { border-left-color: var(--money); }
@@ -290,6 +300,60 @@ canvas {
 .actions button.danger { background: var(--bad); color: var(--text); }
 .actions button[aria-pressed="true"] { outline: 2px solid var(--accent); }
 .actions button:disabled { opacity: 0.4; cursor: default; }
+
+/* The Track tool's modes: four small buttons in one row, even on a phone. */
+.modes {
+  display: flex;
+  gap: 0.3rem;
+  margin-bottom: 0.6rem;
+}
+
+.modes button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.2rem;
+  border-radius: 0.6rem;
+  background: var(--raised);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.modes button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+
+/* A list of things to tap, one full-width row each: your trains, a station's upgrades. */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0.4rem 0;
+}
+
+.list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2.9rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 0.6rem;
+  background: var(--raised);
+  text-align: left;
+}
+
+.list button:disabled { opacity: 0.4; cursor: default; }
+
+.row-main, .row-side { display: flex; flex-direction: column; }
+.row-main { min-width: 0; }
+.row-main .quiet { font-size: 0.8125rem; }
+.row-side {
+  flex: none;
+  align-items: flex-end;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 /* ---- Toolbar ---- */
 
