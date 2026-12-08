@@ -1088,9 +1088,14 @@
     const heightChanged = Math.abs(window.innerHeight - windowSize.height) > BARS_SLIDING;
     windowSize = { width: window.innerWidth, height: window.innerHeight };
     if (widthChanged || heightChanged) pauseForAbsence();
+    window.scrollTo(0, 0); // the page never scrolls, but an iPhone can leave it shifted after turning
     view.fit();
   });
-  window.addEventListener('orientationchange', pauseForAbsence);
+  window.addEventListener('orientationchange', () => {
+    pauseForAbsence();
+    // The new size settles a moment after the turn, so the page is put back at the top then too.
+    setTimeout(() => window.scrollTo(0, 0), 300);
+  });
   window.addEventListener('pagehide', pauseForAbsence);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) pauseForAbsence();
