@@ -31,8 +31,17 @@ html, body {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-/* Top bar, map, bottom sheet and toolbar, stacked. The map takes whatever is left. */
+/* Top bar, map, bottom sheet and toolbar, stacked. The map takes whatever is left.
+   The page is pinned to the screen's edges, so it always fits the screen as it is now and can
+   never be scrolled: after the phone is turned and turned back, an iPhone could otherwise leave
+   it scrolled up, with the top bar out of sight. */
 body {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: auto;
   display: flex;
   flex-direction: column;
 }
