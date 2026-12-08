@@ -190,6 +190,7 @@ const IronwayGame = (() => {
       // Every upgrade there is, and whether this station has it.
       upgrades: Track.STATION_UPGRADES.map((upgrade) => ({
         id: upgrade.id, name: upgrade.name, price: upgrade.price, does: upgrade.does,
+        unlock: upgrade.unlock || upgrade.id, // the feature that opens it
         owned: Track.hasUpgrade(station, upgrade.id),
       })),
     };
@@ -216,6 +217,8 @@ const IronwayGame = (() => {
       model,
       route: routeNames(state, train),
       stops: train.route.slice(), // the station ids, for editing
+      pattern: train.pattern || 'back', // 'back': back and forth along the stops; 'loop': round again from the first
+      calls: train.calls || 'listed', // 'listed': only its stops; 'every': every one of its company's stations it passes
       headingFor: State.stationById(state, Trains.headingFor(train)).name, // where it is standing or going next
       load: train.cargo.map((lot) => ({ cargo: lot.cargo, units: lot.units })),
       carried: Trains.carried(train),
@@ -231,6 +234,8 @@ const IronwayGame = (() => {
       breakdownChance: chance, // on any one day
       breakdownsAYear: chance * DAYS_PER_YEAR, // about how many a year at today's chance
       serviceCost: Trains.serviceCost(train),
+      serviceShare: Trains.serviceShare(state, train), // 1 just serviced or new, 0 due a service
+      serviceDue: State.dateOn(Trains.serviceDue(train)),
       lastServiced: serviced ? State.dateOn(train.serviced) : null, // a date, or null for never
       coveredUntil: Trains.covered(state, train) ? State.dateOn(train.coveredUntil) : null,
       replaceWith: Trains.worthReplacing(state, train) ? newest : null, // null: nothing to gain
@@ -249,7 +254,9 @@ const IronwayGame = (() => {
         id: train.id,
         name: train.name,
         route: routeNames(state, train),
+        pattern: train.pattern || 'back',
         condition: Trains.condition(train),
+        serviceShare: Trains.serviceShare(state, train),
         earnedThisYear: Trains.earnings(state, train).thisYear,
         x: where.x,
         y: where.y,
@@ -289,7 +296,9 @@ const IronwayGame = (() => {
   }
 
   function upgradeStation(state, stationId, upgradeId, companyId = 'player') {
-    if (!Unlocks.allowed(state, upgradeId, companyId)) return State.refuse(state, Unlocks.REFUSAL);
+    const upgrade = Track.upgradeById(upgradeId);
+    const feature = upgrade && upgrade.unlock ? upgrade.unlock : upgradeId; // some open with another feature
+    if (!Unlocks.allowed(state, feature, companyId)) return State.refuse(state, Unlocks.REFUSAL);
     return Track.upgradeStation(state, stationId, upgradeId, companyId);
   }
 

@@ -33,7 +33,15 @@ const IronwayTrains = (() => {
     priceShare: 0.1, // a service costs this share of the model's price
     days: 2, // in the works, stopped where it is
     coverDays: 180, // then it can't break down for this long
+    dueDays: State.DAYS_PER_YEAR, // a train is due a service this long after its last one (or being bought)
+    depotBelow: 0.5, // a Service depot services a calling train once this share of that time is left, or less
   };
+  // How a train works through its list of stops once it reaches the end.
+  // 'back': back the way it came (1-2-3-2-1). 'loop': straight on to the first again (1-2-3-1-2-3).
+  const PATTERNS = ['back', 'loop'];
+  // Where it calls. 'listed': only at its own stops. 'every': also at each of its company's
+  // stations it passes on the way, loading and unloading there too.
+  const CALLS = ['listed', 'every'];
 
   function modelById(id) {
     return MODELS.find((model) => model.id === id) || null;
@@ -85,6 +93,17 @@ const IronwayTrains = (() => {
     return BREAKDOWN.chancePerDay + BREAKDOWN.morePerYear * years;
   }
 
+  // The day a train is due its next service: a year after its last one, or after it was bought.
+  function serviceDue(train) {
+    return lastOverhaul(train) + SERVICE.dueDays;
+  }
+
+  // How much of the time between services a train has left, from 1 (just serviced or new)
+  // down to 0 (due or overdue). It is what the condition bar shows.
+  function serviceShare(state, train) {
+    return Math.max(0, Math.min(1, (serviceDue(train) - state.day) / SERVICE.dueDays));
+  }
+
   // What a service costs: a share of the model's price.
   function serviceCost(train) {
     return Math.round(modelById(train.model).price * SERVICE.priceShare);
@@ -122,8 +141,9 @@ const IronwayTrains = (() => {
   }
 
   // Checks a route: two or more of the company's own stations, each joined to the next by its track.
+  // A loop of three or more stops also needs its last stop joined back to its first.
   // Returns a reason it won't do, or null when it will.
-  function routeProblem(state, route, companyId) {
+  function routeProblem(state, route, companyId, pattern = 'back') {
     if (!Array.isArray(route) || route.length < 2) return 'a route needs at least two stations';
     const stations = route.map((id) => State.stationById(state, id));
     if (stations.some((station) => !station || station.owner !== companyId)) {
@@ -135,14 +155,51 @@ const IronwayTrains = (() => {
         return 'no track joins those stations';
       }
     }
+    if (pattern === 'loop' && stations.length > 2) {
+      const last = stations[stations.length - 1];
+      if (last === stations[0]) return 'a loop cannot end at the station it starts from';
+      if (!Track.shortestPath(state, last, stations[0], companyId)) return 'no track joins the last stop back to the first';
+    }
     return null;
+  }
+
+  // A route's settings, checked, with the train's own (or the defaults) for any not given.
+  function settingsFor(given = {}, train = {}) {
+    const pattern = given.pattern || train.pattern || 'back';
+    const calls = given.calls || train.calls || 'listed';
+    if (!PATTERNS.includes(pattern) || !CALLS.includes(calls)) return null;
+    return { pattern, calls };
+  }
+
+  // The ids of every station a train calls at: its stops, and for a train that stops at every
+  // station, each of its company's stations on the way between them too.
+  function callsAt(state, train) {
+    if (train.calls !== 'every') return train.route;
+    const ids = new Set(train.route);
+    const legs = train.route.map((id, i) => [id, train.route[i + 1]]).slice(0, -1);
+    if (train.pattern === 'loop' && train.route.length > 2) legs.push([train.route[train.route.length - 1], train.route[0]]);
+    for (const [from, to] of legs) {
+      const path = Track.shortestPath(state, State.stationById(state, from), State.stationById(state, to), train.owner) || [];
+      for (const tile of path) {
+        const station = ownStationAt(state, tile, train.owner);
+        if (station) ids.add(station.id);
+      }
+    }
+    return [...ids];
+  }
+
+  // The company's own station on a tile, if there is one.
+  function ownStationAt(state, tile, companyId) {
+    const { width } = state.map;
+    return state.stations.find((station) => (
+      station.owner === companyId && station.y * width + station.x === tile)) || null;
   }
 
   // Loads what is waiting at a station, up to the train's capacity, but only cargo that
   // another stop on its route accepts. The best-paying cargo goes on first.
   // Changes the state it is given.
   function load(state, train, station) {
-    const others = train.route
+    const others = callsAt(state, train)
       .filter((id) => id !== station.id)
       .map((id) => State.stationById(state, id));
     const worth = (cargo) => Math.max(0, ...others.map((other) => (
@@ -200,18 +257,42 @@ const IronwayTrains = (() => {
     return train.detour === null || train.detour === undefined ? train.route[train.stop] : train.detour;
   }
 
-  // A train pulls in to the stop it was heading for: unload, load, then stand a while.
-  function arrive(state, train, events) {
-    const station = State.stationById(state, headingFor(train));
+  // A train calls at a station: unload, load, then stand a while. At a Service depot it is
+  // also serviced, for the usual price, once it is getting near due and the company can pay.
+  function callAt(state, train, station, events) {
     events.push({
       type: 'trainArrived', company: train.owner, train: train.id, station: station.id, x: station.x, y: station.y,
     });
     unload(state, train, station, events);
     load(state, train, station);
     train.wait = stopDays(station);
+    const cost = serviceCost(train);
+    const company = state.companies[train.owner];
+    if (Track.hasUpgrade(station, 'depot') && serviceShare(state, train) <= SERVICE.depotBelow && company.cash >= cost) {
+      overhaul(state, train);
+      company.cash -= cost;
+      events.push({
+        type: 'trainServiced', company: train.owner, train: train.id, cost, x: station.x, y: station.y, depot: station.id,
+      });
+    }
   }
 
-  // Sets a standing train off toward its next stop, turning back at either end of the route.
+  // A train pulls in to the stop it was heading for.
+  function arrive(state, train, events) {
+    callAt(state, train, State.stationById(state, headingFor(train)), events);
+  }
+
+  // A service: two days in the works, then cover against breakdowns, and the clock to the next one
+  // starts again. Changes the state it is given.
+  function overhaul(state, train) {
+    train.broken = 0;
+    train.works = SERVICE.days;
+    train.serviced = state.day;
+    train.coveredUntil = state.day + SERVICE.days + SERVICE.coverDays;
+  }
+
+  // Sets a standing train off toward its next stop. At the end of its list it turns back, or on a
+  // loop goes on to the first stop again.
   // The path is found afresh each time, so new track is used as soon as it helps.
   function depart(state, train) {
     if (train.detour !== null && train.detour !== undefined) {
@@ -231,7 +312,10 @@ const IronwayTrains = (() => {
       return;
     }
     let next = train.stop + train.heading;
-    if (next < 0 || next >= train.route.length) {
+    if (train.pattern === 'loop') {
+      train.heading = 1;
+      next = (train.stop + 1) % train.route.length;
+    } else if (next < 0 || next >= train.route.length) {
       train.heading = -train.heading;
       next = train.stop + train.heading;
     }
@@ -273,7 +357,8 @@ const IronwayTrains = (() => {
         left -= spent;
         if (train.wait <= 1e-9) {
           train.wait = 0;
-          depart(state, train);
+          if (train.calling) train.calling = false; // done at a station on the way: on along the same leg
+          else depart(state, train);
         }
       } else if (train.at >= train.path.length - 1) {
         arrive(state, train, events); // already there, which only a one-tile leg could cause
@@ -284,7 +369,15 @@ const IronwayTrains = (() => {
           left -= Math.min(left, toGo);
           train.at += 1;
           train.along = 0;
-          if (train.at === train.path.length - 1) arrive(state, train, events);
+          if (train.at === train.path.length - 1) {
+            arrive(state, train, events);
+          } else if (train.calls === 'every') {
+            const station = ownStationAt(state, train.path[train.at], train.owner);
+            if (station) {
+              callAt(state, train, station, events);
+              train.calling = true;
+            }
+          }
         } else {
           train.along += left / crossing;
           left = 0;
@@ -322,13 +415,17 @@ const IronwayTrains = (() => {
   }
 
   // Buys a train for a route (a list of station ids, in order). It appears at the first stop,
-  // loads, and sets off. Without a model it buys the newest one on sale.
-  function buyTrain(state, route, modelId, companyId = 'player') {
+  // loads, and sets off. Without a model it buys the newest one on sale. `settings` may give
+  // its pattern ('back' or 'loop') and where it calls ('listed' or 'every'); by default it
+  // goes back and forth and calls only at its listed stops.
+  function buyTrain(state, route, modelId, companyId = 'player', settings = {}) {
     if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
     const model = modelId ? modelById(modelId) : newestModel(state);
     if (!model) return State.refuse(state, 'there is no such model');
     if (!modelsForSale(state).includes(model)) return State.refuse(state, 'that model is not on sale yet');
-    const problem = routeProblem(state, route, companyId);
+    const chosen = settingsFor(settings);
+    if (!chosen) return State.refuse(state, 'there is no such route setting');
+    const problem = routeProblem(state, route, companyId, chosen.pattern);
     if (problem) return State.refuse(state, problem);
     if (state.companies[companyId].cash < model.price) return State.refuse(state, 'not enough cash');
     const next = State.clone(state);
@@ -339,6 +436,9 @@ const IronwayTrains = (() => {
       model: model.id,
       name: `${model.name} ${next.nextTrainId}`,
       route: route.slice(),
+      pattern: chosen.pattern, // 'back' or 'loop'
+      calls: chosen.calls, // 'listed' or 'every'
+      calling: false, // standing at a station part-way along a leg
       stop: 0, // which stop on the route it is at or heading for
       heading: 1, // 1 going down the route's list, -1 coming back
       path: [Land.index(next.map, first.x, first.y)], // the tiles of this leg, in order
@@ -386,12 +486,14 @@ const IronwayTrains = (() => {
     return State.done(next, [{ type: 'trainSold', company: companyId, train: trainId, amount }]);
   }
 
-  // Why a train's stops can't be changed to `route`, or null when they can.
+  // Why a train's stops (and settings, if given) can't be changed to these, or null when they can.
   // The new stops must make a working route, and the train must be able to reach them.
-  function stopsProblem(state, trainId, route, companyId = 'player') {
+  function stopsProblem(state, trainId, route, companyId = 'player', settings = {}) {
     const train = ownTrain(state, trainId, companyId);
     if (!train) return 'that is not your train';
-    const problem = routeProblem(state, route, companyId);
+    const chosen = settingsFor(settings, train);
+    if (!chosen) return 'there is no such route setting';
+    const problem = routeProblem(state, route, companyId, chosen.pattern);
     if (problem) return problem;
     const target = headingFor(train);
     if (!route.includes(target)) {
@@ -405,13 +507,18 @@ const IronwayTrains = (() => {
   // Changes a train's stops, for free. The train finishes the leg it is on. If the station it
   // is heading for (or standing at) is still a stop, it carries on from there; if not, it pulls
   // in there as planned and then heads for its new first stop. Its load stays on board.
-  function setStops(state, trainId, route, companyId = 'player') {
+  // `settings` may change its pattern and where it calls too; what it leaves out stays as it was.
+  function setStops(state, trainId, route, companyId = 'player', settings = {}) {
     if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
-    const problem = stopsProblem(state, trainId, route, companyId);
+    const problem = stopsProblem(state, trainId, route, companyId, settings);
     if (problem) return State.refuse(state, problem);
     const next = State.clone(state);
     const train = State.trainById(next, trainId);
     const target = headingFor(train);
+    const chosen = settingsFor(settings, train);
+    train.pattern = chosen.pattern;
+    train.calls = chosen.calls;
+    if (train.pattern === 'loop') train.heading = 1;
     train.route = route.slice();
     if (route[train.stop] === target) {
       train.detour = null; // the same stop in the same place on the list
@@ -438,10 +545,7 @@ const IronwayTrains = (() => {
     if (state.companies[companyId].cash < cost) return State.refuse(state, 'not enough cash');
     const next = State.clone(state);
     const train = State.trainById(next, trainId);
-    train.broken = 0;
-    train.works = SERVICE.days;
-    train.serviced = next.day;
-    train.coveredUntil = next.day + SERVICE.days + SERVICE.coverDays;
+    overhaul(next, train);
     next.companies[companyId].cash -= cost;
     const where = position(next, train);
     return State.done(next, [{
@@ -495,8 +599,9 @@ const IronwayTrains = (() => {
   }
 
   return {
-    MODELS, HILL_SLOWDOWN, STOP_DAYS, AGEING, BREAKDOWN, SERVICE,
+    MODELS, HILL_SLOWDOWN, STOP_DAYS, AGEING, BREAKDOWN, SERVICE, PATTERNS, CALLS,
     modelById, modelsForSale, newestModel, ageInYears, upkeep, value, breakdownChance, covered, serviceCost,
+    serviceDue, serviceShare,
     condition, earnings, carried, position, stopDays,
     routeProblem, stopsProblem, setStops, headingFor, moveTrains, rollBreakdowns, endMonth, buyTrain, sellTrain, serviceTrain,
     replaceTrain, replaceCost, worthReplacing,

@@ -12,7 +12,7 @@ const IronwayUnlocks = (() => {
   const FEATURES = [
     {
       id: 'service', name: 'Servicing trains', on: true, when: { breakdown: true },
-      says: 'Service a train from its info panel. It then can\'t break down for a while.',
+      says: 'Service a train from its info panel, or add a Service depot to a station. It then can\'t break down for a while.',
     },
     {
       id: 'connect', name: 'Connect', on: true, when: { netWorth: 300000 },

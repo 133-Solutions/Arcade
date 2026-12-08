@@ -102,6 +102,11 @@ const IronwayTrack = (() => {
     { id: 'reach', name: 'Wider reach', price: 15000, reach: 3, does: 'Serves places up to 3 tiles away, not 2.' },
     { id: 'warehouse', name: 'Warehouse', price: 8000, holds: 300, does: 'Holds up to 300 of each cargo, not 150.' },
     { id: 'loading', name: 'Fast loading', price: 6000, stopShare: 0.5, does: 'Trains stand here for half as long.' },
+    // Opens with servicing trains, so `unlock` names that feature rather than its own.
+    {
+      id: 'depot', name: 'Service depot', price: 12000, unlock: 'service',
+      does: 'Services each train that calls here once it is half-way to due, for the usual price.',
+    },
   ];
 
   function upgradeById(id) {

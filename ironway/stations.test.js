@@ -104,7 +104,7 @@ test('track drawn afterwards joins stations that went down first', () => {
 // Station upgrades (#45).
 
 test('each upgrade costs its price, and the money counts as building', () => {
-  assert.deepEqual(Game.STATION_UPGRADES.map((upgrade) => upgrade.price), [15000, 8000, 6000]);
+  assert.deepEqual(Game.STATION_UPGRADES.map((upgrade) => upgrade.price), [15000, 8000, 6000, 12000]);
   for (const upgrade of Game.STATION_UPGRADES) {
     const { state, west } = twoTownsJoined();
     const before = state.companies.player;
@@ -224,7 +224,7 @@ test('the station panel\'s facts list every upgrade and whether the station has 
 
   const upgrades = Game.describeStation(upgraded, west).upgrades;
 
-  assert.deepEqual(upgrades.map((upgrade) => upgrade.name), ['Wider reach', 'Warehouse', 'Fast loading']);
-  assert.deepEqual(upgrades.map((upgrade) => upgrade.owned), [false, false, true]);
+  assert.deepEqual(upgrades.map((upgrade) => upgrade.name), ['Wider reach', 'Warehouse', 'Fast loading', 'Service depot']);
+  assert.deepEqual(upgrades.map((upgrade) => upgrade.owned), [false, false, true, false]);
   assert.ok(upgrades.every((upgrade) => upgrade.price > 0 && upgrade.does.length > 0));
 });
