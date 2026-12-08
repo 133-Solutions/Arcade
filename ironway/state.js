@@ -41,6 +41,38 @@ const IronwayState = (() => {
   };
   const DIFFICULTY_IDS = ['easy', 'normal', 'hard'];
 
+  // What a game is played for. Each has a time limit. `worth` is a net worth to reach; a `task`
+  // is something else to do. Either way the player loses if the rival is first to be worth
+  // `rivalWorth` (for a race, the same as the player's target).
+  const SCENARIOS = {
+    race: {
+      name: 'Race',
+      says: 'Be worth $1,000,000 within 10 years, before the rival is.',
+      worth: GOAL.target, years: GOAL.years, rivalWorth: GOAL.target,
+    },
+    sprint: {
+      name: 'Sprint',
+      says: 'Be worth $500,000 within 4 years, before the rival is.',
+      worth: 500000, years: 4, rivalWorth: 500000,
+    },
+    towns: {
+      name: 'Every town',
+      says: 'Run a train to every town on the map within 8 years, before the rival is worth $1,000,000.',
+      task: { kind: 'towns' }, years: 8, rivalWorth: GOAL.target,
+    },
+    haul: {
+      name: 'Heavy haul',
+      says: 'Deliver 10,000 units of food and goods within 8 years, before the rival is worth $1,000,000.',
+      task: { kind: 'deliver', cargo: ['food', 'goods'], units: 10000 }, years: 8, rivalWorth: GOAL.target,
+    },
+  };
+  const SCENARIO_IDS = ['race', 'sprint', 'towns', 'haul'];
+
+  // The goal this game is played for. Games from before there was a choice are the race.
+  function goal(state) {
+    return SCENARIOS[state.scenario] || SCENARIOS.race;
+  }
+
   // The difficulty a game is played at. Games from before there was a choice are Normal.
   function difficulty(state) {
     return DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
@@ -85,6 +117,7 @@ const IronwayState = (() => {
       month: emptyLedger(), // this month so far
       lastMonth: emptyLedger(),
       monthsInTheRed: 0, // month-ends in a row with cash below zero
+      delivered: {}, // units of each cargo delivered so far, for goals that count them
       bankrupt: false,
     };
   }
@@ -103,7 +136,7 @@ const IronwayState = (() => {
 
   // Today's date, and how many years of the game are left.
   function date(state) {
-    return { ...dateOn(state.day), yearsLeft: Math.max(0, GOAL.years - state.day / DAYS_PER_YEAR) };
+    return { ...dateOn(state.day), yearsLeft: Math.max(0, goal(state).years - state.day / DAYS_PER_YEAR) };
   }
 
   function stationById(state, id) {
@@ -115,8 +148,8 @@ const IronwayState = (() => {
   }
 
   return {
-    CALENDAR, GOAL, COMPANY_IDS, DAYS_PER_YEAR, DIFFICULTIES, DIFFICULTY_IDS,
-    difficulty, clone, done, refuse, emptyLedger, newCompany, date, dateOn, stationById, trainById,
+    CALENDAR, GOAL, COMPANY_IDS, DAYS_PER_YEAR, DIFFICULTIES, DIFFICULTY_IDS, SCENARIOS, SCENARIO_IDS,
+    difficulty, goal, clone, done, refuse, emptyLedger, newCompany, date, dateOn, stationById, trainById,
   };
 })();
 

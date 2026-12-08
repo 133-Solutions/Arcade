@@ -137,6 +137,14 @@ const IronwayEconomy = (() => {
     }
   }
 
+  // How much a place makes compared with usual: a bumper harvest doubles it, a strike stops it.
+  // Events that are still running (see events.js) are kept in state.happenings.
+  function outputScale(state, placeId) {
+    return (state.happenings || [])
+      .filter((happening) => happening.place === placeId && happening.until > state.day && happening.output !== undefined)
+      .reduce((scale, happening) => scale * happening.output, 1);
+  }
+
   // One day of towns making passengers and farms and mines making grain and ore.
   // Changes the state it is given (the step function hands it a copy).
   function produceDay(state) {
@@ -146,7 +154,7 @@ const IronwayEconomy = (() => {
       const monthly = MONTHLY_OUTPUT[place.kind];
       if (!monthly) return;
       const size = place.kind === 'town' ? state.places[place.id].size : 1;
-      sendOut(state, place.id, MAKES[place.kind], monthly * size * perDay);
+      sendOut(state, place.id, MAKES[place.kind], monthly * size * perDay * outputScale(state, place.id));
     });
   }
 
@@ -161,6 +169,8 @@ const IronwayEconomy = (() => {
     const company = state.companies[companyId];
     company.cash += amount;
     company.month.income += amount;
+    company.delivered = company.delivered || {}; // a game kept before deliveries were counted
+    company.delivered[cargo] = (company.delivered[cargo] || 0) + units;
     const users = usersAt(state, station, cargo);
     for (const id of users) {
       const place = state.places[id];
@@ -192,7 +202,7 @@ const IronwayEconomy = (() => {
       const recipe = CONVERTS[fixed.kind];
       if (recipe) {
         place.lastIn = place.received;
-        place.lastOut = place.received * recipe.ratio;
+        place.lastOut = place.received * recipe.ratio * outputScale(state, fixed.id);
         place.received = 0;
       }
       for (const cargo of USES[fixed.kind]) {
@@ -233,7 +243,7 @@ const IronwayEconomy = (() => {
   return {
     CARGO_TYPES, BASE_PRICE, MAKES, USES, MONTHLY_OUTPUT, CONVERTS, WAITING_CAP, DEMAND, GROWTH,
     startPlaces, holdsAt, accepts, acceptedCargo, priceAt, placePrice, placeTrend, trendAt,
-    servedBy, sharesAt, produceDay, deliver, notePickup, endMonth, priceList,
+    servedBy, sharesAt, outputScale, produceDay, deliver, notePickup, endMonth, priceList,
   };
 })();
 
