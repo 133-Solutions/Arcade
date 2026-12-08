@@ -29,9 +29,10 @@ const IronwaySave = (() => {
     if (!saved || saved.version !== VERSION || !saved.state || typeof saved.state !== 'object') return null;
     const { state } = saved;
     if (typeof state.seed !== 'number' || !Array.isArray(state.track) || !Array.isArray(state.trains)) return null;
-    const map = makeMap(state.seed);
+    const map = makeMap(state.seed, state.size || 'standard');
     if (state.track.length !== map.width * map.height) return null;
-    return { ...state, map };
+    // Games kept before there was a choice of size or difficulty were Standard and Normal.
+    return { size: 'standard', difficulty: 'normal', ...state, map };
   }
 
   return { VERSION, pack, unpack };

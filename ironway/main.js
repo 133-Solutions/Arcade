@@ -58,6 +58,7 @@
   let modelId = null; // Train mode: the model picked, or null for the newest
   let routeSettings = { pattern: 'loop', calls: 'listed' }; // Train mode: how the new train runs its stops
   let sellAsked = null; // the train whose Sell button has been pressed once
+  let newGameAsked = false; // Money's New game has been pressed once; the second press ends this game
   let editing = null; // Edit stops: { train, stops, pattern, calls } while a train's stops are being changed
   let alerts = []; // what has happened, newest first: { text, kind, train, date }
   let unread = 0; // alerts that arrived since the list was last open
@@ -279,6 +280,7 @@
     chosen = null;
     clearChoices();
     sellAsked = null;
+    newGameAsked = false;
     editing = null;
     alertsOpen = false;
     if (trackMode === 'connect' && game && !Game.isUnlocked(game, 'connect')) trackMode = 'straight';
@@ -645,7 +647,16 @@
       </div>
       <h3>Prices: best and worst place for each cargo</h3>
       <table class="rows">${prices}</table>
-      <p class="quiet">Per unit, per tile carried. A delivery pays price &times; units &times; tiles between the two stations.</p>`;
+      <p class="quiet">Per unit, per tile carried. A delivery pays price &times; units &times; tiles between the two stations.</p>
+      <h3>This game</h3>
+      <table class="rows">
+        <tr><td>Difficulty</td><td>${Game.DIFFICULTIES[game.difficulty].name}</td></tr>
+        <tr><td>Map</td><td>${Game.MAP_SIZES[game.size].name}</td></tr>
+        <tr><td>Map seed</td><td>${game.seed}</td></tr>
+      </table>
+      <div class="actions">
+        <button type="button" class="${newGameAsked ? 'danger' : ''}" data-do="new-game">${newGameAsked ? 'Tap again to end this game' : 'New game'}</button>
+      </div>`;
   }
 
   function stationInfo(id) {
@@ -931,6 +942,14 @@
       sellAsked = null;
     }
     if (action === 'replace') take(Game.replaceTrain(game, train));
+    if (action === 'new-game') {
+      if (newGameAsked) {
+        newGameAsked = false;
+        newGame();
+        return;
+      }
+      newGameAsked = true;
+    }
     if (action === 'close') {
       if (alertsOpen) {
         alertsOpen = false;
@@ -997,11 +1016,31 @@
     byId('curtain').hidden = false;
   }
 
+  // A row of choices on the start screen, one of them picked.
+  function choiceRow(action, ids, all, picked) {
+    return `<div class="modes" role="group">${ids.map((id) => (
+      `<button type="button" data-do="${action}" data-value="${id}" aria-pressed="${id === picked}">${all[id].name}</button>`)).join('')}</div>`;
+  }
+
   function showStart() {
     const rival = safe(game.companies.rival.name);
     const home = game.rivalHome === null ? '' : ` It is setting up near ${safe(game.map.places[game.rivalHome].name)}.`;
+    const map = Game.MAP_SIZES[game.size];
     showCard('start', `<h1>Ironway</h1>
       <p>Build a railroad worth <b>${money(Game.GOAL.target)}</b> within ${Game.GOAL.years} years, before the ${rival} does.${home}</p>
+      <div class="setup">
+        <h3>Difficulty</h3>${choiceRow('difficulty', Game.DIFFICULTY_IDS, Game.DIFFICULTIES, game.difficulty)}
+        <p class="quiet">${Game.DIFFICULTIES[game.difficulty].says}</p>
+        <h3>Map</h3>${choiceRow('size', Game.MAP_SIZE_IDS, Game.MAP_SIZES, game.size)}
+        <p class="quiet">${map.width} by ${map.height} tiles, ${plural(game.map.places.filter((place) => place.kind === 'town').length, 'town')}.</p>
+        <h3>Map seed</h3>
+        <div class="seed-row">
+          <input id="seed" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false"
+            value="${safe(seedTyped)}" placeholder="${game.seed}" aria-label="Map seed">
+          <button type="button" data-do="another-map">New map</button>
+        </div>
+        <p class="quiet">This map is seed <b>${game.seed}</b>. Type a number or any words to play a map again or share it.</p>
+      </div>
       <ol>
         <li><b>Station:</b> tap beside a town, farm, mine, mill or steelworks.</li>
         <li><b>Track:</b> drag to plan a line between stations, then Build.</li>
@@ -1053,10 +1092,32 @@
     refreshBadge();
   }
 
+  // The seed box: a new seed makes its map as soon as the player is done typing.
+  byId('card').addEventListener('change', (event) => {
+    if (event.target.id !== 'seed') return;
+    seedTyped = event.target.value.trim();
+    const seed = Game.seedFromText(seedTyped);
+    makeGame(seed === null ? randomSeed() : seed);
+  });
+  byId('card').addEventListener('keydown', (event) => {
+    if (event.target.id === 'seed' && event.key === 'Enter') event.target.blur(); // which counts as done
+  });
+
   byId('card').addEventListener('click', (event) => {
     const button = event.target.closest('button[data-do]');
     if (!button) return;
     if (button.dataset.do === 'again') {
+      newGame();
+      return;
+    }
+    if (button.dataset.do === 'difficulty' || button.dataset.do === 'size') {
+      // The map stays on the same seed: a new difficulty keeps the map, a new size redraws it.
+      setup[button.dataset.do] = button.dataset.value;
+      keepSetup();
+      makeGame(game.seed);
+      return;
+    }
+    if (button.dataset.do === 'another-map') {
       newGame();
       return;
     }
@@ -1073,12 +1134,35 @@
     setPaused(false);
   });
 
-  // A fresh game on a new seed, paused behind the start screen.
-  function newGame() {
-    const seed = (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
-    setUpGame(Game.pause(Game.createGame(seed)).state);
-    saveGame(); // it takes the kept game's place
+  // ---- Starting a game: difficulty, map size and seed ----
+
+  // The last choices are remembered, so the next new game starts from them.
+  const SETUP_KEY = 'ironway-setup';
+  let setup = { difficulty: 'normal', size: 'standard' };
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(SETUP_KEY) || '{}');
+    if (Game.DIFFICULTIES[stored.difficulty]) setup.difficulty = stored.difficulty;
+    if (Game.MAP_SIZES[stored.size]) setup.size = stored.size;
+  } catch (error) { /* no storage: the usual choices */ }
+  function keepSetup() {
+    try { window.localStorage.setItem(SETUP_KEY, JSON.stringify(setup)); } catch (error) { /* plays on */ }
+  }
+  let seedTyped = ''; // what the player typed as the seed, shown back in the box
+
+  const randomSeed = () => (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
+
+  // A game on this seed with the chosen difficulty and size, paused behind the start screen.
+  // It takes the kept game's place at once, so the start screen survives a reload too.
+  function makeGame(seed) {
+    setUpGame(Game.pause(Game.createGame({ seed, size: setup.size, difficulty: setup.difficulty })).state);
+    saveGame();
     showStart();
+  }
+
+  // A fresh game on a new random map.
+  function newGame() {
+    seedTyped = '';
+    makeGame(randomSeed());
   }
 
   // The kept game if there is one, paused behind a card that welcomes the player back.
@@ -1089,6 +1173,7 @@
       return;
     }
     setUpGame(Game.pause(kept).state);
+    setup = { difficulty: game.difficulty || 'normal', size: game.size || 'standard' };
     startOverAsked = false;
     if (game.day === 0) showStart(); // never started: the same map, with the start screen again
     else showWelcomeBack();
