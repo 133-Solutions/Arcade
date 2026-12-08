@@ -550,6 +550,9 @@ button:focus-visible, .back:focus-visible { outline: 2px solid var(--text); outl
 .card ol { margin: 0.8rem 0; padding-left: 1.3rem; text-align: left; line-height: 1.5; }
 .card .figure { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .card button { width: 100%; min-height: 3.4rem; margin-top: 1rem; font-size: 1.15rem; }
+.card button.quiet-button { background: var(--raised); color: inherit; margin-top: 0.6rem; }
+.card button.danger { background: var(--bad); color: var(--on-accent); margin-top: 0.6rem; }
+.card .rows { margin: 0.8rem 0; text-align: left; }
 
 /* On a wide screen the sheet is a card floating over the map's lower corner, not a strip across it. */
 @media (min-width: 48rem) {

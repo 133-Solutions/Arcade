@@ -178,7 +178,31 @@
     }
     game = result.state;
     react(result.events);
+    saveGame();
     return true;
+  }
+
+  // ---- Keeping the game between visits ----
+
+  // The game is kept in the browser's own storage, so a reload, a turn of the phone or a trip to
+  // another app picks up where it was. A finished game isn't kept: the next visit starts afresh.
+  const SAVE_KEY = 'ironway-save';
+  function saveGame() {
+    try {
+      if (game && game.phase === 'playing') window.localStorage.setItem(SAVE_KEY, IronwaySave.pack(game));
+      else window.localStorage.removeItem(SAVE_KEY);
+    } catch (error) {
+      // Storage can be full or switched off (a private window); the game plays on unsaved.
+    }
+  }
+  function loadGame() {
+    try {
+      const text = window.localStorage.getItem(SAVE_KEY);
+      const saved = text ? IronwaySave.unpack(text) : null;
+      return saved && saved.phase === 'playing' ? saved : null;
+    } catch (error) {
+      return null;
+    }
   }
 
   // Sound, flashes and announcements for what the rules say just happened.
@@ -233,6 +257,8 @@
         showEnd();
       }
     }
+    // Each month end is kept too, so a closed tab loses a month at most.
+    if (events.some((event) => ['monthEnded', 'gameWon', 'gameLost'].includes(event.type))) saveGame();
   }
 
   function setPaused(paused) {
@@ -986,6 +1012,22 @@
       <button type="button" data-do="start">Start</button>`);
   }
 
+  // A kept game, waiting behind a card that says where it had got to.
+  let startOverAsked = false; // New game has been pressed once; the second press starts over
+  function showWelcomeBack() {
+    const date = Game.date(game);
+    const rival = safe(game.companies.rival.name);
+    showCard('start', `<h1>Welcome back</h1>
+      <p>Your railroad is as you left it on ${MONTH_NAMES[date.month - 1]} ${date.day}, Year ${date.year}.</p>
+      <table class="rows">
+        <tr><td>Ironway is worth</td><td>${money(Game.netWorth(game, 'player'))}</td></tr>
+        <tr><td>${rival}</td><td>${money(Game.netWorth(game, 'rival'))}</td></tr>
+        <tr><td>Time left</td><td>${date.yearsLeft.toFixed(1)} years</td></tr>
+      </table>
+      <button type="button" data-do="start">Carry on</button>
+      <button type="button" class="${startOverAsked ? 'danger' : 'quiet-button'}" data-do="start-over">${startOverAsked ? 'Tap again to start over' : 'New game'}</button>`);
+  }
+
   function showEnd() {
     const date = Game.date(game);
     const rival = safe(game.companies.rival.name);
@@ -1018,6 +1060,15 @@
       newGame();
       return;
     }
+    if (button.dataset.do === 'start-over') {
+      // The first press only asks, so a slip doesn't throw a railroad away.
+      if (startOverAsked) newGame();
+      else {
+        startOverAsked = true;
+        showWelcomeBack();
+      }
+      return;
+    }
     byId('curtain').hidden = true;
     setPaused(false);
   });
@@ -1025,7 +1076,27 @@
   // A fresh game on a new seed, paused behind the start screen.
   function newGame() {
     const seed = (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
-    game = Game.pause(Game.createGame(seed)).state;
+    setUpGame(Game.pause(Game.createGame(seed)).state);
+    saveGame(); // it takes the kept game's place
+    showStart();
+  }
+
+  // The kept game if there is one, paused behind a card that welcomes the player back.
+  function startUp() {
+    const kept = loadGame();
+    if (!kept) {
+      newGame();
+      return;
+    }
+    setUpGame(Game.pause(kept).state);
+    startOverAsked = false;
+    if (game.day === 0) showStart(); // never started: the same map, with the start screen again
+    else showWelcomeBack();
+  }
+
+  // Clears what the page was showing for the last game, and shows this one.
+  function setUpGame(state) {
+    game = state;
     flashes = [];
     modelId = null;
     alerts = [];
@@ -1037,7 +1108,6 @@
     refreshBadge();
     view.paintLand(game);
     setTool('look');
-    showStart();
   }
 
   // ---- Controls ----
@@ -1079,6 +1149,7 @@
   // Nothing else about the state changes, so it carries on from where it was.
   function pauseForAbsence() {
     if (game.phase === 'playing') setPaused(true);
+    saveGame();
   }
   // A small change in height alone is the phone's browser bars sliding in or out, not a resize.
   const BARS_SLIDING = 100; // pixels
@@ -1189,6 +1260,6 @@
     if (!drawn) loupe = null; // a magnifier that can't be drawn is put away, so the map comes back
   }
 
-  newGame();
+  startUp();
   requestAnimationFrame(frame);
 })();
