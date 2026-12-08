@@ -141,6 +141,7 @@ const IronwayControls = (() => {
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
     window.addEventListener('keydown', (event) => {
+      if (event.target instanceof HTMLElement && event.target.closest('input, textarea')) return; // typing, not playing
       if (event.target instanceof HTMLElement && event.target.closest('button, a')
         && (event.key === ' ' || event.key === 'Enter')) return; // let a focused button be pressed
       const middle = { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 };

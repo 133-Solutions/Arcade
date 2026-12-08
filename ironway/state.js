@@ -14,6 +14,37 @@ const IronwayState = (() => {
     years: 10,
   };
   const COMPANY_IDS = ['player', 'rival'];
+  // How hard the game is: what each company starts with, and how the rival plays
+  // (each rival entry takes the place of the same setting in the rival's rules).
+  const DIFFICULTIES = {
+    easy: {
+      name: 'Easy',
+      says: 'More cash to start, and a slow, careful rival.',
+      cash: { player: 250000, rival: 200000 },
+      rival: { firstMonth: 6, everyMonths: 9, longestPayback: 28, patientPayback: 36 },
+    },
+    normal: {
+      name: 'Normal',
+      says: 'An even start against a steady rival.',
+      cash: { player: 200000, rival: 200000 },
+      rival: {},
+    },
+    hard: {
+      name: 'Hard',
+      says: 'Less cash to start. The rival starts with more, thinks every 2 months and can build two lines at once.',
+      cash: { player: 150000, rival: 300000 },
+      rival: {
+        firstMonth: 1, everyMonths: 2, reserve: 30000, longestPayback: 48,
+        patience: 6, patientPayback: 66, caution: 0.9, linesATurn: 2,
+      },
+    },
+  };
+  const DIFFICULTY_IDS = ['easy', 'normal', 'hard'];
+
+  // The difficulty a game is played at. Games from before there was a choice are Normal.
+  function difficulty(state) {
+    return DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
+  }
   const DAYS_PER_YEAR = CALENDAR.daysPerMonth * CALENDAR.monthsPerYear;
 
   // A deep copy of the state, so actions and steps never change the state they were given.
@@ -42,11 +73,11 @@ const IronwayState = (() => {
     return { income: 0, trackUpkeep: 0, trainUpkeep: 0, interest: 0, building: 0 };
   }
 
-  function newCompany(id, name) {
+  function newCompany(id, name, cash = GOAL.startCash) {
     return {
       id,
       name,
-      cash: GOAL.startCash,
+      cash,
       loan: 0,
       built: 0, // everything paid for track and stations; half of it counts toward net worth
       trackTiles: 0,
@@ -84,8 +115,8 @@ const IronwayState = (() => {
   }
 
   return {
-    CALENDAR, GOAL, COMPANY_IDS, DAYS_PER_YEAR,
-    clone, done, refuse, emptyLedger, newCompany, date, dateOn, stationById, trainById,
+    CALENDAR, GOAL, COMPANY_IDS, DAYS_PER_YEAR, DIFFICULTIES, DIFFICULTY_IDS,
+    difficulty, clone, done, refuse, emptyLedger, newCompany, date, dateOn, stationById, trainById,
   };
 })();
 

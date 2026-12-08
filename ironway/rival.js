@@ -24,7 +24,13 @@ const IronwayRival = (() => {
     caution: 0.8, // it expects prices to sag a little once it starts delivering
     contested: 0.5, // the share it expects of a place the other company already serves
     oldTrain: 6, // years; it replaces trains older than this when a newer model is on sale
+    linesATurn: 1, // how many new lines it may build in one turn
   };
+
+  // The rival's settings for this game: its usual ones, with the difficulty's changes on top.
+  function settingsFor(state) {
+    return { ...RIVAL, ...State.difficulty(state).rival };
+  }
   const LINK = { shortest: 5, longest: 24 }; // tiles apart two places must be to be worth joining
   const UNFED_OUTPUT = 30; // what it guesses a newly supplied mill will make in a month
 
@@ -52,7 +58,7 @@ const IronwayRival = (() => {
     else if (Economy.CONVERTS[place.kind]) monthly = now.lastOut || (isSupplied(state, place) ? UNFED_OUTPUT : 0);
     else monthly = Economy.MONTHLY_OUTPUT[place.kind];
     const other = companyId === 'player' ? 'rival' : 'player';
-    if (Economy.servedBy(state, place.id)[other]) monthly *= RIVAL.contested;
+    if (Economy.servedBy(state, place.id)[other]) monthly *= settingsFor(state).contested;
     // Its own trains already calling there carry their fill first; only what is left over counts.
     const calling = state.trains.filter((train) => train.owner === companyId && train.route.some((id) => (
       State.stationById(state, id).serves.includes(place.id))));
@@ -210,7 +216,7 @@ const IronwayRival = (() => {
       const roundTrip = 2 * (slowTiles / model.speed + Trains.STOP_DAYS);
       const eachWay = model.capacity * (State.CALENDAR.daysPerMonth / roundTrip);
       const income = link.flows.reduce((sum, { to, cargo, supply: units }) => (
-        sum + Math.min(units, eachWay) * Economy.placePrice(state, to.id, cargo) * RIVAL.caution * apart), 0);
+        sum + Math.min(units, eachWay) * Economy.placePrice(state, to.id, cargo) * settingsFor(state).caution * apart), 0);
       const cost = trackCost + stationsCost + model.price;
       const profit = income - model.upkeep - trackUpkeep;
       return {
@@ -253,35 +259,49 @@ const IronwayRival = (() => {
   }
 
   // The rival's turn. Returns the state after its move and what happened.
-  function takeTurn(state) {
-    const company = state.companies.rival;
-    if (company.bankrupt || !state.rivalActive) return { state, events: [] };
-    const { monthsGone } = State.date(state);
-    if (monthsGone < RIVAL.firstMonth || (monthsGone - RIVAL.firstMonth) % RIVAL.everyMonths !== 0) {
-      return { state, events: [] };
-    }
-    const budget = company.cash - RIVAL.reserve;
+  // The best line the rival can afford now and expects to pay for itself in time, or null.
+  function bestLine(state, settings, monthsGone) {
+    const budget = state.companies.rival.cash - settings.reserve;
     const waited = monthsGone - state.rivalLastBuilt;
-    const payback = waited >= RIVAL.patience ? RIVAL.patientPayback : RIVAL.longestPayback;
+    const payback = waited >= settings.patience ? settings.patientPayback : settings.longestPayback;
     let choices = options(state, 'rival').filter((option) => (
       option.cost <= budget && option.cost / option.profit <= payback));
     // Its first line starts near home.
     if (ownStations(state, 'rival').length === 0 && state.rivalHome !== null) {
       const home = state.map.places[state.rivalHome];
       const nearHome = choices.filter((option) => [option.a, option.b].some((id) => (
-        Land.distance(state.map.places[id], home) <= RIVAL.homeReach)));
+        Land.distance(state.map.places[id], home) <= settings.homeReach)));
       if (nearHome.length > 0) choices = nearHome;
     }
-    if (choices.length > 0) {
-      const built = carryOut(state, choices[0], 'rival');
-      if (built.state !== state) built.state.rivalLastBuilt = monthsGone;
-      return built;
+    return choices[0] || null;
+  }
+
+  function takeTurn(state) {
+    const company = state.companies.rival;
+    if (company.bankrupt || !state.rivalActive) return { state, events: [] };
+    const settings = settingsFor(state);
+    const { monthsGone } = State.date(state);
+    if (monthsGone < settings.firstMonth || (monthsGone - settings.firstMonth) % settings.everyMonths !== 0) {
+      return { state, events: [] };
     }
+    const budget = company.cash - settings.reserve;
+    let now = state;
+    const events = [];
+    for (let line = 0; line < settings.linesATurn; line += 1) {
+      const choice = bestLine(now, settings, monthsGone);
+      if (!choice) break;
+      const built = carryOut(now, choice, 'rival');
+      if (built.state === now) break;
+      built.state.rivalLastBuilt = monthsGone;
+      now = built.state;
+      events.push(...built.events);
+    }
+    if (now !== state) return { state: now, events };
     // Nothing worth building: swap its oldest worn-out train for the newest model, if it can.
     const newest = Trains.newestModel(state);
     const worn = state.trains
       .filter((train) => train.owner === 'rival' && train.model !== newest.id
-        && Trains.ageInYears(state, train) >= RIVAL.oldTrain
+        && Trains.ageInYears(state, train) >= settings.oldTrain
         && Trains.replaceCost(state, train) <= budget)
       .sort((a, b) => a.bought - b.bought)[0];
     if (worn) {
@@ -291,7 +311,7 @@ const IronwayRival = (() => {
     return { state, events: [] };
   }
 
-  return { RIVAL, options, carryOut, takeTurn, cheapestLine };
+  return { RIVAL, settingsFor, options, carryOut, takeTurn, cheapestLine };
 })();
 
 if (typeof module !== 'undefined') {

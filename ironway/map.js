@@ -7,6 +7,15 @@ const IronwayMap = (() => {
 
   const WIDTH = 32; // tiles; taller than wide, to fill a phone held upright
   const HEIGHT = 48;
+  // The sizes a map can be. Bigger maps keep the same spread of towns, industries, hills and
+  // rivers, so there are more of each. Standard is the map the game has always had.
+  const SIZES = {
+    standard: { name: 'Standard', width: WIDTH, height: HEIGHT },
+    large: { name: 'Large', width: 48, height: 72 },
+    huge: { name: 'Huge', width: 64, height: 96 },
+  };
+  const SIZE_IDS = ['standard', 'large', 'huge'];
+  const TOWN_CELL = { width: 16, height: 12 }; // each town gets a patch of the map this big
   const CATCHMENT = 2; // a station serves every place within this many tiles, corners included
   const TOWN_SIZES = [3, 3, 2, 2, 2, 1, 1, 1]; // one town per eighth of the map
   const TOWN_FOOTPRINTS = { 1: [2, 1], 2: [2, 2], 3: [3, 2] }; // tiles across and down, by size
@@ -109,8 +118,13 @@ const IronwayMap = (() => {
   }
 
   // Rough round patches of hills.
+  // How many times bigger than a standard map this one is.
+  function scale(map) {
+    return (map.width * map.height) / (WIDTH * HEIGHT);
+  }
+
   function addHills(map, dice) {
-    const patches = dice.between(8, 10);
+    const patches = dice.between(Math.round(8 * scale(map)), Math.round(10 * scale(map)));
     for (let patch = 0; patch < patches; patch += 1) {
       const centre = { x: dice.whole(map.width), y: dice.whole(map.height) };
       const radius = dice.between(2, 4);
@@ -153,6 +167,7 @@ const IronwayMap = (() => {
   function addRivers(map, dice) {
     addRiver(map, dice, 'y');
     if (dice.random() < 0.6) addRiver(map, dice, 'x');
+    if (scale(map) >= 2 && dice.random() < 0.6) addRiver(map, dice, 'y'); // a big map can have a third
   }
 
   // A name no other place on the map has.
@@ -171,20 +186,22 @@ const IronwayMap = (() => {
       && map.places.every((place) => distanceToPlace(place, tile, squareDistance) >= spacing));
   }
 
-  // One town in each eighth of the map (two across, four down), so they spread out.
+  // One town in each patch of the map (two across and four down on a standard map), so they spread out.
   function addTowns(map, dice) {
-    const sizes = dice.shuffle(TOWN_SIZES);
-    const cell = { width: map.width / 2, height: map.height / 4 };
+    const across = Math.max(1, Math.round(map.width / TOWN_CELL.width));
+    const down = Math.max(1, Math.round(map.height / TOWN_CELL.height));
+    const cell = { width: map.width / across, height: map.height / down };
+    const sizes = dice.shuffle(Array.from({ length: across * down }, (_, number) => TOWN_SIZES[number % TOWN_SIZES.length]));
     sizes.forEach((size, number) => {
-      const left = (number % 2) * cell.width;
-      const top = Math.floor(number / 2) * cell.height;
-      const [across, down] = TOWN_FOOTPRINTS[size];
+      const left = Math.floor((number % across) * cell.width);
+      const top = Math.floor(Math.floor(number / across) * cell.height);
+      const [wide, tall] = TOWN_FOOTPRINTS[size];
       for (let attempt = 0; attempt < 80; attempt += 1) {
-        const x = left + dice.whole(cell.width - across + 1);
-        const y = top + dice.whole(cell.height - down + 1);
+        const x = left + dice.whole(Math.floor(cell.width) - wide + 1);
+        const y = top + dice.whole(Math.floor(cell.height) - tall + 1);
         const tiles = [];
-        for (let dy = 0; dy < down; dy += 1) {
-          for (let dx = 0; dx < across; dx += 1) tiles.push({ x: x + dx, y: y + dy });
+        for (let dy = 0; dy < tall; dy += 1) {
+          for (let dx = 0; dx < wide; dx += 1) tiles.push({ x: x + dx, y: y + dy });
         }
         if (!roomFor(map, tiles, TOWN_SPACING)) continue;
         // Towns stand on level ground.
@@ -199,7 +216,7 @@ const IronwayMap = (() => {
   // A mill is kept within reach of a farm, and a steelworks of a mine, so each chain can be built.
   function addIndustries(map, dice) {
     for (const { kind, count, near } of INDUSTRIES) {
-      for (let number = 0; number < count; number += 1) {
+      for (let number = 0; number < Math.round(count * scale(map)); number += 1) {
         for (let attempt = 0; attempt < 400; attempt += 1) {
           const tile = { x: dice.whole(map.width), y: dice.whole(map.height) };
           const careful = attempt < 300; // after many tries, take any free spot
@@ -218,10 +235,11 @@ const IronwayMap = (() => {
     }
   }
 
-  // The whole map for a seed.
-  function generate(seed) {
+  // The whole map for a seed and a size.
+  function generate(seed, sizeId = 'standard') {
     const dice = Random.from(seed);
-    const map = blank(WIDTH, HEIGHT);
+    const size = SIZES[sizeId] || SIZES.standard;
+    const map = blank(size.width, size.height);
     addHills(map, dice);
     addRivers(map, dice);
     addTowns(map, dice);
@@ -230,7 +248,7 @@ const IronwayMap = (() => {
   }
 
   return {
-    WIDTH, HEIGHT, CATCHMENT,
+    WIDTH, HEIGHT, CATCHMENT, SIZES, SIZE_IDS,
     generate, blank, addPlace, handmade,
     index, inside, terrainAt, placeAt, distance, squareDistance, distanceToPlace, placesInCatchment,
   };

@@ -21,15 +21,20 @@ const IronwayGame = (() => {
   const { CALENDAR, GOAL, DAYS_PER_YEAR } = State;
   const SECONDS_PER_MONTH = CALENDAR.daysPerMonth / CALENDAR.daysPerSecond; // at 1x
 
-  // Starts a game. Give a seed for a generated map, or { seed, map, rival, unlocked } to play on
-  // a hand-made map, to leave the rival idle, or to start with every feature unlocked
-  // (all useful in tests).
+  // Starts a game. Give a seed for a generated map, or { seed, size, difficulty } to choose the
+  // map's size and how hard the game is. { map, rival, unlocked } play on a hand-made map, leave
+  // the rival idle, or start with every feature unlocked (all useful in tests).
   function createGame(options = {}) {
     const chosen = typeof options === 'object' ? options : { seed: options };
     const seed = (chosen.seed === undefined ? 1 : chosen.seed) >>> 0;
-    const map = chosen.map || Land.generate(seed);
+    const size = Land.SIZES[chosen.size] ? chosen.size : 'standard';
+    const difficulty = State.DIFFICULTIES[chosen.difficulty] ? chosen.difficulty : 'normal';
+    const { cash } = State.DIFFICULTIES[difficulty];
+    const map = chosen.map || Land.generate(seed, size);
     const state = {
       seed,
+      size, // the map's size, so a saved game can make the same map again
+      difficulty,
       rng: (seed ^ 0x5eed1e55) | 0, // the dice; every roll moves them on
       map,
       day: 0, // days since the game began; whole days are day boundaries
@@ -44,8 +49,8 @@ const IronwayGame = (() => {
       nextTrainId: 1,
       places: [],
       companies: {
-        player: State.newCompany('player', PLAYER_NAME),
-        rival: State.newCompany('rival', Rival.RIVAL.name),
+        player: State.newCompany('player', PLAYER_NAME, cash.player),
+        rival: State.newCompany('rival', Rival.RIVAL.name, cash.rival),
       },
       rivalActive: chosen.rival !== false,
       rivalHome: null, // the town the rival starts from
@@ -56,6 +61,20 @@ const IronwayGame = (() => {
     const towns = map.places.filter((place) => place.kind === 'town');
     if (towns.length > 0) state.rivalHome = towns[Math.floor(Random.roll(state) * towns.length)].id;
     return state;
+  }
+
+  // The seed a player typed: a number up to 4294967295 is used as it is, so a seed someone shares
+  // gives the same map; any other words are turned into a number. Blank gives null (pick one at random).
+  function seedFromText(text) {
+    const typed = String(text === undefined || text === null ? '' : text).trim();
+    if (typed === '') return null;
+    if (/^\d{1,10}$/.test(typed) && Number(typed) <= 0xffffffff) return Number(typed);
+    let hash = 0x811c9dc5; // FNV-1a
+    for (const letter of typed.toLowerCase()) {
+      hash ^= letter.codePointAt(0);
+      hash = Math.imul(hash, 0x01000193);
+    }
+    return hash >>> 0;
   }
 
   function pause(state) {
@@ -312,7 +331,9 @@ const IronwayGame = (() => {
     TRACK_COST: Track.TRACK_COST, STATION_PRICE: Track.STATION_PRICE, MODELS: Trains.MODELS,
     STATION_UPGRADES: Track.STATION_UPGRADES, SERVICE: Trains.SERVICE, CATCHMENT: Land.CATCHMENT,
     RIVAL_NAME: Rival.RIVAL.name,
-    createGame, step, pause, resume, setSpeed,
+    DIFFICULTIES: State.DIFFICULTIES, DIFFICULTY_IDS: State.DIFFICULTY_IDS,
+    MAP_SIZES: Land.SIZES, MAP_SIZE_IDS: Land.SIZE_IDS,
+    createGame, seedFromText, step, pause, resume, setSpeed,
     planTrack: Track.planTrack, buildTrack: Track.buildTrack,
     stationPreview: Track.stationPreview, buildStation: Track.buildStation, shortestPath: Track.shortestPath,
     upgradeStation, connectStations,

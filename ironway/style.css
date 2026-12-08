@@ -553,6 +553,26 @@ button:focus-visible, .back:focus-visible { outline: 2px solid var(--text); outl
 .card button.quiet-button { background: var(--raised); color: inherit; margin-top: 0.6rem; }
 .card button.danger { background: var(--bad); color: var(--on-accent); margin-top: 0.6rem; }
 .card .rows { margin: 0.8rem 0; text-align: left; }
+/* The start screen's choices: difficulty, map size and seed. */
+.setup { margin-top: 1rem; text-align: left; }
+.setup h3 { margin: 0.9rem 0 0.35rem; font-size: 0.875rem; color: var(--quiet); text-transform: uppercase; letter-spacing: 0.04em; }
+.setup p.quiet { margin: 0.2rem 0 0; font-size: 0.875rem; }
+.setup .modes { margin-bottom: 0.3rem; }
+.card .modes button {
+  width: auto; min-height: 2.75rem; margin-top: 0; padding: 0.3rem 0.2rem;
+  background: transparent; color: var(--quiet); font-size: 0.95rem;
+}
+.card .modes button[aria-pressed="true"] { background: var(--raised); color: var(--text); }
+.seed-row { display: flex; gap: 0.5rem; }
+.seed-row input {
+  flex: 1 1 auto; min-width: 0; min-height: 2.75rem; padding: 0 0.8rem;
+  border: 1px solid var(--raised); border-radius: var(--radius);
+  background: var(--bg); color: var(--text); font: inherit; font-size: 1rem; /* 16px keeps an iPhone from zooming in */
+}
+.card .seed-row button {
+  flex: 0 0 auto; width: auto; min-height: 2.75rem; margin-top: 0; padding: 0 0.9rem;
+  background: var(--raised); color: var(--text); font-size: 0.95rem;
+}
 
 /* On a wide screen the sheet is a card floating over the map's lower corner, not a strip across it. */
 @media (min-width: 48rem) {
