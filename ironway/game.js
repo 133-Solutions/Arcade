@@ -15,14 +15,16 @@ const IronwayGame = (() => {
   const Finance = inNode ? require('./finance.js') : IronwayFinance;
   const Rival = inNode ? require('./rival.js') : IronwayRival;
   const Unlocks = inNode ? require('./unlocks.js') : IronwayUnlocks;
+  const Events = inNode ? require('./events.js') : IronwayEvents;
 
   const PLAYER_NAME = 'Ironway';
   const SPEEDS = [1, 2, 4];
   const { CALENDAR, GOAL, DAYS_PER_YEAR } = State;
   const SECONDS_PER_MONTH = CALENDAR.daysPerMonth / CALENDAR.daysPerSecond; // at 1x
 
-  // Starts a game. Give a seed for a generated map, or { seed, size, difficulty } to choose the
-  // map's size and how hard the game is. { map, rival, unlocked } play on a hand-made map, leave
+  // Starts a game. Give a seed for a generated map, or { seed, size, difficulty, scenario, events }
+  // to choose the map's size, how hard the game is, what it is played for, and whether events
+  // (booms, storms and the like) happen; they don't unless asked for. { map, rival, unlocked } play on a hand-made map, leave
   // the rival idle, or start with every feature unlocked (all useful in tests).
   function createGame(options = {}) {
     const chosen = typeof options === 'object' ? options : { seed: options };
@@ -30,11 +32,15 @@ const IronwayGame = (() => {
     const size = Land.SIZES[chosen.size] ? chosen.size : 'standard';
     const difficulty = State.DIFFICULTIES[chosen.difficulty] ? chosen.difficulty : 'normal';
     const { cash } = State.DIFFICULTIES[difficulty];
+    const scenario = State.SCENARIOS[chosen.scenario] ? chosen.scenario : 'race';
     const map = chosen.map || Land.generate(seed, size);
     const state = {
       seed,
       size, // the map's size, so a saved game can make the same map again
       difficulty,
+      scenario,
+      events: chosen.events === true,
+      happenings: [], // events still running, such as a strike: { kind, place, output, until }
       rng: (seed ^ 0x5eed1e55) | 0, // the dice; every roll moves them on
       map,
       day: 0, // days since the game began; whole days are day boundaries
@@ -92,8 +98,33 @@ const IronwayGame = (() => {
     return State.done({ ...state, speed });
   }
 
-  // Ends the game if someone has reached the target, the player is bankrupt, or time is up.
+  // How far the player is toward this game's goal, from 0 to 1 (1 is done), with words for it.
+  function goalProgress(state) {
+    const aim = State.goal(state);
+    if (aim.worth) {
+      const worth = Finance.netWorth(state, 'player');
+      return { share: Math.max(0, Math.min(1, worth / aim.worth)), done: worth >= aim.worth, now: worth, of: aim.worth, unit: 'worth' };
+    }
+    if (aim.task.kind === 'towns') {
+      // A town counts once one of the player's trains calls at a station that serves it.
+      const calledAt = new Set();
+      for (const train of state.trains) {
+        if (train.owner !== 'player') continue;
+        for (const id of train.route) for (const placeId of State.stationById(state, id).serves) calledAt.add(placeId);
+      }
+      const towns = state.map.places.filter((place) => place.kind === 'town');
+      const reached = towns.filter((town) => calledAt.has(town.id)).length;
+      return { share: towns.length ? reached / towns.length : 0, done: reached >= towns.length, now: reached, of: towns.length, unit: 'towns' };
+    }
+    const delivered = state.companies.player.delivered || {};
+    const units = aim.task.cargo.reduce((sum, cargo) => sum + (delivered[cargo] || 0), 0);
+    return { share: Math.min(1, units / aim.task.units), done: units >= aim.task.units, now: Math.floor(units), of: aim.task.units, unit: 'units' };
+  }
+
+  // Ends the game if the player has reached the goal, is bankrupt, the rival got there first,
+  // or time is up.
   function checkForTheEnd(state, events) {
+    const aim = State.goal(state);
     const lose = (reason) => {
       state.phase = 'lost';
       state.lostBecause = reason;
@@ -101,12 +132,12 @@ const IronwayGame = (() => {
     };
     if (state.companies.player.bankrupt) {
       lose('bankrupt');
-    } else if (Finance.netWorth(state, 'player') >= GOAL.target) {
+    } else if (goalProgress(state).done) {
       state.phase = 'won';
       events.push({ type: 'gameWon', netWorth: Finance.netWorth(state, 'player') });
-    } else if (!state.companies.rival.bankrupt && Finance.netWorth(state, 'rival') >= GOAL.target) {
+    } else if (!state.companies.rival.bankrupt && Finance.netWorth(state, 'rival') >= aim.rivalWorth) {
       lose('rival');
-    } else if (state.day >= GOAL.years * DAYS_PER_YEAR) {
+    } else if (state.day >= aim.years * DAYS_PER_YEAR) {
       lose('time');
     }
   }
@@ -119,6 +150,7 @@ const IronwayGame = (() => {
     Trains.rollBreakdowns(now, events);
     if (now.day % CALENDAR.daysPerMonth === 0) {
       Economy.endMonth(now);
+      Events.endMonth(now, events);
       Trains.endMonth(now);
       Finance.endMonth(now, events);
       const today = State.date(now);
@@ -332,6 +364,7 @@ const IronwayGame = (() => {
     STATION_UPGRADES: Track.STATION_UPGRADES, SERVICE: Trains.SERVICE, CATCHMENT: Land.CATCHMENT,
     RIVAL_NAME: Rival.RIVAL.name,
     DIFFICULTIES: State.DIFFICULTIES, DIFFICULTY_IDS: State.DIFFICULTY_IDS,
+    SCENARIOS: State.SCENARIOS, SCENARIO_IDS: State.SCENARIO_IDS, goal: State.goal, goalProgress,
     MAP_SIZES: Land.SIZES, MAP_SIZE_IDS: Land.SIZE_IDS,
     createGame, seedFromText, step, pause, resume, setSpeed,
     planTrack: Track.planTrack, buildTrack: Track.buildTrack,

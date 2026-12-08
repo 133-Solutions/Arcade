@@ -75,7 +75,6 @@
   // ---- Small helpers ----
 
   const money = (amount) => `${amount < 0 ? '-' : ''}$${Math.abs(Math.round(amount)).toLocaleString('en-US')}`;
-  const shortMoney = (amount) => (amount >= 1000000 ? `$${amount / 1000000}M` : money(amount));
   const price = (amount) => `$${amount.toFixed(2)}`;
   const safe = (text) => String(text).replace(/[&<>"]/g, (letter) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[letter]));
@@ -248,6 +247,13 @@
         sound.play('newModel');
         const model = Game.MODELS.find((each) => each.id === event.model);
         alert(`New train on sale: the ${model.name}. Faster, carries ${model.capacity}, costs ${money(model.price)}.`, 'good');
+      }
+      if (event.type === 'happening') {
+        const caught = event.kind === 'storm' && event.stopped.player > 0;
+        const kind = { boom: 'good', bumper: 'good', storm: caught ? 'warning' : '' }[event.kind] ?? 'warning';
+        if (caught) sound.play('breakdown');
+        alert(event.says, kind);
+        say(event.says, kind);
       }
       if (event.type === 'gameWon') {
         sound.play('win');
@@ -605,6 +611,20 @@
       <button type="button" data-do="cancel" ${route.length > 0 ? '' : 'disabled'}>Clear route</button></div>`;
   }
 
+  // How far Ironway has got toward this game's goal, in the goal's own terms.
+  function progressText(progress) {
+    if (progress.unit === 'worth') return `worth ${money(progress.now)}`;
+    return `${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')} ${progress.unit}`;
+  }
+  // A row for goals that aren't about worth: towns reached, or units delivered.
+  function goalRow() {
+    const progress = Game.goalProgress(game);
+    if (progress.unit === 'worth') return '';
+    const label = progress.unit === 'towns' ? 'Towns your trains call at' : 'Food and goods delivered';
+    return `
+        <tr><td>${label}</td><td>${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')}</td></tr>`;
+  }
+
   function moneyPanel() {
     const facts = Game.describeMoney(game);
     const { lastMonth, credit } = facts;
@@ -621,8 +641,9 @@
         <p><b>${names.join(' and ')}</b> <span class="quiet">at ${safe(next.needs)}.</span></p>`
       : '';
     return `<h2>Money</h2>
-      <h3>The race to ${shortMoney(Game.GOAL.target)} <span class="quiet">&middot; ${left}</span></h3>
-      <table class="rows">
+      <h3>${Game.goal(game).name} <span class="quiet">&middot; ${left}</span></h3>
+      <p class="quiet">${Game.goal(game).says}</p>
+      <table class="rows">${goalRow()}
         <tr><td>Ironway is worth</td><td>${money(facts.netWorth)}</td></tr>
         <tr><td>${safe(game.companies.rival.name)}</td><td>${money(Game.netWorth(game, 'rival'))}</td></tr>
       </table>
@@ -650,9 +671,11 @@
       <p class="quiet">Per unit, per tile carried. A delivery pays price &times; units &times; tiles between the two stations.</p>
       <h3>This game</h3>
       <table class="rows">
+        <tr><td>Goal</td><td>${Game.goal(game).name}</td></tr>
         <tr><td>Difficulty</td><td>${Game.DIFFICULTIES[game.difficulty].name}</td></tr>
         <tr><td>Map</td><td>${Game.MAP_SIZES[game.size].name}</td></tr>
         <tr><td>Map seed</td><td>${game.seed}</td></tr>
+        <tr><td>Events</td><td>${game.events ? 'On' : 'Off'}</td></tr>
       </table>
       <div class="actions">
         <button type="button" class="${newGameAsked ? 'danger' : ''}" data-do="new-game">${newGameAsked ? 'Tap again to end this game' : 'New game'}</button>
@@ -973,17 +996,20 @@
 
   function refreshTopBar() {
     const date = Game.date(game);
-    const worth = Game.netWorth(game, 'player');
     const rivalWorth = Game.netWorth(game, 'rival');
     show('date', dateText(date));
     show('cash', money(game.companies.player.cash));
     show('speed', `${game.speed}x`);
-    const race = `The race to ${shortMoney(Game.GOAL.target)}: Ironway ${money(worth)}, ${game.companies.rival.name} ${money(rivalWorth)}. Opens Money.`;
+    const aim = Game.goal(game);
+    const progress = Game.goalProgress(game);
+    const race = `${aim.name}: Ironway ${progressText(progress)}, ${game.companies.rival.name} worth ${money(rivalWorth)}. Opens Money.`;
     if (shown.race !== race) byId('race').setAttribute('aria-label', shown.race = race);
     byId('cash').classList.toggle('warn', game.companies.player.cash < 0);
-    const width = (amount) => `${Math.max(0, Math.min(100, (amount / Game.GOAL.target) * 100)).toFixed(1)}%`;
-    if (shown.worthBar !== width(worth)) byId('worth-bar').style.width = shown.worthBar = width(worth);
-    if (shown.rivalBar !== width(rivalWorth)) byId('rival-bar').style.width = shown.rivalBar = width(rivalWorth);
+    const width = (share) => `${(Math.max(0, Math.min(1, share)) * 100).toFixed(1)}%`;
+    const mine = width(progress.share);
+    const theirs = width(rivalWorth / aim.rivalWorth);
+    if (shown.worthBar !== mine) byId('worth-bar').style.width = shown.worthBar = mine;
+    if (shown.rivalBar !== theirs) byId('rival-bar').style.width = shown.rivalBar = theirs;
     const running = game.phase === 'playing' && !game.paused;
     byId('pause').setAttribute('aria-pressed', String(!running));
     byId('pause').setAttribute('aria-label', running ? 'Pause' : 'Play');
@@ -1016,6 +1042,8 @@
     byId('curtain').hidden = false;
   }
 
+  const EVENT_CHOICES = { on: { name: 'On' }, off: { name: 'Off' } };
+
   // A row of choices on the start screen, one of them picked.
   function choiceRow(action, ids, all, picked) {
     return `<div class="modes" role="group">${ids.map((id) => (
@@ -1026,9 +1054,13 @@
     const rival = safe(game.companies.rival.name);
     const home = game.rivalHome === null ? '' : ` It is setting up near ${safe(game.map.places[game.rivalHome].name)}.`;
     const map = Game.MAP_SIZES[game.size];
+    const aim = Game.goal(game);
     showCard('start', `<h1>Ironway</h1>
-      <p>Build a railroad worth <b>${money(Game.GOAL.target)}</b> within ${Game.GOAL.years} years, before the ${rival} does.${home}</p>
+      <p>${aim.says.replace('the rival', `the ${rival}`)}${home}</p>
       <div class="setup">
+        <h3>Goal</h3>${choiceRow('scenario', Game.SCENARIO_IDS, Game.SCENARIOS, game.scenario)}
+        <h3>Events</h3>${choiceRow('events', ['on', 'off'], EVENT_CHOICES, game.events ? 'on' : 'off')}
+        <p class="quiet">${game.events ? 'Booms, slumps, bumper harvests, strikes and storms, now and then.' : 'A steady world: nothing happens but what the two railroads do.'}</p>
         <h3>Difficulty</h3>${choiceRow('difficulty', Game.DIFFICULTY_IDS, Game.DIFFICULTIES, game.difficulty)}
         <p class="quiet">${Game.DIFFICULTIES[game.difficulty].says}</p>
         <h3>Map</h3>${choiceRow('size', Game.MAP_SIZE_IDS, Game.MAP_SIZES, game.size)}
@@ -1059,6 +1091,7 @@
     showCard('start', `<h1>Welcome back</h1>
       <p>Your railroad is as you left it on ${MONTH_NAMES[date.month - 1]} ${date.day}, Year ${date.year}.</p>
       <table class="rows">
+        <tr><td>Goal</td><td>${Game.goal(game).name}</td></tr>${goalRow()}
         <tr><td>Ironway is worth</td><td>${money(Game.netWorth(game, 'player'))}</td></tr>
         <tr><td>${rival}</td><td>${money(Game.netWorth(game, 'rival'))}</td></tr>
         <tr><td>Time left</td><td>${date.yearsLeft.toFixed(1)} years</td></tr>
@@ -1076,9 +1109,21 @@
       rival: 'The rival got there first',
       bankrupt: 'Bankrupt',
     }[game.lostBecause];
-    const story = won ? `Ironway is worth more than ${money(Game.GOAL.target)}, with ${date.yearsLeft.toFixed(1)} years to spare.` : {
-      time: `Ten years are up and Ironway fell short of ${money(Game.GOAL.target)}.`,
-      rival: `The ${rival} reached ${money(Game.GOAL.target)} before you did.`,
+    const aim = Game.goal(game);
+    const progress = Game.goalProgress(game);
+    const reached = {
+      worth: `Ironway is worth more than ${money(progress.of)}`,
+      towns: `Ironway's trains call at all ${progress.of} towns`,
+      units: `Ironway has delivered ${progress.of.toLocaleString('en-US')} units of food and goods`,
+    }[progress.unit];
+    const shortOf = {
+      worth: `Ironway fell short of ${money(progress.of)}`,
+      towns: `Ironway's trains reached ${progress.now} of ${progress.of} towns`,
+      units: `Ironway delivered ${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')} units`,
+    }[progress.unit];
+    const story = won ? `${reached}, with ${date.yearsLeft.toFixed(1)} years to spare.` : {
+      time: `${aim.years} years are up and ${shortOf}.`,
+      rival: `The ${rival} reached ${money(aim.rivalWorth)} before you made it.`,
       bankrupt: 'Ironway could not pay its bills two months running.',
     }[game.lostBecause];
     showCard(won ? 'won' : 'lost', `<h1>${headline}</h1>
@@ -1110,9 +1155,9 @@
       newGame();
       return;
     }
-    if (button.dataset.do === 'difficulty' || button.dataset.do === 'size') {
+    if (['difficulty', 'size', 'scenario', 'events'].includes(button.dataset.do)) {
       // The map stays on the same seed: a new difficulty keeps the map, a new size redraws it.
-      setup[button.dataset.do] = button.dataset.value;
+      setup[button.dataset.do] = button.dataset.do === 'events' ? button.dataset.value === 'on' : button.dataset.value;
       keepSetup();
       makeGame(game.seed);
       return;
@@ -1138,11 +1183,13 @@
 
   // The last choices are remembered, so the next new game starts from them.
   const SETUP_KEY = 'ironway-setup';
-  let setup = { difficulty: 'normal', size: 'standard' };
+  let setup = { difficulty: 'normal', size: 'standard', scenario: 'race', events: true };
   try {
     const stored = JSON.parse(window.localStorage.getItem(SETUP_KEY) || '{}');
     if (Game.DIFFICULTIES[stored.difficulty]) setup.difficulty = stored.difficulty;
     if (Game.MAP_SIZES[stored.size]) setup.size = stored.size;
+    if (Game.SCENARIOS[stored.scenario]) setup.scenario = stored.scenario;
+    if (typeof stored.events === 'boolean') setup.events = stored.events;
   } catch (error) { /* no storage: the usual choices */ }
   function keepSetup() {
     try { window.localStorage.setItem(SETUP_KEY, JSON.stringify(setup)); } catch (error) { /* plays on */ }
@@ -1154,7 +1201,7 @@
   // A game on this seed with the chosen difficulty and size, paused behind the start screen.
   // It takes the kept game's place at once, so the start screen survives a reload too.
   function makeGame(seed) {
-    setUpGame(Game.pause(Game.createGame({ seed, size: setup.size, difficulty: setup.difficulty })).state);
+    setUpGame(Game.pause(Game.createGame({ seed, ...setup })).state);
     saveGame();
     showStart();
   }
@@ -1173,7 +1220,9 @@
       return;
     }
     setUpGame(Game.pause(kept).state);
-    setup = { difficulty: game.difficulty || 'normal', size: game.size || 'standard' };
+    setup = {
+      difficulty: game.difficulty || 'normal', size: game.size || 'standard', scenario: game.scenario || 'race', events: game.events === true,
+    };
     startOverAsked = false;
     if (game.day === 0) showStart(); // never started: the same map, with the start screen again
     else showWelcomeBack();
