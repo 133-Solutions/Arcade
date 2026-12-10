@@ -63,6 +63,7 @@
   let route = []; // Train mode: the station ids tapped so far
   let modelId = null; // Train mode: the model picked, or null for the newest
   let routeSettings = { pattern: 'loop', calls: 'listed' }; // Train mode: how the new train runs its stops
+  let planCars = null; // Train mode: the new train's cars, or null for a full set of Mixed
   let sellAsked = null; // the train whose Sell button has been pressed once
   let newGameAsked = false; // Money's New game has been pressed once; the second press ends this game
   let editing = null; // Edit stops: { train, stops, pattern, calls } while a train's stops are being changed
@@ -292,9 +293,13 @@
         sound.play('gameOver');
         showEnd();
       }
+      if (event.type === 'gameFinished') {
+        sound.play('win');
+        showEnd();
+      }
     }
     // Each month end is kept too, so a closed tab loses a month at most.
-    if (events.some((event) => ['monthEnded', 'gameWon', 'gameLost'].includes(event.type))) saveGame();
+    if (events.some((event) => ['monthEnded', 'gameWon', 'gameLost', 'gameFinished'].includes(event.type))) saveGame();
   }
 
   function setPaused(paused) {
@@ -639,6 +644,37 @@
     return `${html}<div class="list">${rows}</div>`;
   }
 
+  // What each kind of car carries, in words.
+  function carriesText(kind) {
+    const car = Game.CAR_KINDS[kind];
+    return kind === 'mixed' ? `${car.holds} of anything` : `${car.holds} ${car.carries.map((cargo) => CARGO_NAMES[cargo].toLowerCase()).join(' or ')}`;
+  }
+
+  // The train builder: a row for each kind of car, with buttons for one more and one fewer.
+  // `train` is a running train's id, or empty for the new train being planned.
+  function carRows(cars, slots, train = '') {
+    const count = Game.carCount(cars);
+    const rows = Game.CAR_KIND_IDS.map((kind) => `<div class="car-row">
+        <span class="car-swatch car-${kind}" aria-hidden="true"></span>
+        <span class="row-main"><b>${Game.CAR_KINDS[kind].name}</b><span class="quiet">${carriesText(kind)}</span></span>
+        <button type="button" data-do="car-less" data-kind="${kind}" data-train="${train}" aria-label="One ${Game.CAR_KINDS[kind].name} car fewer" ${cars[kind] > 0 && count > 1 ? '' : 'disabled'}>&minus;</button>
+        <span class="car-count">${cars[kind]}</span>
+        <button type="button" data-do="car-more" data-kind="${kind}" data-train="${train}" aria-label="One ${Game.CAR_KINDS[kind].name} car more" ${count < slots ? '' : 'disabled'}>+</button>
+      </div>`).join('');
+    return `<div class="cars">${rows}</div>`;
+  }
+
+  // The new train's cars, kept to what the picked engine can pull.
+  function plannedCars(model) {
+    const slots = Game.carSlots(model);
+    if (!planCars) return { mixed: slots, coach: 0, hopper: 0, boxcar: 0 };
+    const cars = { ...planCars };
+    for (const kind of Game.CAR_KIND_IDS.slice().reverse()) {
+      while (Game.carCount(cars) > slots && cars[kind] > 0) cars[kind] -= 1;
+    }
+    return cars;
+  }
+
   function trainPanel() {
     const models = Game.modelsForSale(game);
     const model = models.find((each) => each.id === modelId) || models[models.length - 1];
@@ -655,8 +691,15 @@
       html += `<div class="actions">${models.map((each) => (
         `<button type="button" data-do="model" data-model="${each.id}" aria-pressed="${each === model}">${each.name}</button>`)).join('')}</div>`;
     }
-    html += `<p class="quiet">${model.name}: carries ${model.capacity}, ${model.speed} tiles a day, ${money(model.upkeep)} a month to keep.</p>`;
-    if (route.length > 0) html += settingsChoices(routeSettings);
+    const cars = plannedCars(model);
+    const spare = Game.carSlots(model) - Game.carCount(cars);
+    const speed = model.speed * (1 + Game.SPARE_CAR_SPEEDUP * spare);
+    html += `<p class="quiet">${model.name}: pulls ${Game.carSlots(model)} cars, ${money(model.upkeep)} a month to keep.</p>`;
+    if (route.length > 0) {
+      html += `<h3>Cars <span class="quiet">&middot; ${Game.carCount(cars)} of ${Game.carSlots(model)}, carries ${Game.capacityOf(cars)}, ${speed.toFixed(1)} tiles a day</span></h3>`;
+      html += carRows(cars, Game.carSlots(model));
+      html += settingsChoices(routeSettings);
+    }
     const canBuy = route.length >= 2 && !problem && game.companies.player.cash >= model.price;
     if (route.length >= 2 && !problem && !canBuy) html += '<p class="warn">Not enough cash for this train.</p>';
     return `${html}<div class="actions">
@@ -666,16 +709,22 @@
 
   // How far Ironway has got toward this game's goal, in the goal's own terms.
   function progressText(progress) {
-    if (progress.unit === 'worth') return `worth ${money(progress.now)}`;
+    if (progress.unit === 'worth' || progress.unit === 'free') return `worth ${money(progress.now)}`;
     return `${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')} ${progress.unit}`;
   }
   // A row for goals that aren't about worth: towns reached, or units delivered.
   function goalRow() {
     const progress = Game.goalProgress(game);
-    if (progress.unit === 'worth') return '';
+    if (progress.unit === 'worth' || progress.unit === 'free') return '';
     const label = progress.unit === 'towns' ? 'Towns your trains call at' : 'Food and goods delivered';
     return `
         <tr><td>${label}</td><td>${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')}</td></tr>`;
+  }
+
+  // The time left in words, or why there is none: free play, or the goal already reached.
+  function timeLeftText(date) {
+    if (date.yearsLeft === null) return game.goalReached ? 'goal reached, playing on' : 'no time limit';
+    return date.yearsLeft >= 1 ? `${date.yearsLeft.toFixed(1)} years left` : `${plural(Math.ceil(date.yearsLeft * 12), 'month')} left`;
   }
 
   function moneyPanel() {
@@ -686,7 +735,7 @@
         <td>${safe(each.best.name)} ${price(each.best.price)} ${arrow(each.best.trend)}<br>
         <span class="quiet">${safe(each.worst.name)} ${price(each.worst.price)} ${arrow(each.worst.trend)}</span></td></tr>`)).join('');
     const date = Game.date(game);
-    const left = date.yearsLeft >= 1 ? `${date.yearsLeft.toFixed(1)} years left` : `${plural(Math.ceil(date.yearsLeft * 12), 'month')} left`;
+    const left = timeLeftText(date);
     const next = facts.nextUnlock;
     const names = next ? next.features.map((feature) => safe(feature.name)) : [];
     const unlock = next
@@ -820,7 +869,8 @@
       <span class="quiet">${train.serviceShare > 0 ? `Service due ${dateText(train.serviceDue)}` : 'Due a service now'}</span></p>`;
     // Your own train shows its buttons before these figures, so a half-open sheet shows them without scrolling.
     const details = `<table class="rows">
-        <tr><td>Load</td><td>${load} (${train.carried} of ${train.model.capacity})</td></tr>
+        <tr><td>Load</td><td>${load} (${train.carried} of ${train.capacity})</td></tr>
+        <tr><td>Speed</td><td>${train.speed.toFixed(1)} tiles a day</td></tr>
         <tr><td>After the last stop</td><td>${train.pattern === 'loop' ? 'Loops to the first' : 'Comes back'}</td></tr>
         <tr><td>Stops at</td><td>${train.calls === 'every' ? 'Every station' : 'Its stops only'}</td></tr>
         <tr><td>Age</td><td>${train.age.toFixed(1)} years</td></tr>
@@ -853,6 +903,9 @@
       ${replace}
       <button type="button" class="${sellAsked === id ? 'danger' : ''}" data-do="sell" data-train="${id}">${sellAsked === id ? 'Tap again to sell' : `Sell for ${money(train.value)}`}</button></div>
       ${canService ? `<p class="quiet">A service takes ${Game.SERVICE.days} days, then the train can't break down for ${Game.SERVICE.coverDays} days.</p>` : ''}
+      <h3>Cars <span class="quiet">&middot; ${train.carCount} of ${train.carSlots}</span></h3>
+      ${carRows(train.cars, train.carSlots, id)}
+      <p class="quiet">A car more costs ${money(Game.CAR_PRICE)}. Taking one off is free, but its load is left behind.</p>
       ${details}`;
   }
 
@@ -1038,7 +1091,23 @@
       return;
     }
     if (action === 'build-station' && take(Game.buildStation(game, spot.x, spot.y))) spot = null;
-    if (action === 'buy-train' && take(Game.buyTrain(game, route, button.dataset.model, 'player', routeSettings))) {
+    if (action === 'car-more' || action === 'car-less') {
+      const kind = button.dataset.kind;
+      if (button.dataset.train) {
+        // A running train: a car more costs a little; a car fewer is free, and loses what no longer fits.
+        if (action === 'car-more') take(Game.addCar(game, train, kind));
+        else take(Game.removeCar(game, train, kind));
+      } else {
+        const models = Game.modelsForSale(game);
+        const model = models.find((each) => each.id === modelId) || models[models.length - 1];
+        planCars = plannedCars(model);
+        planCars[kind] += action === 'car-more' ? 1 : -1;
+      }
+    }
+    if (action === 'buy-train' && take(Game.buyTrain(game, route, button.dataset.model, 'player', {
+      ...routeSettings,
+      cars: plannedCars(Game.MODELS.find((each) => each.id === button.dataset.model)),
+    }))) {
       route = [];
       say('Train bought. It is on its way.', 'good');
     }
@@ -1097,8 +1166,11 @@
     if (shown.race !== race) byId('race').setAttribute('aria-label', shown.race = race);
     byId('cash').classList.toggle('warn', game.companies.player.cash < 0);
     const width = (share) => `${(Math.max(0, Math.min(1, share)) * 100).toFixed(1)}%`;
-    const mine = width(progress.share);
-    const theirs = width(rivalWorth / aim.rivalWorth);
+    // With nothing to reach or no race, the two bars compare the railroads with each other.
+    const worth = Game.netWorth(game, 'player');
+    const scale = Math.max(1, worth, rivalWorth);
+    const mine = width(progress.share === null || Game.openEnded(game) ? worth / scale : progress.share);
+    const theirs = width(aim.rivalWorth && !Game.openEnded(game) ? rivalWorth / aim.rivalWorth : rivalWorth / scale);
     if (shown.worthBar !== mine) byId('worth-bar').style.width = shown.worthBar = mine;
     if (shown.rivalBar !== theirs) byId('rival-bar').style.width = shown.rivalBar = theirs;
     const running = game.phase === 'playing' && !game.paused;
@@ -1136,9 +1208,28 @@
   const EVENT_CHOICES = { on: { name: 'On' }, off: { name: 'Off' } };
 
   // A row of choices on the start screen, one of them picked.
-  function choiceRow(action, ids, all, picked) {
-    return `<div class="modes" role="group">${ids.map((id) => (
+  function choiceRow(action, ids, all, picked, kind = '') {
+    return `<div class="modes ${kind}" role="group">${ids.map((id) => (
       `<button type="button" data-do="${action}" data-value="${id}" aria-pressed="${id === picked}">${all[id].name}</button>`)).join('')}</div>`;
+  }
+
+  // The parts of a Custom goal, each a row of choices.
+  function customRows() {
+    if (game.scenario !== 'custom') return '';
+    const words = {
+      years: (years) => (years === null ? 'None' : String(years)),
+      target: (target) => (target === null ? 'None' : `$${target >= 1000000 ? `${target / 1000000}M` : `${target / 1000}k`}`),
+      race: (race) => (race ? 'On' : 'Off'),
+    };
+    const key = (part, choice) => `${part}:${choice === null ? 'off' : choice === true ? 'on' : choice === false ? 'no' : choice}`;
+    return `<div class="custom-parts">${Game.CUSTOM_PART_IDS.map((part) => {
+      const all = {};
+      const ids = Game.CUSTOM_PARTS[part].choices.map((choice) => {
+        all[key(part, choice)] = { name: words[part](choice) };
+        return key(part, choice);
+      });
+      return `<h4>${Game.CUSTOM_PARTS[part].name}</h4>${choiceRow('custom', ids, all, key(part, game.custom[part]))}`;
+    }).join('')}</div>`;
   }
 
   function showStart() {
@@ -1149,7 +1240,7 @@
     showCard('start', `<h1>Ironway</h1>
       <p>${aim.says.replace('the rival', `the ${rival}`)}${home}</p>
       <div class="setup">
-        <h3>Goal</h3>${choiceRow('scenario', Game.SCENARIO_IDS, Game.SCENARIOS, game.scenario)}
+        <h3>Goal</h3>${choiceRow('scenario', Game.SCENARIO_IDS, Game.SCENARIOS, game.scenario, 'three-a-row')}${customRows()}
         <h3>Events</h3>${choiceRow('events', ['on', 'off'], EVENT_CHOICES, game.events ? 'on' : 'off')}
         <p class="quiet">${game.events ? 'Booms, slumps, bumper harvests, strikes and storms, now and then.' : 'A steady world: nothing happens but what the two railroads do.'}</p>
         <h3>Difficulty</h3>${choiceRow('difficulty', Game.DIFFICULTY_IDS, Game.DIFFICULTIES, game.difficulty)}
@@ -1185,7 +1276,7 @@
         <tr><td>Goal</td><td>${Game.goal(game).name}</td></tr>${goalRow()}
         <tr><td>Ironway is worth</td><td>${money(Game.netWorth(game, 'player'))}</td></tr>
         <tr><td>${rival}</td><td>${money(Game.netWorth(game, 'rival'))}</td></tr>
-        <tr><td>Time left</td><td>${date.yearsLeft.toFixed(1)} years</td></tr>
+        ${date.yearsLeft === null ? '' : `<tr><td>Time left</td><td>${date.yearsLeft.toFixed(1)} years</td></tr>`}
       </table>
       <button type="button" data-do="start">Carry on</button>
       <button type="button" class="${startOverAsked ? 'danger' : 'quiet-button'}" data-do="start-over">${startOverAsked ? 'Tap again to start over' : 'New game'}</button>`);
@@ -1211,13 +1302,16 @@
         ${review.best.map((each, place) => row(`${place === 0 ? 'Best: ' : ''}${safe(each.name)}`, money(each.earned))).join('')}
         ${review.worst ? row(`Weakest: ${safe(review.worst.name)}`, money(review.worst.earned), 'quiet') : ''}</table>`;
     const progress = review.goal;
-    const aim = progress.unit === 'worth'
-      ? `${money(progress.now)} of ${money(progress.of)}`
-      : `${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')} ${progress.unit === 'towns' ? 'towns' : 'units'}`;
+    let aim = '';
+    if (game.goalReached) aim = row('Goal', 'Reached');
+    else if (progress.unit === 'worth') aim = row('Goal', `${money(progress.now)} of ${money(progress.of)}`);
+    else if (progress.unit !== 'free') {
+      aim = row('Goal', `${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')} ${progress.unit === 'towns' ? 'towns' : 'units'}`);
+    }
     const standing = `<h3>Net worth</h3><table class="rows">
         ${row('Ironway', money(review.netWorth))}
         ${row(rival, money(review.rivalWorth), 'rival')}
-        ${row('Goal', aim)}</table>`;
+        ${aim}</table>`;
     showCard('review', `<h1>Year ${year} in review</h1>
       <div class="review">${books}${deliveries}${trains}${standing}</div>
       <button type="button" data-do="continue">Continue to Year ${year + 1}</button>`);
@@ -1227,34 +1321,41 @@
     const date = Game.date(game);
     const rival = safe(game.companies.rival.name);
     const won = game.phase === 'won';
-    const headline = won ? 'You made it!' : {
+    const finished = game.phase === 'finished'; // a timed Custom game with nothing to reach
+    const headline = finished ? 'Time is up' : won ? 'You made it!' : {
       time: 'Out of time',
       rival: 'The rival got there first',
       bankrupt: 'Bankrupt',
     }[game.lostBecause];
     const aim = Game.goal(game);
     const progress = Game.goalProgress(game);
-    const reached = {
+    // Free play and timed Custom games have nothing to reach, so no words about reaching it.
+    const reached = progress.of === null ? '' : {
       worth: `Ironway is worth more than ${money(progress.of)}`,
       towns: `Ironway's trains call at all ${progress.of} towns`,
       units: `Ironway has delivered ${progress.of.toLocaleString('en-US')} units of food and goods`,
     }[progress.unit];
-    const shortOf = {
+    const shortOf = progress.of === null ? '' : {
       worth: `Ironway fell short of ${money(progress.of)}`,
       towns: `Ironway's trains reached ${progress.now} of ${progress.of} towns`,
       units: `Ironway delivered ${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')} units`,
     }[progress.unit];
-    const story = won ? `${reached}, with ${date.yearsLeft.toFixed(1)} years to spare.` : {
+    const spare = date.yearsLeft === null ? '.' : `, with ${date.yearsLeft.toFixed(1)} years to spare.`;
+    const story = finished ? `${aim.years} years are up. This is what Ironway built.` : won ? `${reached}${spare}` : {
       time: `${aim.years} years are up and ${shortOf}.`,
       rival: `The ${rival} reached ${money(aim.rivalWorth)} before you made it.`,
       bankrupt: 'Ironway could not pay its bills two months running.',
     }[game.lostBecause];
-    showCard(won ? 'won' : 'lost', `<h1>${headline}</h1>
+    // A win or a finished timed game can be played on; a loss can't.
+    const playOn = won || finished;
+    showCard(playOn ? 'won' : 'lost', `<h1>${headline}</h1>
       <p>${story}</p>
       <p class="figure">${money(Game.netWorth(game, 'player'))}</p>
-      <p class="quiet">Final net worth on ${MONTH_NAMES[date.month - 1]} ${date.day}, Year ${date.year}<br>
+      <p class="quiet">${playOn ? 'Net worth' : 'Final net worth'} on ${MONTH_NAMES[date.month - 1]} ${date.day}, Year ${date.year}<br>
         ${rival}: ${money(Game.netWorth(game, 'rival'))}</p>
-      <button type="button" data-do="again">Play again</button>`);
+      ${playOn ? `<button type="button" data-do="keep-playing">Keep playing</button>
+      <p class="quiet">Carry on with the same railroad, with no time limit.</p>` : ''}
+      <button type="button" class="${playOn ? 'quiet-button' : ''}" data-do="again">Play again</button>`);
     setTool('look');
     loupe = null;
     refreshBadge();
@@ -1276,6 +1377,23 @@
     if (!button) return;
     if (button.dataset.do === 'again') {
       newGame();
+      return;
+    }
+    if (button.dataset.do === 'keep-playing') {
+      take(Game.keepPlaying(game));
+      byId('curtain').hidden = true;
+      setPaused(false);
+      refreshBadge();
+      return;
+    }
+    if (button.dataset.do === 'custom') {
+      // One part of a Custom goal: the value is the part and its choice, such as years:20 or race:off.
+      const [part, value] = button.dataset.value.split(':');
+      const words = { off: null, on: true, no: false };
+      const choice = value in words ? words[value] : Number(value);
+      setup.custom = { ...setup.custom, [part]: part === 'race' ? choice === true : choice };
+      keepSetup();
+      makeGame(game.seed);
       return;
     }
     if (['difficulty', 'size', 'scenario', 'events'].includes(button.dataset.do)) {
@@ -1306,13 +1424,14 @@
 
   // The last choices are remembered, so the next new game starts from them.
   const SETUP_KEY = 'ironway-setup';
-  let setup = { difficulty: 'normal', size: 'standard', scenario: 'race', events: true };
+  let setup = { difficulty: 'normal', size: 'standard', scenario: 'race', events: true, custom: {} };
   try {
     const stored = JSON.parse(window.localStorage.getItem(SETUP_KEY) || '{}');
     if (Game.DIFFICULTIES[stored.difficulty]) setup.difficulty = stored.difficulty;
     if (Game.MAP_SIZES[stored.size]) setup.size = stored.size;
     if (Game.SCENARIOS[stored.scenario]) setup.scenario = stored.scenario;
     if (typeof stored.events === 'boolean') setup.events = stored.events;
+    if (stored.custom && typeof stored.custom === 'object') setup.custom = stored.custom;
   } catch (error) { /* no storage: the usual choices */ }
   function keepSetup() {
     try { window.localStorage.setItem(SETUP_KEY, JSON.stringify(setup)); } catch (error) { /* plays on */ }
@@ -1345,6 +1464,7 @@
     setUpGame(Game.pause(kept).state);
     setup = {
       difficulty: game.difficulty || 'normal', size: game.size || 'standard', scenario: game.scenario || 'race', events: game.events === true,
+      custom: game.custom || setup.custom,
     };
     startOverAsked = false;
     if (game.day === 0) showStart(); // never started: the same map, with the start screen again
@@ -1356,6 +1476,7 @@
     game = state;
     flashes = [];
     modelId = null;
+    planCars = null;
     alerts = [];
     unread = 0;
     trackMode = 'route';
