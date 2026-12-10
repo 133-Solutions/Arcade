@@ -43,7 +43,8 @@ const IronwayState = (() => {
 
   // What a game is played for. Each has a time limit. `worth` is a net worth to reach; a `task`
   // is something else to do. Either way the player loses if the rival is first to be worth
-  // `rivalWorth` (for a race, the same as the player's target).
+  // `rivalWorth` (for a race, the same as the player's target). Free play is `open`: no goal,
+  // no time limit and no race, so only going bankrupt ends it.
   const SCENARIOS = {
     race: {
       name: 'Race',
@@ -65,11 +66,66 @@ const IronwayState = (() => {
       says: 'Deliver 10,000 units of food and goods within 8 years, before the rival is worth $1,000,000.',
       task: { kind: 'deliver', cargo: ['food', 'goods'], units: 10000 }, years: 8, rivalWorth: GOAL.target,
     },
+    free: {
+      name: 'Free play',
+      says: 'Build as you like. There is no time limit and no race: only going bankrupt ends the game.',
+      open: true,
+    },
+    custom: {
+      name: 'Custom',
+      says: 'Pick the parts you want: a time limit, a race against the rival, and a worth to reach.',
+      custom: true, // the real goal is built from the game's own `custom` choices; see goal()
+    },
   };
-  const SCENARIO_IDS = ['race', 'sprint', 'towns', 'haul'];
+  const SCENARIO_IDS = ['race', 'sprint', 'towns', 'haul', 'free', 'custom'];
+
+  // The parts of a Custom goal, each switched on or off. null means off. New parts (one day,
+  // shares) join this list as they arrive. `usual` is the choice a new Custom game starts with.
+  const CUSTOM_PARTS = {
+    years: { name: 'Time limit, in years', choices: [4, 10, 20, null], usual: 10 },
+    target: { name: 'Worth to reach', choices: [500000, 1000000, 5000000, null], usual: 1000000 },
+    race: { name: 'Race the rival', choices: [true, false], usual: true },
+  };
+  const CUSTOM_PART_IDS = ['years', 'target', 'race'];
+
+  // A Custom goal's choices, with anything missing or unknown set to the usual choice.
+  function customChoices(chosen = {}) {
+    const choices = {};
+    for (const part of CUSTOM_PART_IDS) {
+      const { choices: allowed, usual } = CUSTOM_PARTS[part];
+      choices[part] = allowed.includes(chosen[part]) ? chosen[part] : usual;
+    }
+    return choices;
+  }
+
+  // The goal a set of Custom choices makes. With a worth to reach, reaching it wins and running
+  // out of time loses. With no worth to reach, the time limit only ends the game, and the
+  // score is what Ironway is worth by then. The race is lost if the rival reaches the worth
+  // to reach first, or $1,000,000 when there is none. With every part off, it is free play.
+  function customGoal(chosen) {
+    const { years, target, race } = customChoices(chosen);
+    const dollars = (amount) => `$${amount.toLocaleString('en-US')}`;
+    const rivalWorth = race ? (target || GOAL.target) : null;
+    const parts = [];
+    if (target) parts.push(`Be worth ${dollars(target)}${years ? ` within ${years} years` : ''}`);
+    else if (years) parts.push(`See how much Ironway can be worth in ${years} years`);
+    else parts.push('Build as you like');
+    if (race) parts.push(target ? 'before the rival is' : `but lose if the rival is worth ${dollars(rivalWorth)} first`);
+    const says = `${parts.join(', ')}.${!years && !target && !race ? ' Only going bankrupt ends the game.' : ''}`;
+    return {
+      name: 'Custom', says, custom: true, worth: target, years, rivalWorth, open: !years && !target && !race, timed: Boolean(years && !target),
+    };
+  }
+
+  // Whether nothing but bankruptcy can end this game: free play, or a game played on
+  // after its goal was reached.
+  function openEnded(state) {
+    return Boolean(goal(state).open || state.goalReached);
+  }
 
   // The goal this game is played for. Games from before there was a choice are the race.
   function goal(state) {
+    if (state.scenario === 'custom') return customGoal(state.custom);
     return SCENARIOS[state.scenario] || SCENARIOS.race;
   }
 
@@ -137,7 +193,9 @@ const IronwayState = (() => {
 
   // Today's date, and how many years of the game are left.
   function date(state) {
-    return { ...dateOn(state.day), yearsLeft: Math.max(0, goal(state).years - state.day / DAYS_PER_YEAR) };
+    const { years } = goal(state);
+    const yearsLeft = openEnded(state) || !years ? null : Math.max(0, years - state.day / DAYS_PER_YEAR);
+    return { ...dateOn(state.day), yearsLeft }; // no years left to count in an open-ended game
   }
 
   function stationById(state, id) {
@@ -150,7 +208,8 @@ const IronwayState = (() => {
 
   return {
     CALENDAR, GOAL, COMPANY_IDS, DAYS_PER_YEAR, DIFFICULTIES, DIFFICULTY_IDS, SCENARIOS, SCENARIO_IDS,
-    difficulty, goal, clone, done, refuse, emptyLedger, newCompany, date, dateOn, stationById, trainById,
+    CUSTOM_PARTS, CUSTOM_PART_IDS, customChoices, customGoal,
+    difficulty, goal, openEnded, clone, done, refuse, emptyLedger, newCompany, date, dateOn, stationById, trainById,
   };
 })();
 
