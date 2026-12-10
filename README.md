@@ -1,6 +1,6 @@
 # Arcade
 
-Small browser games, built one pull request at a time. The first is BlockBreak, a brick-breaker: move the paddle, keep the ball in play, and break every brick.
+Small browser games, built one pull request at a time. The first is BlockBreak, a brick-breaker: move the paddle, keep the ball in play, and break every brick across six levels. Some bricks take several hits, steel ones never break, bombs set off the bricks around them, and broken bricks can drop power-ups such as a wider paddle, multi-ball and a fireball. It has three lives, a pause button and a best score kept on your device.
 
 The second is Ironway, a railroad business game: lay track across hills and rivers, run trains between towns, farms, mines, mills and steelworks, and build a company worth $1,000,000 within ten years, before the rival railroad does. Trains can be serviced so they don't break down, stations can be upgraded, and track can be drawn straight, planned automatically between two stations, or taken up again. It has sound effects, with a mute button.
 

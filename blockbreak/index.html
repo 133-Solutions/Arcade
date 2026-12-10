@@ -8,10 +8,22 @@
 </head>
 <body>
   <a class="back" href="../index.html">Arcade</a>
+  <button class="pause" id="pause" type="button" aria-label="Pause">
+    <span class="pause-bars" aria-hidden="true"></span>
+  </button>
   <div class="stage">
     <canvas id="game" aria-label="BlockBreak play area"></canvas>
   </div>
   <div class="thumb-pad" aria-hidden="true"></div>
+  <div class="overlay" id="overlay" hidden>
+    <div class="card" role="dialog" aria-labelledby="overlay-title">
+      <h1 id="overlay-title"></h1>
+      <p id="overlay-detail"></p>
+      <p class="best" id="overlay-best"></p>
+      <button class="big" id="overlay-button" type="button"></button>
+      <button class="quiet" id="overlay-other" type="button" hidden>New game</button>
+    </div>
+  </div>
   <script src="rules.js"></script>
   <script src="draw.js"></script>
   <script src="controls.js"></script>
