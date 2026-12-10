@@ -281,6 +281,11 @@
     route = [];
   }
 
+  // Whether anything is half chosen, so the folded strip names the tool rather than its hint.
+  function chosenSomething() {
+    return plan.length > 0 || joining !== null || removal.length > 0 || spot !== null || route.length > 0;
+  }
+
   function setTool(next) {
     tool = next;
     chosen = null;
@@ -290,7 +295,9 @@
     editing = null;
     alertsOpen = false;
     if (trackMode === 'connect' && game && !Game.isUnlocked(game, 'connect')) trackMode = 'straight';
-    setSheet('half');
+    // A building tool starts folded down to a slim strip, so the map keeps the screen;
+    // the panel opens by itself once there is something to show, or with a tap on the strip.
+    setSheet(['track', 'station', 'train'].includes(next) ? 'collapsed' : 'half');
     for (const button of document.querySelectorAll('.tools button')) {
       button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
     }
@@ -848,14 +855,22 @@
     panelShown = html;
     const scrolled = panel.scrollTop; // a refresh keeps the panel where the player had scrolled it
     panel.innerHTML = html;
-    if (sheet.hidden && html !== '') setSheet('half'); // a sheet that opens, opens half-height
+    // A sheet that opens, opens half-height, unless a building tool has just folded it to a strip.
+    if (sheet.hidden && html !== '' && !(sheetSize === 'collapsed' && ['track', 'station', 'train'].includes(tool) && !chosenSomething())) setSheet('half');
     sheet.hidden = html === '';
     panel.scrollTop = scrolled;
     // The collapsed strip says what the sheet is holding: its heading, or the tool's name.
     const heading = /<h2>(.*?)<\/h2>/.exec(html);
     byId('sheet-title').textContent = alertsOpen ? 'Alerts' : heading && tool !== 'train'
       ? heading[1].replace(/<small.*?<\/small>/g, '').replace(/<[^>]+>/g, '').trim().replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
-      : sentence(tool);
+      : stripHint();
+  }
+
+  // What the folded strip says for a building tool before anything is chosen: how to start.
+  function stripHint() {
+    if (chosenSomething()) return sentence(tool);
+    if (tool === 'track') return TRACK_MODES.find((mode) => mode.id === trackMode).hint.split('. ')[0].replace(/\.$/, '');
+    return { station: 'Tap land or your track to place a station', train: 'Tap your stations in the order to call' }[tool] || sentence(tool);
   }
 
   // The handle: drag it to size the sheet, or tap it to step between half, tall and collapsed.

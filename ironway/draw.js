@@ -40,7 +40,9 @@ const IronwayDraw = (() => {
   };
   const TILE = 32; // pixels a tile on the hidden canvas; the screen scales this up or down
   const MOST_SHARPNESS = 2; // screens sharper than this are drawn at this, to stay smooth
-  const ZOOM = { tilesAcrossAtStart: 16, closest: 72 }; // closest is the most pixels a tile may take
+  // Pixels a tile takes on the screen. A new map starts at `start`, big enough for a fingertip;
+  // pinching out stops at `farthest`, so a tile is never too small to tap; `closest` is the most.
+  const ZOOM = { start: 40, tilesAcrossAtStart: 16, farthest: 20, closest: 72 };
   const FLASH_SECONDS = 1.6; // how long a payment stays on the map
   // The magnifier shown under a held finger: a round window onto the map, closer up, showing
   // the tile the finger picks with a few tiles round it, so it is clear where that tile is.
@@ -66,8 +68,9 @@ const IronwayDraw = (() => {
     const camera = { x: 0, y: 0, scale: 24 };
 
     function farthestOut() {
-      // Zoomed out, the map still covers the whole canvas, so nothing past its edges ever shows.
-      return Math.max(size.width / map.width, size.height / map.height);
+      // Zoomed out, the map still covers the whole canvas, so nothing past its edges ever shows,
+      // and a tile stays big enough to tap.
+      return Math.min(ZOOM.closest, Math.max(ZOOM.farthest, size.width / map.width, size.height / map.height));
     }
 
     function clamp() {
@@ -100,7 +103,7 @@ const IronwayDraw = (() => {
       map = newMap;
       land.width = map.width * TILE;
       land.height = map.height * TILE;
-      camera.scale = Math.max(size.width / ZOOM.tilesAcrossAtStart, farthestOut());
+      camera.scale = Math.min(ZOOM.closest, Math.max(ZOOM.start, size.width / ZOOM.tilesAcrossAtStart, farthestOut()));
       centreOn(map.width / 2, map.height / 2);
     }
 
