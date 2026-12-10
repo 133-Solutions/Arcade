@@ -1,11 +1,53 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createGame, movePaddle, launch, step } = require('./rules.js');
+const {
+  createGame, movePaddle, launch, step, nextLevel, pause, resume, bestScore, levelCount,
+} = require('./rules.js');
 
-test('a new game waits for launch, with three lives and no score', () => {
+// The same game with its one ball placed and moving as given.
+function withBall(game, ball) {
+  return { ...game, balls: [{ ...game.balls[0], stuck: null, ...ball }] };
+}
+
+// A game in play with the ball placed and moving as given.
+function playingWith(ball, options) {
+  return withBall(launch(createGame(options)), ball);
+}
+
+// A ball going back and forth between the side walls below the bricks, out of the way of
+// everything, so a test can watch something else.
+const QUIET_BALL = { x: 50, y: 130, vx: 40, vy: 0 };
+
+function overlapping(a, b) {
+  return a.x < b.x + b.width && b.x < a.x + a.width
+    && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+// A brick of the given kind on its own at the given place, in the first level's size.
+function brickAt(kind, x, y, extra = {}) {
+  const hits = { plain: 1, mystery: 1, bomb: 1, tough: 2, steel: 0 }[kind];
+  return { row: 0, x, y, width: 11, height: 5, kind, hits, ...extra };
+}
+
+// A ball just under the brick, heading straight up into it.
+function ballBelow(brick) {
+  return { x: brick.x + brick.width / 2, y: brick.y + brick.height + 3, vx: 0, vy: -50 };
+}
+
+// Steps the game forward a little at a time, as the page does.
+function run(game, seconds) {
+  let later = game;
+  for (let t = 0; t < seconds; t += 0.05) later = step(later, 0.05);
+  return later;
+}
+
+// ---- The paddle and the ball
+
+test('a new game waits for launch on level 1, with three lives and no score', () => {
   const game = createGame();
 
   assert.equal(game.phase, 'waiting');
+  assert.equal(game.level, 1);
   assert.equal(game.lives, 3);
   assert.equal(game.score, 0);
 });
@@ -29,7 +71,7 @@ test('the paddle stops at the right edge of the play area', () => {
 });
 
 test('before launch, the ball sits on the paddle and goes with it', () => {
-  const { ball, paddle } = movePaddle(createGame(), 30);
+  const { balls: [ball], paddle } = movePaddle(createGame(), 30);
 
   assert.equal(ball.x, 30);
   assert.equal(ball.y + ball.radius, paddle.y);
@@ -40,35 +82,26 @@ test('launching sends the ball upward and starts play', () => {
   const later = step(launched, 0.1);
 
   assert.equal(launched.phase, 'playing');
-  assert.ok(later.ball.y < launched.ball.y);
+  assert.ok(later.balls[0].y < launched.balls[0].y);
 });
 
-// The same game with the ball placed and moving as given.
-function withBall(game, ball) {
-  return { ...game, ball: { ...game.ball, ...ball } };
-}
-
-// A game in play with the ball placed and moving as given.
-function playingWith(ball) {
-  return withBall(launch(createGame()), ball);
-}
-
 test('the ball bounces off the left wall', () => {
-  const { ball } = step(playingWith({ x: 3, y: 100, vx: -50, vy: 0 }), 0.1);
+  const { balls: [ball] } = step(playingWith({ x: 3, y: 100, vx: -50, vy: 10 }), 0.1);
 
   assert.ok(ball.vx > 0);
   assert.ok(ball.x - ball.radius >= 0);
 });
 
 test('the ball bounces off the right wall', () => {
-  const { ball, area } = step(playingWith({ x: 97, y: 100, vx: 50, vy: 0 }), 0.1);
+  const { balls: [ball], area } = step(playingWith({ x: 97, y: 100, vx: 50, vy: 10 }), 0.1);
 
   assert.ok(ball.vx < 0);
   assert.ok(ball.x + ball.radius <= area.width);
 });
 
 test('the ball bounces off the top', () => {
-  const { ball } = step(playingWith({ x: 50, y: 3, vx: 0, vy: -50 }), 0.1);
+  const game = playingWith({ x: 50, y: 3, vx: 0, vy: -50 });
+  const { balls: [ball] } = step({ ...game, bricks: [brickAt('plain', 0, 100)] }, 0.1);
 
   assert.ok(ball.vy > 0);
   assert.ok(ball.y - ball.radius >= 0);
@@ -76,101 +109,188 @@ test('the ball bounces off the top', () => {
 
 test('the ball bounces up off the paddle', () => {
   const game = playingWith({ x: 50, y: 185, vx: 0, vy: 50 });
-  const { ball, paddle } = step(game, 0.1);
+  const { balls: [ball], paddle } = step(game, 0.1);
 
   assert.ok(ball.vy < 0);
   assert.ok(ball.y + ball.radius <= paddle.y);
 });
 
-test('a ball that gets past the paddle goes back onto it and waits', () => {
-  const game = playingWith({ x: 10, y: 199, vx: 0, vy: 50 });
-  const { phase, ball, paddle } = step(game, 0.1);
+test('the ball bounces off the end of the paddle as it moves past it', () => {
+  // Crosses the paddle's top right at its right-hand end, then would carry on past it.
+  const game = playingWith({ x: 58, y: 184, vx: 90, vy: 90 });
+  const { balls: [ball] } = step(game, 0.05);
 
+  assert.ok(ball.vy < 0);
+});
+
+test('the right-hand end of the paddle sends the ball off to the right, steeply', () => {
+  const game = playingWith({ x: 58, y: 184, vx: 0, vy: 60 });
+  const { balls: [ball] } = step(game, 0.1);
+
+  assert.ok(ball.vy < 0);
+  assert.ok(ball.vx > Math.abs(ball.vy) / 2, 'well over to the right');
+});
+
+test('the left-hand end of the paddle sends the ball off to the left', () => {
+  const game = playingWith({ x: 42, y: 184, vx: 0, vy: 60 });
+  const { balls: [ball] } = step(game, 0.1);
+
+  assert.ok(ball.vy < 0);
+  assert.ok(ball.vx < -Math.abs(ball.vy) / 2, 'well over to the left');
+});
+
+test('the middle of the paddle sends the ball nearly straight up', () => {
+  const game = playingWith({ x: 50, y: 184, vx: 40, vy: 60 });
+  const { balls: [ball] } = step(game, 0.1);
+
+  assert.ok(ball.vy < 0);
+  assert.ok(Math.abs(ball.vx) < Math.abs(ball.vy) / 4);
+});
+
+// ---- Lives, game over and winning (#14)
+
+test('missing the ball costs a life and the ball waits on the paddle again', () => {
+  const game = playingWith({ x: 10, y: 199, vx: 0, vy: 50 });
+  const { phase, lives, balls: [ball], paddle } = step(game, 0.1);
+
+  assert.equal(lives, 2);
   assert.equal(phase, 'waiting');
   assert.equal(ball.x, paddle.x);
   assert.equal(ball.y + ball.radius, paddle.y);
 });
 
-test('the ball bounces off the end of the paddle as it moves past it', () => {
-  // Crosses the paddle's top right at its right-hand end, then would carry on past it.
-  const game = playingWith({ x: 58, y: 184, vx: 90, vy: 90 });
-  const { ball } = step(game, 0.05);
+test('losing the last life ends the game', () => {
+  const game = { ...playingWith({ x: 10, y: 199, vx: 0, vy: 50 }), lives: 1 };
+  const later = step(game, 0.1);
 
-  assert.ok(ball.vy < 0);
+  assert.equal(later.lives, 0);
+  assert.equal(later.phase, 'lost');
+  assert.deepEqual(step(later, 1).balls, later.balls, 'nothing moves after the game ends');
 });
 
-function overlapping(a, b) {
-  return a.x < b.x + b.width && b.x < a.x + a.width
-    && a.y < b.y + b.height && b.y < a.y + a.height;
-}
+test('breaking the last brick of the last level wins the game', () => {
+  const start = playingWith({}, { level: levelCount });
+  const brick = brickAt('plain', 40, 60);
+  const game = withBall({ ...start, bricks: [brick] }, ballBelow(brick));
+  const { phase } = step(game, 0.1);
 
-test('a new game has a wall of 48 bricks across the top, none overlapping', () => {
-  const { bricks, area } = createGame();
+  assert.equal(phase, 'won');
+});
+
+// ---- Pause (#15)
+
+test('pausing and resuming leaves the game as it was', () => {
+  const game = step(playingWith({ x: 30, y: 120, vx: 30, vy: -40 }), 0.1);
+
+  assert.equal(pause(game).phase, 'paused');
+  assert.deepEqual(resume(pause(game)), game);
+});
+
+test('nothing moves while the game is paused, however long it waits', () => {
+  const paused = pause(playingWith({ x: 30, y: 120, vx: 30, vy: -40 }));
+
+  assert.deepEqual(step(paused, 5), paused);
+});
+
+test('the paddle stays put while the game is paused', () => {
+  const paused = pause(createGame());
+
+  assert.equal(movePaddle(paused, 10).paddle.x, paused.paddle.x);
+});
+
+test('a game paused while the ball waits still waits after resuming', () => {
+  const game = movePaddle(createGame(), 30);
+
+  assert.deepEqual(resume(pause(game)), game);
+  assert.equal(launch(pause(game)).phase, 'paused', 'a tap does not launch a paused ball');
+});
+
+test('a game that has ended cannot be paused', () => {
+  const lost = { ...createGame(), phase: 'lost' };
+
+  assert.equal(pause(lost), lost);
+});
+
+// ---- Best score (#16)
+
+test('a higher score becomes the best score', () => {
+  assert.equal(bestScore(500, 720), 720);
+});
+
+test('a lower or equal score leaves the best score alone', () => {
+  assert.equal(bestScore(500, 300), 500);
+  assert.equal(bestScore(500, 500), 500);
+});
+
+test('with no best score yet, the score becomes the best', () => {
+  assert.equal(bestScore(null, 120), 120);
+  assert.equal(bestScore(undefined, 0), 0);
+});
+
+// ---- Levels and bricks
+
+test('the first level is a wall of 48 bricks across the top, none overlapping', () => {
+  const { bricks } = createGame();
 
   assert.equal(bricks.length, 48);
-  for (const brick of bricks) {
-    assert.ok(brick.x >= 0 && brick.x + brick.width <= area.width);
-    assert.ok(brick.y >= 0 && brick.y + brick.height <= area.height / 2);
-  }
-  bricks.forEach((brick, i) => {
-    bricks.slice(i + 1).forEach((other) => assert.ok(!overlapping(brick, other)));
-  });
 });
 
-// The left-hand brick of the wall's bottom row, the first one a ball coming up can reach.
-function lowestBrick(game) {
-  const bottomRow = Math.max(...game.bricks.map((brick) => brick.row));
-  return game.bricks.find((brick) => brick.row === bottomRow);
-}
+test('every level fits in the top half of the play area, with no overlaps and something to break', () => {
+  assert.ok(levelCount >= 6);
+  for (let level = 1; level <= levelCount; level += 1) {
+    const { bricks, area, levelName } = createGame({ level });
 
-// A ball just under the brick, heading straight up into it.
-function ballBelow(brick) {
-  return { x: brick.x + brick.width / 2, y: brick.y + brick.height + 3, vx: 0, vy: -50 };
-}
+    assert.ok(levelName, `level ${level} has a name`);
+    assert.ok(bricks.some((brick) => brick.kind !== 'steel'), `level ${level} has bricks to break`);
+    for (const brick of bricks) {
+      assert.ok(brick.x >= 0 && brick.x + brick.width <= area.width);
+      assert.ok(brick.y >= 16 && brick.y + brick.height <= area.height / 2);
+    }
+    bricks.forEach((brick, i) => {
+      bricks.slice(i + 1).forEach((other) => assert.ok(!overlapping(brick, other)));
+    });
+  }
+});
 
 test('a ball going up into a brick breaks it and comes back down', () => {
-  const start = launch(createGame());
-  const brick = lowestBrick(start);
-  const game = withBall(start, ballBelow(brick));
-  const { ball, bricks } = step(game, 0.1);
+  const brick = brickAt('plain', 40, 60);
+  const game = withBall({ ...launch(createGame()), bricks: [brick, brickAt('plain', 0, 20)] },
+    ballBelow(brick));
+  const { balls: [ball], bricks } = step(game, 0.1);
 
-  assert.equal(bricks.length, 47);
+  assert.equal(bricks.length, 1);
   assert.ok(!bricks.includes(brick));
   assert.ok(ball.vy > 0);
 });
 
 test('a ball hitting the side of a brick bounces sideways', () => {
-  const start = launch(createGame());
-  const brick = lowestBrick(start);
-  // Only this brick is left, so the ball can reach its right-hand side.
-  const game = withBall({ ...start, bricks: [brick] },
+  const brick = brickAt('plain', 40, 60);
+  const game = withBall({ ...launch(createGame()), bricks: [brick, brickAt('plain', 0, 20)] },
     { x: brick.x + brick.width + 3, y: brick.y + brick.height / 2, vx: -50, vy: 0 });
-  const { ball, bricks } = step(game, 0.1);
+  const { balls: [ball], bricks } = step(game, 0.1);
 
-  assert.equal(bricks.length, 0);
+  assert.equal(bricks.length, 1);
   assert.ok(ball.vx > 0);
   assert.equal(ball.vy, 0);
 });
 
 test('each broken brick adds 10 points', () => {
-  const start = launch(createGame());
-  const brick = lowestBrick(start);
-  const game = withBall(start, ballBelow(brick));
-  const { score } = step(game, 0.1);
+  const brick = brickAt('plain', 40, 60);
+  const game = withBall({ ...launch(createGame()), bricks: [brick, brickAt('plain', 0, 20)] },
+    ballBelow(brick));
 
-  assert.equal(score, 10);
+  assert.equal(step(game, 0.1).score, 10);
 });
 
 test('a ball hitting where two bricks meet breaks both, bounces once and scores 20', () => {
-  const start = launch(createGame());
-  const left = lowestBrick(start);
-  const right = start.bricks.find((brick) => brick.row === left.row && brick.x > left.x);
+  const left = brickAt('plain', 30, 60);
+  const right = brickAt('plain', 42, 60);
   const seam = (left.x + left.width + right.x) / 2;
-  const game = withBall(start, { x: seam, y: left.y + left.height + 3, vx: 0, vy: -50 });
-  const { ball, bricks, score } = step(game, 0.1);
+  const game = withBall({ ...launch(createGame()), bricks: [left, right, brickAt('plain', 0, 20)] },
+    { x: seam, y: left.y + left.height + 3, vx: 0, vy: -50 });
+  const { balls: [ball], bricks, score } = step(game, 0.1);
 
-  assert.equal(bricks.length, 46);
-  assert.ok(!bricks.includes(left) && !bricks.includes(right));
+  assert.equal(bricks.length, 1);
   assert.ok(ball.vy > 0);
   assert.equal(score, 20);
 });
@@ -184,14 +304,232 @@ test('a ball that touches no brick leaves the bricks and the score alone', () =>
 });
 
 test('a ball coming at the side of two stacked bricks, level with the gap between them, bounces sideways', () => {
-  const start = launch(createGame());
-  const lower = lowestBrick(start);
-  const upper = start.bricks.find((brick) => brick.x === lower.x && brick.row === lower.row - 1);
+  const upper = brickAt('plain', 40, 54);
+  const lower = brickAt('plain', 40, 60);
   const gapMiddle = (upper.y + upper.height + lower.y) / 2;
-  // Only these two bricks are left, so the ball can reach their right-hand sides.
-  const game = withBall({ ...start, bricks: [upper, lower] },
+  const game = withBall({ ...launch(createGame()), bricks: [upper, lower] },
     { x: lower.x + lower.width + 3, y: gapMiddle, vx: -50, vy: 0 });
-  const { ball } = step(game, 0.1);
+  const { balls: [ball] } = step(game, 0.1);
 
   assert.ok(ball.vx > 0);
+});
+
+test('a tough brick takes a hit for each crack, scoring 10 for each, then breaks', () => {
+  const tough = brickAt('tough', 40, 60, { hits: 3 });
+  const start = { ...launch(createGame()), bricks: [tough, brickAt('plain', 0, 20)] };
+
+  let game = step(withBall(start, ballBelow(tough)), 0.1);
+  assert.equal(game.bricks.length, 2, 'still there after one hit');
+  assert.equal(game.bricks.find((brick) => brick.kind === 'tough').hits, 2);
+  assert.ok(game.balls[0].vy > 0, 'and the ball bounces off it');
+
+  game = step(withBall(game, ballBelow(tough)), 0.1);
+  game = step(withBall(game, ballBelow(tough)), 0.1);
+  assert.ok(!game.bricks.some((brick) => brick.kind === 'tough'), 'gone after the third');
+  assert.equal(game.score, 30);
+});
+
+test('a steel brick never breaks, and the ball bounces off it', () => {
+  const steel = brickAt('steel', 40, 60);
+  const start = { ...launch(createGame()), bricks: [steel, brickAt('plain', 0, 20)] };
+  const game = step(withBall(start, ballBelow(steel)), 0.1);
+
+  assert.equal(game.bricks.length, 2);
+  assert.equal(game.score, 0);
+  assert.ok(game.balls[0].vy > 0);
+});
+
+test('a bomb breaks the bricks around it, sets off other bombs and leaves steel standing', () => {
+  const bomb = brickAt('bomb', 40, 60);
+  const bricks = [
+    bomb,
+    brickAt('plain', 28, 60), // beside it
+    brickAt('plain', 52, 54), // corner to corner
+    brickAt('bomb', 40, 54), // above it, so it goes off too
+    brickAt('plain', 40, 48), // only next to the second bomb
+    brickAt('steel', 28, 54), // next to both, but steel
+    brickAt('plain', 0, 20), // far away
+  ];
+  const game = step(withBall({ ...launch(createGame()), bricks }, ballBelow(bomb)), 0.1);
+
+  assert.deepEqual(game.bricks.map((brick) => [brick.kind, brick.x, brick.y]),
+    [['steel', 28, 54], ['plain', 0, 20]]);
+  assert.equal(game.score, 50);
+});
+
+test('breaking the last breakable brick clears the level and adds a bonus, with steel left standing', () => {
+  const brick = brickAt('plain', 40, 60);
+  const start = { ...launch(createGame()), bricks: [brick, brickAt('steel', 0, 20)] };
+  const game = step(withBall(start, ballBelow(brick)), 0.1);
+
+  assert.equal(game.phase, 'cleared');
+  assert.equal(game.score, 10 + 100);
+});
+
+test('the next level keeps the score and lives, builds a new wall and launches faster', () => {
+  const brick = brickAt('plain', 40, 60);
+  const start = { ...launch(createGame()), lives: 2, bricks: [brick] };
+  const cleared = step(withBall(start, ballBelow(brick)), 0.1);
+  const next = nextLevel(cleared);
+
+  assert.equal(next.level, 2);
+  assert.equal(next.phase, 'waiting');
+  assert.equal(next.score, cleared.score);
+  assert.equal(next.lives, 2);
+  assert.deepEqual(next.bricks, createGame({ level: 2 }).bricks);
+
+  const speed = ({ balls: [ball] }) => Math.hypot(ball.vx, ball.vy);
+  assert.ok(speed(launch(next)) > speed(launch(createGame())));
+});
+
+test('the next level only comes after one is cleared', () => {
+  const game = launch(createGame());
+
+  assert.equal(nextLevel(game), game);
+});
+
+// ---- Power-ups
+
+// A game in play with a power-up of the given kind just above the paddle, about to land on it.
+function aboutToCatch(kind, options) {
+  const game = playingWith(QUIET_BALL, options);
+  return { ...game, powerUps: [{ kind, x: game.paddle.x, y: game.paddle.y - 3 }] };
+}
+
+test('a mystery brick always drops a power-up where it was', () => {
+  const brick = brickAt('mystery', 40, 60);
+  const game = withBall({ ...launch(createGame()), bricks: [brick, brickAt('plain', 0, 20)] },
+    ballBelow(brick));
+  const { powerUps } = step(game, 0.1);
+
+  assert.equal(powerUps.length, 1);
+  assert.ok(Math.abs(powerUps[0].x - (brick.x + brick.width / 2)) < 0.01);
+});
+
+test('power-ups fall, and one that misses the paddle falls away', () => {
+  const game = playingWith(QUIET_BALL);
+  const dropped = { ...game, powerUps: [{ kind: 'wide', x: 10, y: 100 }] };
+  const later = step(dropped, 0.1);
+
+  assert.ok(later.powerUps[0].y > 100);
+  assert.deepEqual(run(dropped, 4).powerUps, []);
+  assert.equal(run(dropped, 4).paddle.width, game.paddle.width);
+});
+
+test('catching a power-up scores 50 points', () => {
+  const { score, powerUps } = step(aboutToCatch('slow'), 0.1);
+
+  assert.equal(powerUps.length, 0);
+  assert.equal(score, 50);
+});
+
+test('Wide makes the paddle wider for a while', () => {
+  const start = aboutToCatch('wide');
+  const caught = step(start, 0.1);
+
+  assert.ok(caught.paddle.width > start.paddle.width);
+  assert.equal(run(caught, 20).paddle.width, start.paddle.width);
+});
+
+test('Wide near a side wall keeps the paddle inside the play area', () => {
+  const start = movePaddle(aboutToCatch('wide'), 0);
+  const game = { ...start, powerUps: [{ kind: 'wide', x: start.paddle.x, y: start.paddle.y - 3 }] };
+  const { paddle } = step(game, 0.1);
+
+  assert.ok(paddle.x - paddle.width / 2 >= 0);
+});
+
+test('Multi-ball splits the ball into three', () => {
+  const { balls } = step(aboutToCatch('multi'), 0.1);
+  const directions = new Set(balls.map((ball) => Math.atan2(ball.vy, ball.vx).toFixed(3)));
+
+  assert.equal(balls.length, 3);
+  assert.equal(directions.size, 3, 'each going its own way');
+});
+
+test('with several balls in play, losing one does not cost a life', () => {
+  const game = step(aboutToCatch('multi'), 0.1);
+  const one = { ...game.balls[0], x: 10, y: 199, vx: 0, vy: 50 };
+  const later = step({ ...game, balls: [one, ...game.balls.slice(1)] }, 0.1);
+
+  assert.equal(later.lives, 3);
+  assert.equal(later.balls.length, 2);
+  assert.equal(later.phase, 'playing');
+});
+
+test('Slow makes the ball move slower for a while', () => {
+  const game = step(aboutToCatch('slow'), 0.1);
+  const moved = (g) => Math.abs(step(g, 0.1).balls[0].x - g.balls[0].x);
+  const normal = withBall(playingWith(QUIET_BALL), QUIET_BALL);
+
+  assert.ok(moved(withBall(game, QUIET_BALL)) < moved(normal) * 0.8);
+});
+
+test('Catch holds the ball on the paddle until a tap sends it off again', () => {
+  const caught = step(aboutToCatch('catch'), 0.1);
+  const arriving = withBall(caught, { x: caught.paddle.x + 5, y: 184, vx: 0, vy: 60 });
+  const held = step(arriving, 0.2);
+  const [ball] = held.balls;
+
+  assert.equal(ball.y + ball.radius, held.paddle.y);
+  assert.equal(step(held, 1).balls[0].y, ball.y, 'it stays put');
+  const moved = movePaddle(held, held.paddle.x - 10);
+  assert.ok(Math.abs(moved.balls[0].x - (ball.x - 10)) < 0.01, 'it goes with the paddle');
+
+  const released = step(launch(moved), 0.1);
+  assert.ok(released.balls[0].y < ball.y);
+});
+
+test('Fireball smashes through a tough brick in one hit without bouncing', () => {
+  const tough = brickAt('tough', 40, 60, { hits: 3 });
+  const caught = step(aboutToCatch('fire'), 0.1);
+  const game = withBall({ ...caught, bricks: [tough, brickAt('plain', 0, 20)] }, ballBelow(tough));
+  const { bricks, balls: [ball] } = step(game, 0.1);
+
+  assert.equal(bricks.length, 1);
+  assert.ok(ball.vy < 0, 'still going up');
+});
+
+test('Fireball still bounces off steel', () => {
+  const steel = brickAt('steel', 40, 60);
+  const caught = step(aboutToCatch('fire'), 0.1);
+  const game = withBall({ ...caught, bricks: [steel, brickAt('plain', 0, 20)] }, ballBelow(steel));
+  const { bricks, balls: [ball] } = step(game, 0.1);
+
+  assert.equal(bricks.length, 2);
+  assert.ok(ball.vy > 0);
+});
+
+test('an extra life adds a life, up to five', () => {
+  assert.equal(step(aboutToCatch('life'), 0.1).lives, 4);
+  assert.equal(step({ ...aboutToCatch('life'), lives: 5 }, 0.1).lives, 5);
+});
+
+test('losing a life ends the power-ups in play', () => {
+  let game = step(aboutToCatch('wide'), 0.1);
+  game = { ...game, powerUps: [{ kind: 'slow', x: 10, y: 120 }] };
+  const normalWidth = createGame().paddle.width;
+  const later = step(withBall(game, { x: 10, y: 199, vx: 0, vy: 50 }), 0.1);
+
+  assert.equal(later.lives, 2);
+  assert.equal(later.paddle.width, normalWidth);
+  assert.deepEqual(later.powerUps, []);
+});
+
+test('some ordinary bricks drop power-ups too, the same way every time from the same start', () => {
+  const far = brickAt('plain', 0, 90);
+  const drops = (seed) => {
+    let game = launch(createGame({ seed }));
+    let count = 0;
+    for (const brick of createGame().bricks.filter((b) => b.kind === 'plain')) {
+      const later = step(withBall({ ...game, bricks: [brick, far], powerUps: [] }, ballBelow(brick)), 0.1);
+      count += later.powerUps.length;
+      game = { ...game, seed: later.seed };
+    }
+    return count;
+  };
+
+  assert.equal(drops(7), drops(7));
+  assert.ok(drops(7) > 0 && drops(7) < 20);
+  assert.notEqual(drops(7), drops(8), 'a different start drops differently');
 });
