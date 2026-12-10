@@ -13,6 +13,31 @@ const IronwayTrack = (() => {
   const REMOVAL_REFUND = 0.5; // the share of a tile's build cost that taking it up pays back
   const CARGO_TYPES = ['passengers', 'grain', 'ore', 'food', 'goods'];
   const NEIGHBOURS = [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }];
+  // The eight ways track can leave a tile, clockwise from up. The odd ones are diagonals,
+  // which cross a tile corner to corner.
+  const WAYS = [
+    { x: 0, y: -1 }, { x: 1, y: -1 }, { x: 1, y: 0 }, { x: 1, y: 1 },
+    { x: 0, y: 1 }, { x: -1, y: 1 }, { x: -1, y: 0 }, { x: -1, y: -1 },
+  ];
+  // A diagonal tile is longer than a straight one, so it costs this much more to build,
+  // and a train takes this much longer to cross it.
+  const DIAGONAL_LENGTH = Math.SQRT2;
+  const DIAGONAL_EXTRA = 0.4; // the share of a tile's cost added when the line enters it diagonally
+
+  const stationOn = (state, x, y) => state.stations.some((station) => station.x === x && station.y === y);
+
+  // Whether track on two tiles that touch is joined. Tiles side by side always are.
+  // Tiles that touch only at a corner are joined by a diagonal piece when neither tile beside
+  // that corner has the same company's track (with track there, the line turns through it)
+  // and neither is a station's: track leaves a station straight.
+  function joins(state, x, y, dx, dy, companyId) {
+    const { map, track } = state;
+    const owner = (ax, ay) => (Land.inside(map, ax, ay) ? track[Land.index(map, ax, ay)] : null);
+    if (owner(x, y) !== companyId || owner(x + dx, y + dy) !== companyId) return false;
+    if (dx === 0 || dy === 0) return true;
+    if (owner(x + dx, y) === companyId || owner(x, y + dy) === companyId) return false;
+    return !stationOn(state, x, y) && !stationOn(state, x + dx, y + dy);
+  }
 
   // What a tile of track counts as, for its price and upkeep.
   function trackKind(map, x, y) {
@@ -29,6 +54,7 @@ const IronwayTrack = (() => {
       flat: { tiles: 0, cost: 0 },
       hill: { tiles: 0, cost: 0 },
       bridge: { tiles: 0, cost: 0 },
+      diagonal: { tiles: 0, cost: 0 }, // the extra for tiles the line enters diagonally
     };
     const refusal = (reason, tile) => ({ ok: false, reason, tile, total: 0, parts, newTiles: [] });
     if (!Array.isArray(tiles) || tiles.length === 0) return refusal('no tiles chosen');
@@ -36,8 +62,13 @@ const IronwayTrack = (() => {
     for (let i = 0; i < tiles.length; i += 1) {
       const tile = tiles[i];
       if (!Land.inside(map, tile.x, tile.y)) return refusal('that is off the map', tile);
-      if (i > 0 && Land.distance(tiles[i - 1], tile) !== 1) {
+      const step = i > 0 ? { x: tile.x - tiles[i - 1].x, y: tile.y - tiles[i - 1].y } : null;
+      if (step && (Math.abs(step.x) > 1 || Math.abs(step.y) > 1 || (step.x === 0 && step.y === 0))) {
         return refusal('those tiles are not neighbours', tile);
+      }
+      if (step && step.x !== 0 && step.y !== 0
+        && (stationOn(state, tile.x, tile.y) || stationOn(state, tiles[i - 1].x, tiles[i - 1].y))) {
+        return refusal('track leaves a station straight, not on a diagonal', tile);
       }
       const place = Land.placeAt(map, tile.x, tile.y);
       if (place) {
@@ -52,9 +83,13 @@ const IronwayTrack = (() => {
       const kind = trackKind(map, tile.x, tile.y);
       parts[kind].tiles += 1;
       parts[kind].cost += TRACK_COST[kind];
+      if (step && step.x !== 0 && step.y !== 0) {
+        parts.diagonal.tiles += 1;
+        parts.diagonal.cost += Math.round(TRACK_COST[kind] * DIAGONAL_EXTRA);
+      }
     }
     if (newTiles.length === 0) return refusal('track is already there');
-    const total = parts.flat.cost + parts.hill.cost + parts.bridge.cost;
+    const total = parts.flat.cost + parts.hill.cost + parts.bridge.cost + parts.diagonal.cost;
     return { ok: true, total, parts, newTiles, affordable: total <= state.companies[companyId].cash };
   }
 
@@ -68,7 +103,8 @@ const IronwayTrack = (() => {
     const company = next.companies[companyId];
     for (const at of plan.newTiles) next.track[at] = companyId;
     company.cash -= plan.total;
-    company.built += plan.total;
+    // The diagonal extra is spent, not kept: taking the track up later refunds its plain cost.
+    company.built += plan.total - plan.parts.diagonal.cost;
     company.month.building += plan.total;
     company.trackTiles += plan.newTiles.length;
     company.bridges += plan.parts.bridge.tiles;
@@ -233,27 +269,31 @@ const IronwayTrack = (() => {
 
   // The shortest way along a company's track from one tile to another, as a list of tile
   // numbers including both ends, or null when the track doesn't join them.
-  // Shortest means fewest tiles. Track on neighbouring tiles is always joined.
+  // Shortest means least length: a diagonal tile counts as longer than a straight one.
   function shortestPath(state, from, to, companyId) {
     const { map, track } = state;
     const start = Land.index(map, from.x, from.y);
     const goal = Land.index(map, to.x, to.y);
     if (track[start] !== companyId || track[goal] !== companyId) return null;
+    const length = new Map([[start, 0]]);
     const cameFrom = new Map([[start, -1]]);
-    const queue = [start];
-    for (let head = 0; head < queue.length; head += 1) {
-      const at = queue[head];
+    const heap = cheapestFirst();
+    heap.push([0, start]);
+    while (heap.size() > 0) {
+      const [soFar, at] = heap.pop();
+      if (soFar > length.get(at)) continue;
       if (at === goal) break;
       const x = at % map.width;
       const y = (at - x) / map.width;
-      for (const step of NEIGHBOURS) {
-        const nx = x + step.x;
-        const ny = y + step.y;
-        if (!Land.inside(map, nx, ny)) continue;
-        const neighbour = Land.index(map, nx, ny);
-        if (track[neighbour] !== companyId || cameFrom.has(neighbour)) continue;
-        cameFrom.set(neighbour, at);
-        queue.push(neighbour);
+      for (const step of WAYS) {
+        if (!joins(state, x, y, step.x, step.y, companyId)) continue;
+        const neighbour = Land.index(map, x + step.x, y + step.y);
+        const total = soFar + (step.x !== 0 && step.y !== 0 ? DIAGONAL_LENGTH : 1);
+        if (total < (length.has(neighbour) ? length.get(neighbour) : Infinity) - 1e-9) {
+          length.set(neighbour, total);
+          cameFrom.set(neighbour, at);
+          heap.push([total, neighbour]);
+        }
       }
     }
     if (!cameFrom.has(goal)) return null;
@@ -350,6 +390,94 @@ const IronwayTrack = (() => {
     return { ok: true, tiles: tiles.reverse() };
   }
 
+  // How a dragged line is routed. Each tile counts as a step, each turn counts more, so the line
+  // takes the fewest turns it can: an L from start to finger where nothing is in the way.
+  // Hills and rivers add a little, so a line goes over a single hill rather than round it.
+  // The company's own track is cheaper still, so a new line runs along it where it can.
+  const ROUTE = { step: 10, turn: 15, hill: 4, bridge: 8, own: 3 };
+
+  // Routes a line from one tile to another, for laying track by dragging: straight runs and
+  // right-angle turns, or, with `diagonals`, straight and diagonal runs with turns of 45 degrees
+  // (a right angle counts as two of them; nothing sharper).
+  // `heading` is the way the line should leave the start, from where the finger first went,
+  // so a drag up and over goes up first: 0 up, 1 right, 2 down, 3 left, or a step such as
+  // { x: 1, y: -1 }; null leaves it free.
+  // Towns, industries and the other company's track are in the way.
+  // Answers { ok, tiles } with the line in order, ready for planTrack and buildTrack,
+  // or { ok: false, reason }.
+  function routeTrack(state, from, to, companyId = 'player', heading = null, diagonals = false) {
+    const { map, track } = state;
+    const refusal = (reason) => ({ ok: false, reason, tiles: [] });
+    const blocked = (at) => map.placeOn[at] !== -1 || (track[at] && track[at] !== companyId);
+    if (!Land.inside(map, from.x, from.y) || !Land.inside(map, to.x, to.y)) return refusal('that is off the map');
+    const start = Land.index(map, from.x, from.y);
+    const goal = Land.index(map, to.x, to.y);
+    if (blocked(start) || blocked(goal)) return refusal('track cannot go there');
+    if (start === goal) return { ok: true, tiles: [{ x: from.x, y: from.y }] };
+    const stations = new Set(state.stations.map((station) => Land.index(map, station.x, station.y)));
+    const entering = (at, diagonal) => {
+      const length = diagonal ? DIAGONAL_LENGTH : 1;
+      if (track[at] === companyId) return ROUTE.own * length;
+      const kind = trackKind(map, at % map.width, Math.floor(at / map.width));
+      return (ROUTE.step + (kind === 'hill' ? ROUTE.hill : kind === 'bridge' ? ROUTE.bridge : 0)) * length;
+    };
+    // A node is a tile and the way the line arrived at it (8 at the start: no way yet).
+    const START = 8;
+    const NODES = 9;
+    const cost = new Array(map.width * map.height * NODES).fill(Infinity);
+    const cameFrom = new Array(map.width * map.height * NODES).fill(-1);
+    const heap = cheapestFirst();
+    let first = START;
+    if (typeof heading === 'number') first = heading * 2;
+    else if (heading) {
+      const found = WAYS.findIndex((way) => way.x === Math.sign(heading.x) && way.y === Math.sign(heading.y));
+      if (found !== -1 && (diagonals || found % 2 === 0)) first = found;
+    }
+    cost[start * NODES + first] = 0;
+    heap.push([0, start * NODES + first]);
+    let reached = -1;
+    while (heap.size() > 0) {
+      const [soFar, node] = heap.pop();
+      if (soFar > cost[node]) continue;
+      const at = Math.floor(node / NODES);
+      const way = node % NODES;
+      if (at === goal) {
+        reached = node;
+        break;
+      }
+      const x = at % map.width;
+      const y = (at - x) / map.width;
+      WAYS.forEach((step, next) => {
+        const diagonal = next % 2 === 1;
+        if (diagonal && !diagonals) return;
+        let turn = 0;
+        if (way !== START) {
+          const apart = Math.min(Math.abs(next - way), 8 - Math.abs(next - way)); // in eighths of a circle
+          if (apart > 2) return; // sharper than a right angle
+          turn = diagonals ? apart * ROUTE.turn : (apart / 2) * ROUTE.turn;
+        }
+        if (!Land.inside(map, x + step.x, y + step.y)) return;
+        const neighbour = Land.index(map, x + step.x, y + step.y);
+        if (blocked(neighbour)) return;
+        if (diagonal && (stations.has(at) || stations.has(neighbour))) return; // track leaves a station straight
+        const total = soFar + entering(neighbour, diagonal) + turn;
+        const key = neighbour * NODES + next;
+        if (total < cost[key]) {
+          cost[key] = total;
+          cameFrom[key] = node;
+          heap.push([total, key]);
+        }
+      });
+    }
+    if (reached === -1) return refusal('no line is possible to there');
+    const tiles = [];
+    for (let node = reached; node !== -1; node = cameFrom[node]) {
+      const at = Math.floor(node / NODES);
+      tiles.push({ x: at % map.width, y: Math.floor(at / map.width) });
+    }
+    return { ok: true, tiles: tiles.reverse() };
+  }
+
   // Works out what taking up some of the company's track would give back, without doing it.
   // `tiles` may be in any order and need not be neighbours. The refund is half of what the
   // tiles cost to build. Track under a station can't go, and neither can track a train needs:
@@ -379,7 +507,7 @@ const IronwayTrack = (() => {
       cost += TRACK_COST[kind];
     }
     const spot = (at) => ({ x: at % map.width, y: Math.floor(at / map.width) });
-    const after = { map, track: state.track.slice() };
+    const after = { map, track: state.track.slice(), stations: state.stations };
     for (const at of going) after.track[at] = null;
     for (const train of state.trains) {
       if (train.owner !== companyId) continue;
@@ -421,9 +549,9 @@ const IronwayTrack = (() => {
 
   return {
     TRACK_COST, STATION_PRICE, STATION_UPGRADES, REMOVAL_REFUND, CARGO_TYPES, NEIGHBOURS,
-    trackKind, planTrack, buildTrack, stationPreview, buildStation, shortestPath,
+    WAYS, DIAGONAL_LENGTH, DIAGONAL_EXTRA, joins, trackKind, planTrack, buildTrack, stationPreview, buildStation, shortestPath,
     upgradeById, hasUpgrade, reachOf, catchmentOf, upgradeStation,
-    connectStations, planRemoval, removeTrack,
+    connectStations, routeTrack, planRemoval, removeTrack,
   };
 })();
 

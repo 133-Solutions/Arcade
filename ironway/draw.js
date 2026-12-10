@@ -38,9 +38,21 @@ const IronwayDraw = (() => {
     money: '#ffca28',
     broken: '#ef5350',
   };
+  // The railroad colours the player may choose: none near the rival's orange.
+  const PLAYER_COLOURS = [
+    { id: 'sky', name: 'Sky', colour: '#4fc3f7' },
+    { id: 'gold', name: 'Gold', colour: '#ffd54f' },
+    { id: 'violet', name: 'Violet', colour: '#b388ff' },
+    { id: 'rose', name: 'Rose', colour: '#f48fb1' },
+    { id: 'mint', name: 'Mint', colour: '#69f0ae' },
+    { id: 'silver', name: 'Silver', colour: '#e0e4ec' },
+  ];
+  const STATION_STYLES = ['A', 'B', 'C'];
   const TILE = 32; // pixels a tile on the hidden canvas; the screen scales this up or down
   const MOST_SHARPNESS = 2; // screens sharper than this are drawn at this, to stay smooth
-  const ZOOM = { tilesAcrossAtStart: 16, closest: 72 }; // closest is the most pixels a tile may take
+  // Pixels a tile takes on the screen. A new map starts at `start`, big enough for a fingertip;
+  // pinching out stops at `farthest`, so a tile is never too small to tap; `closest` is the most.
+  const ZOOM = { start: 40, tilesAcrossAtStart: 16, farthest: 20, closest: 72 };
   const FLASH_SECONDS = 1.6; // how long a payment stays on the map
   // The magnifier shown under a held finger: a round window onto the map, closer up, showing
   // the tile the finger picks with a few tiles round it, so it is clear where that tile is.
@@ -64,10 +76,18 @@ const IronwayDraw = (() => {
     let map = null;
     // The camera: which tile (and part of a tile) is at the canvas's top left, and pixels per tile.
     const camera = { x: 0, y: 0, scale: 24 };
+    // The player's choices of look, from Settings: the station design and the railroad's colour.
+    const look = { stationStyle: 'A' };
+
+    function setLook(choices) {
+      if (STATION_STYLES.includes(choices.stationStyle)) look.stationStyle = choices.stationStyle;
+      if (PLAYER_COLOURS.some((each) => each.colour === choices.playerColour)) COLOURS.player = choices.playerColour;
+    }
 
     function farthestOut() {
-      // Zoomed out, the map still covers the whole canvas, so nothing past its edges ever shows.
-      return Math.max(size.width / map.width, size.height / map.height);
+      // Zoomed out, the map still covers the whole canvas, so nothing past its edges ever shows,
+      // and a tile stays big enough to tap.
+      return Math.min(ZOOM.closest, Math.max(ZOOM.farthest, size.width / map.width, size.height / map.height));
     }
 
     function clamp() {
@@ -100,7 +120,7 @@ const IronwayDraw = (() => {
       map = newMap;
       land.width = map.width * TILE;
       land.height = map.height * TILE;
-      camera.scale = Math.max(size.width / ZOOM.tilesAcrossAtStart, farthestOut());
+      camera.scale = Math.min(ZOOM.closest, Math.max(ZOOM.start, size.width / ZOOM.tilesAcrossAtStart, farthestOut()));
       centreOn(map.width / 2, map.height / 2);
     }
 
@@ -132,6 +152,14 @@ const IronwayDraw = (() => {
 
     // ---- The hidden canvas: land, places, track and stations. ----
 
+    // A tile's own steady dice, so its texture is the same every time it is painted.
+    function speck(x, y, n) {
+      let h = (x * 374761393 + y * 668265263 + n * 2147483647) | 0;
+      h = (h ^ (h >>> 13)) * 1274126177;
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    }
+    const terrainOf = (x, y) => (x >= 0 && y >= 0 && x < map.width && y < map.height ? map.terrain[y * map.width + x] : null);
+
     function paintTerrain(x, y, terrain) {
       const left = x * TILE;
       const top = y * TILE;
@@ -139,26 +167,58 @@ const IronwayDraw = (() => {
       if (terrain === 'river') {
         c.fillStyle = COLOURS.river;
         c.fillRect(left, top, TILE, TILE);
-        c.fillStyle = COLOURS.riverMark;
-        c.fillRect(left + 5, top + 9, 10, 3);
-        c.fillRect(left + 17, top + 20, 10, 3);
+        // Shallows along the banks, so the river has soft edges.
+        c.fillStyle = 'rgba(120, 180, 235, 0.35)';
+        if (terrainOf(x, y - 1) !== 'river') c.fillRect(left, top, TILE, 4);
+        if (terrainOf(x, y + 1) !== 'river') c.fillRect(left, top + TILE - 4, TILE, 4);
+        if (terrainOf(x - 1, y) !== 'river') c.fillRect(left, top, 4, TILE);
+        if (terrainOf(x + 1, y) !== 'river') c.fillRect(left + TILE - 4, top, 4, TILE);
+        // Ripples: short curved strokes rather than blocks.
+        c.strokeStyle = COLOURS.riverMark;
+        c.lineWidth = 2;
+        c.lineCap = 'round';
+        for (const [dx, dy] of [[6 + speck(x, y, 1) * 6, 10], [16 + speck(x, y, 2) * 6, 22]]) {
+          c.beginPath();
+          c.moveTo(left + dx, top + dy);
+          c.quadraticCurveTo(left + dx + 4, top + dy - 3, left + dx + 8, top + dy);
+          c.stroke();
+        }
         return;
       }
       if (terrain === 'hill') {
         c.fillStyle = COLOURS.hill;
         c.fillRect(left, top, TILE, TILE);
+        // A sunlit face and a shaded face, so the hill reads as a rise.
         c.fillStyle = COLOURS.hillMark;
         c.beginPath();
-        c.moveTo(left + 5, top + 25);
+        c.moveTo(left + 4, top + 26);
         c.lineTo(left + 14, top + 8);
-        c.lineTo(left + 20, top + 18);
-        c.lineTo(left + 23, top + 13);
-        c.lineTo(left + 28, top + 25);
+        c.lineTo(left + 17, top + 26);
+        c.fill();
+        c.fillStyle = '#6b6248';
+        c.beginPath();
+        c.moveTo(left + 14, top + 8);
+        c.lineTo(left + 28, top + 26);
+        c.lineTo(left + 17, top + 26);
+        c.fill();
+        c.fillStyle = '#b3a882';
+        c.beginPath();
+        c.moveTo(left + 21, top + 14);
+        c.lineTo(left + 24, top + 10);
+        c.lineTo(left + 27, top + 14);
         c.fill();
         return;
       }
       c.fillStyle = (x + y) % 2 === 0 ? COLOURS.flat : COLOURS.flatAlt;
       c.fillRect(left, top, TILE, TILE);
+      // A few tufts of grass, placed by the tile's own dice.
+      for (let n = 0; n < 4; n += 1) {
+        const tx = left + 3 + speck(x, y, n * 2) * (TILE - 8);
+        const ty = top + 3 + speck(x, y, n * 2 + 1) * (TILE - 8);
+        c.fillStyle = n % 2 === 0 ? 'rgba(20, 60, 35, 0.35)' : 'rgba(150, 200, 120, 0.25)';
+        c.fillRect(tx, ty, 1.5, 3);
+        c.fillRect(tx + 2, ty + 1, 1.5, 2);
+      }
     }
 
     // Each kind of place has its own simple shape, so it reads without a label.
@@ -220,51 +280,232 @@ const IronwayDraw = (() => {
       }
     }
 
+    // Which ways a tile's track leaves it, as [x, y] steps. The rules decide what is joined.
+    function joinsOf(state, x, y) {
+      const company = state.track[y * map.width + x];
+      return IronwayGame.WAYS.filter((way) => IronwayGame.joins(state, x, y, way.x, way.y, company))
+        .map((way) => [way.x, way.y]);
+    }
+
+    // Track on one tile: from the middle out to each join, or, with exactly two joins,
+    // one smooth curve from edge to edge.
+    function trackPath(c, x, y, joins) {
+      const mx = x * TILE + TILE / 2;
+      const my = y * TILE + TILE / 2;
+      const edge = ([dx, dy]) => [mx + (dx * TILE) / 2, my + (dy * TILE) / 2];
+      c.beginPath();
+      if (joins.length === 2) {
+        const [ax, ay] = edge(joins[0]);
+        const [bx, by] = edge(joins[1]);
+        c.moveTo(ax, ay);
+        c.quadraticCurveTo(mx, my, bx, by);
+      } else {
+        for (const join of joins) {
+          const [ex, ey] = edge(join);
+          c.moveTo(mx, my);
+          c.lineTo(ex, ey);
+        }
+      }
+    }
+
     function paintTrack(state) {
       const c = landContext;
-      const owner = (x, y) => (x < map.width && y < map.height ? state.track[y * map.width + x] : null);
-      const middle = (n) => n * TILE + TILE / 2;
-      // Bridges first, under the rails.
+      const tiles = [];
       for (let y = 0; y < map.height; y += 1) {
         for (let x = 0; x < map.width; x += 1) {
-          if (owner(x, y) && map.terrain[y * map.width + x] === 'river') {
-            c.fillStyle = COLOURS.bridge;
-            c.fillRect(x * TILE + 3, y * TILE + 3, TILE - 6, TILE - 6);
-          }
+          const company = state.track[y * map.width + x];
+          if (company) tiles.push({ x, y, company, joins: joinsOf(state, x, y) });
         }
       }
-      // Each tile's track runs to the track of the same company on the tiles beside it.
-      // A dark bed goes down first, then the company's colour on top.
-      for (const [width, colourOf] of [[11, () => COLOURS.trackBed], [5, (company) => COLOURS[company]]]) {
-        c.lineWidth = width;
-        c.lineCap = 'round';
-        for (let y = 0; y < map.height; y += 1) {
-          for (let x = 0; x < map.width; x += 1) {
-            const company = owner(x, y);
-            if (!company) continue;
-            c.strokeStyle = colourOf(company);
-            c.fillStyle = colourOf(company);
-            c.beginPath();
-            c.arc(middle(x), middle(y), width / 2, 0, Math.PI * 2); // so a lone tile still shows, as a dot
-            c.fill();
-            c.beginPath();
-            if (owner(x + 1, y) === company) {
-              c.moveTo(middle(x), middle(y));
-              c.lineTo(middle(x + 1), middle(y));
-            }
-            if (owner(x, y + 1) === company) {
-              c.moveTo(middle(x), middle(y));
-              c.lineTo(middle(x), middle(y + 1));
-            }
-            c.stroke();
-          }
+      // Bridges first: a timber deck with a rail along each side.
+      for (const tile of tiles) {
+        if (map.terrain[tile.y * map.width + tile.x] !== 'river') continue;
+        const upright = tile.joins.every(([dx, dy]) => dx === 0 && dy !== 0);
+        c.fillStyle = 'rgba(0, 0, 0, 0.25)';
+        c.fillRect(tile.x * TILE + 4, tile.y * TILE + 5, TILE - 6, TILE - 6);
+        c.fillStyle = COLOURS.bridge;
+        c.fillRect(tile.x * TILE + 3, tile.y * TILE + 3, TILE - 6, TILE - 6);
+        c.fillStyle = '#5d4037';
+        if (upright) {
+          c.fillRect(tile.x * TILE + 3, tile.y * TILE, 2, TILE);
+          c.fillRect(tile.x * TILE + TILE - 5, tile.y * TILE, 2, TILE);
+        } else {
+          c.fillRect(tile.x * TILE, tile.y * TILE + 3, TILE, 2);
+          c.fillRect(tile.x * TILE, tile.y * TILE + TILE - 5, TILE, 2);
         }
       }
-      for (const station of state.stations) {
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      // Ballast, then sleepers across it, then two rails in the company's colour.
+      const layers = [
+        { width: 13, colour: () => COLOURS.trackBed },
+        { width: 11, colour: () => '#5a4a3a', dash: [2.5, 3.5], cap: 'butt' },
+        { width: 7, colour: (company) => COLOURS[company] },
+        { width: 3.5, colour: () => COLOURS.trackBed },
+      ];
+      for (const layer of layers) {
+        c.lineWidth = layer.width;
+        c.lineCap = layer.cap || 'round';
+        c.setLineDash(layer.dash || []);
+        for (const tile of tiles) {
+          c.strokeStyle = layer.colour(tile.company);
+          if (tile.joins.length === 0) {
+            c.fillStyle = layer.colour(tile.company);
+            c.beginPath();
+            c.arc(tile.x * TILE + TILE / 2, tile.y * TILE + TILE / 2, layer.width / 2, 0, Math.PI * 2);
+            if (!layer.dash) c.fill();
+            continue;
+          }
+          trackPath(c, tile.x, tile.y, tile.joins);
+          c.stroke();
+        }
+      }
+      c.setLineDash([]);
+      // A buffer stop where a line ends.
+      for (const tile of tiles) {
+        if (tile.joins.length !== 1) continue;
+        const [dx, dy] = tile.joins[0];
+        const mx = tile.x * TILE + TILE / 2 - dx * 3;
+        const my = tile.y * TILE + TILE / 2 - dy * 3;
+        c.strokeStyle = '#ef5350';
+        c.lineWidth = 3;
+        c.lineCap = 'butt';
+        c.beginPath();
+        const reach = dx !== 0 && dy !== 0 ? 4.5 : 6; // across the line, the same length either way
+        c.moveTo(mx + dy * reach, my - dx * reach);
+        c.lineTo(mx - dy * reach, my + dx * reach);
+        c.stroke();
+      }
+      for (const station of state.stations) paintStation(c, station, joinsOf(state, station.x, station.y), look.stationStyle);
+    }
+
+    // The three station designs the player picks between in Settings. Each grows as the
+    // station is upgraded: A, a platform and house; B, a round sign; C, a station building.
+    function paintStation(c, station, joins, style) {
+      const has = (id) => (station.upgrades || []).includes(id);
+      const colour = COLOURS[station.owner];
+      const mx = station.x * TILE + TILE / 2;
+      const my = station.y * TILE + TILE / 2;
+      const rect = (x, y, w, h, fill) => { c.fillStyle = fill; c.fillRect(x, y, w, h); };
+      if (style === 'A') {
+        // A platform along the line and a station house beside it, the house always upright.
+        const upright = joins.length > 0 && joins.every(([dx]) => dx === 0);
+        c.save();
+        c.translate(mx, my);
+        const house = (hx, hy) => {
+          rect(hx + 1, hy + 1, 13, 8, 'rgba(0,0,0,0.3)');
+          rect(hx, hy, 13, 8, COLOURS.stationEdge);
+          c.fillStyle = colour;
+          c.beginPath();
+          c.moveTo(hx - 2, hy + 1);
+          c.lineTo(hx + 6.5, hy - 4);
+          c.lineTo(hx + 15, hy + 1);
+          c.fill();
+          rect(hx + 5, hy + 3, 3, 5, '#263238');
+          rect(hx + 1.5, hy + 2, 2.5, 2.5, '#ffe082');
+          rect(hx + 9, hy + 2, 2.5, 2.5, '#ffe082');
+        };
+        if (upright) {
+          rect(-16, -16, 9, 32, 'rgba(201, 204, 214, 0.55)');
+          rect(7, -16, 9, 32, 'rgba(201, 204, 214, 0.55)');
+          rect(-14, -15, 6, 30, '#c9ccd6'); // platform
+          rect(-9.5, -15, 1.5, 30, COLOURS.stationEdge);
+          if (has('loading')) rect(-14, -13, 4, 26, colour);
+          house(7, -3);
+          if (has('warehouse')) { rect(8, 8, 7, 7, '#8d6e63'); rect(10, 11, 3, 4, '#5d4037'); }
+          if (has('depot')) { rect(8, -14, 7, 7, '#546e7a'); rect(12, -17, 2, 3, '#37474f'); rect(9, -11, 5, 4, '#263238'); }
+          if (has('reach')) { rect(13.5, -8, 1.5, 6, COLOURS.stationEdge); rect(15, -8, 4, 3, colour); }
+        } else {
+          rect(-16, -16, 32, 9, 'rgba(201, 204, 214, 0.55)');
+          rect(-16, 7, 32, 9, 'rgba(201, 204, 214, 0.55)');
+          rect(-15, 8, 30, 6, '#c9ccd6'); // platform
+          rect(-15, 8, 30, 1.5, COLOURS.stationEdge);
+          if (has('loading')) rect(-13, 10, 26, 4, colour);
+          house(-6.5, -15);
+          if (has('warehouse')) { rect(-16, -14, 7, 7, '#8d6e63'); rect(-14, -11, 3, 4, '#5d4037'); }
+          if (has('depot')) { rect(9, -14, 7, 7, '#546e7a'); rect(13, -17, 2, 3, '#37474f'); rect(10, -11, 5, 4, '#263238'); }
+          if (has('reach')) { rect(-0.75, -22, 1.5, 6, COLOURS.stationEdge); rect(0.75, -22, 4, 3, colour); }
+        }
+        c.restore();
+        return;
+      }
+      if (style === 'B') {
+        // A round sign in the company's colour, with a dot round it for each upgrade.
+        c.fillStyle = 'rgba(0,0,0,0.35)';
+        c.beginPath();
+        c.arc(mx + 1, my + 2, 11, 0, Math.PI * 2);
+        c.fill();
         c.fillStyle = COLOURS.stationEdge;
-        c.fillRect(station.x * TILE + 4, station.y * TILE + 4, TILE - 8, TILE - 8);
-        c.fillStyle = COLOURS[station.owner];
-        c.fillRect(station.x * TILE + 8, station.y * TILE + 8, TILE - 16, TILE - 16);
+        c.beginPath();
+        c.arc(mx, my, 11, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = colour;
+        c.beginPath();
+        c.arc(mx, my, 8.5, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = COLOURS.stationEdge;
+        c.beginPath();
+        c.arc(mx, my, 4.5, 0, Math.PI * 2);
+        c.fill();
+        rect(mx - 11, my - 2.5, 22, 5, COLOURS.trackBed);
+        rect(mx - 10, my - 1.5, 20, 3, COLOURS.stationEdge);
+        const pips = [['warehouse', '#a1887f'], ['loading', '#ffca28'], ['depot', '#90a4ae'], ['reach', colour]];
+        pips.forEach(([id, fill], i) => {
+          if (!has(id)) return;
+          const angle = -Math.PI / 4 + (i * Math.PI) / 2;
+          const px = mx + Math.cos(angle) * 13.5;
+          const py = my + Math.sin(angle) * 13.5;
+          c.fillStyle = COLOURS.trackBed;
+          c.beginPath();
+          c.arc(px, py, 3.5, 0, Math.PI * 2);
+          c.fill();
+          c.fillStyle = fill;
+          c.beginPath();
+          c.arc(px, py, 2.5, 0, Math.PI * 2);
+          c.fill();
+        });
+        return;
+      }
+      // Style C: a station building that grows wings, a canopy, a shed and a clock tower.
+      const left = mx - 16;
+      const top = my - 16;
+      rect(left + 3, top + 9, 28, 21, 'rgba(0,0,0,0.3)');
+      if (has('warehouse')) {
+        rect(left + 0, top + 12, 9, 15, '#8d6e63');
+        rect(left + 2, top + 18, 5, 9, '#5d4037');
+      }
+      if (has('depot')) {
+        rect(left + 23, top + 12, 9, 15, '#607d8b');
+        rect(left + 27, top + 6, 3, 6, '#37474f');
+        rect(left + 24, top + 18, 7, 9, '#263238');
+      }
+      rect(left + 7, top + 11, 18, 16, '#e8e2d0'); // the main building
+      c.fillStyle = colour;
+      c.beginPath();
+      c.moveTo(left + 5, top + 12);
+      c.lineTo(left + 16, top + 4);
+      c.lineTo(left + 27, top + 12);
+      c.fill();
+      rect(left + 14, top + 19, 4, 8, '#263238');
+      rect(left + 9, top + 15, 3, 3, '#ffe082');
+      rect(left + 20, top + 15, 3, 3, '#ffe082');
+      if (has('loading')) {
+        rect(left + 4, top + 26, 24, 3, colour);
+        rect(left + 5, top + 29, 1.5, 2, '#263238');
+        rect(left + 25.5, top + 29, 1.5, 2, '#263238');
+      }
+      if (has('reach')) {
+        rect(left + 13, top - 2, 6, 8, '#e8e2d0');
+        c.fillStyle = colour;
+        c.beginPath();
+        c.moveTo(left + 12, top - 1);
+        c.lineTo(left + 16, top - 6);
+        c.lineTo(left + 20, top - 1);
+        c.fill();
+        c.fillStyle = COLOURS.trackBed;
+        c.beginPath();
+        c.arc(left + 16, top + 2.5, 1.8, 0, Math.PI * 2);
+        c.fill();
       }
     }
 
@@ -320,19 +561,36 @@ const IronwayDraw = (() => {
       const where = IronwayGame.trainPosition(state, train);
       const x = acrossOf(where.x + 0.5);
       const y = downOf(where.y + 0.5);
-      // It points along the track: sideways unless its next tile is above or below.
+      // It turns to point along the track, diagonals included.
+      const from = train.path[train.at];
       const next = train.path[Math.min(train.at + 1, train.path.length - 1)];
-      const upright = Math.abs(next - train.path[train.at]) === map.width;
-      const long = camera.scale * 0.74;
-      const short = camera.scale * 0.46;
-      const width = upright ? short : long;
-      const height = upright ? long : short;
+      const angle = Math.atan2(Math.floor(next / map.width) - Math.floor(from / map.width), (next % map.width) - (from % map.width));
+      const long = camera.scale * 0.8;
+      const short = camera.scale * 0.42;
+      const height = short;
+      context.save();
+      context.translate(x, y);
+      context.rotate(angle);
+      const box = (bx, by, bw, bh, r) => {
+        context.beginPath();
+        if (context.roundRect) context.roundRect(bx, by, bw, bh, r);
+        else context.rect(bx, by, bw, bh); // older browsers: square corners
+        context.fill();
+      };
+      context.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      box(-long / 2 + 1.5, -short / 2 + 2.5, long, short, short * 0.3);
       context.fillStyle = COLOURS.trackBed;
-      context.fillRect(x - width / 2 - 1.5, y - height / 2 - 1.5, width + 3, height + 3);
+      box(-long / 2 - 1.5, -short / 2 - 1.5, long + 3, short + 3, short * 0.35);
+      // The tender behind, then the engine with a coloured band and a dark cab window at the front.
       context.fillStyle = COLOURS.train;
-      context.fillRect(x - width / 2, y - height / 2, width, height);
+      box(-long / 2, -short / 2, long * 0.34, short, short * 0.25);
+      box(-long / 2 + long * 0.38, -short / 2, long * 0.62, short, short * 0.3);
       context.fillStyle = COLOURS[train.owner];
-      context.fillRect(x - width / 4, y - height / 4, width / 2, height / 2);
+      context.fillRect(-long / 2 + long * 0.38, -short * 0.17, long * 0.62, short * 0.34);
+      context.fillRect(-long / 2 + long * 0.06, -short * 0.17, long * 0.22, short * 0.34);
+      context.fillStyle = COLOURS.trackBed;
+      context.fillRect(long * 0.28, -short * 0.32, long * 0.12, short * 0.64);
+      context.restore();
       if (chosen) {
         context.strokeStyle = COLOURS.outline;
         context.lineWidth = 2;
@@ -381,6 +639,21 @@ const IronwayDraw = (() => {
           context.fillRect(acrossOf(tile.x) + inset, downOf(tile.y) + inset,
             camera.scale - inset * 2, camera.scale - inset * 2);
         });
+        // The line itself, tile to tile, so its straight and diagonal runs show as it will be laid.
+        if (!showing.plan.removing && showing.plan.tiles.length > 1) {
+          context.strokeStyle = COLOURS.trackBed;
+          context.lineWidth = Math.max(3, camera.scale * 0.12);
+          context.lineCap = 'round';
+          context.lineJoin = 'round';
+          context.beginPath();
+          showing.plan.tiles.forEach((tile, i) => {
+            const px = acrossOf(tile.x + 0.5);
+            const py = downOf(tile.y + 0.5);
+            if (i === 0) context.moveTo(px, py);
+            else context.lineTo(px, py);
+          });
+          context.stroke();
+        }
       }
       if (showing.catchment) {
         const { left, top, right, bottom } = showing.catchment;
@@ -495,8 +768,8 @@ const IronwayDraw = (() => {
     }
 
     fit();
-    return { fit, paintLand, draw, toMap, panBy, zoomAt, centreOn, FLASH_SECONDS };
+    return { fit, paintLand, draw, toMap, panBy, zoomAt, centreOn, setLook, FLASH_SECONDS };
   }
 
-  return { createView, COLOURS };
+  return { createView, COLOURS, PLAYER_COLOURS, STATION_STYLES };
 })();

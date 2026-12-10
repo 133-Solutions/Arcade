@@ -20,7 +20,7 @@
   };
   // The Track tool's four ways of working, and what each one's empty panel says.
   const TRACK_MODES = [
-    { id: 'straight', name: 'Straight', hint: 'Drag to plan a straight line. To turn a corner, drag again from the end of the line.' },
+    { id: 'route', name: 'Route', hint: 'Drag from where the line starts to where it goes. It runs in straight lines with right-angle turns, or diagonals too (the switch at the top of the map picks which), finds its way round towns, and follows your finger until you let go. Drag again from its end to carry it on. Track leaves a station straight.' },
     { id: 'freehand', name: 'Freehand', hint: 'Drag across the map to plan a line that follows your finger.' },
     { id: 'connect', name: 'Connect', hint: 'Tap two of your stations to plan the cheapest line between them.' },
     { id: 'remove', name: 'Remove', hint: 'Drag over your own track to take it up. You get back half of what it cost.' },
@@ -45,10 +45,16 @@
   let game = null;
   let tool = 'look';
   let chosen = null; // what Look mode is showing: { kind: 'station' | 'train' | 'place', id }
-  let trackMode = 'straight'; // Track mode: 'straight', 'freehand', 'connect' or 'remove'
+  let trackMode = 'route'; // Track mode: 'route', 'freehand', 'connect' or 'remove'
   let plan = []; // Track mode: the tiles of the line being planned, in order
   let planBeforeStroke = []; // the plan as it was when the current drag began
-  let strokeBase = []; // Straight: the plan the current drag's straight run is added to
+  let strokeBase = []; // Route: the plan the current drag's route is added to
+  let strokeHeading = null; // Route: the way the finger first went from the start, as a step such as { x: 1, y: -1 }
+  // Route: whether lines may run diagonally, or only in right angles. Remembered for next time.
+  const ANGLES_KEY = 'ironway-angles';
+  let diagonals = false;
+  try { diagonals = window.localStorage.getItem(ANGLES_KEY) === 'diagonals'; } catch (error) { /* no storage: right angles */ }
+  let routedTo = null; // Route: the tile the current route was worked out for, so it isn't redone
   let joining = null; // Connect: the first station tapped, until the second is
   let removal = []; // Remove: the tiles of track chosen to take up
   let removalBeforeStroke = [];
@@ -69,6 +75,25 @@
   let flashes = []; // payments rising off the map
   let clock = 0; // seconds since the page opened, for blinking
   let landChanged = false;
+
+  // Settings: how the player's railroad looks. Remembered on this device for every game.
+  const LOOK_KEY = 'ironway-look';
+  const STATION_STYLE_NAMES = { A: 'Platform', B: 'Sign', C: 'Building' };
+  const look = { stationStyle: 'A', playerColour: IronwayDraw.PLAYER_COLOURS[0].colour };
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(LOOK_KEY) || '{}');
+    if (IronwayDraw.STATION_STYLES.includes(stored.stationStyle)) look.stationStyle = stored.stationStyle;
+    if (IronwayDraw.PLAYER_COLOURS.some((each) => each.colour === stored.playerColour)) look.playerColour = stored.playerColour;
+  } catch (error) { /* no storage: the usual look */ }
+  function applyLook() {
+    view.setLook(look);
+    document.documentElement.style.setProperty('--player', look.playerColour);
+    landChanged = true;
+  }
+  function keepLook() {
+    try { window.localStorage.setItem(LOOK_KEY, JSON.stringify(look)); } catch (error) { /* plays on */ }
+  }
+  applyLook();
   let panelAge = 0;
   let panelHeld = false; // a finger is down on the panel, so it isn't redrawn under it
 
@@ -255,6 +280,10 @@
         alert(event.says, kind);
         say(event.says, kind);
       }
+      if (event.type === 'yearEnded') {
+        sound.play('newModel');
+        showReview(event.year, event.review);
+      }
       if (event.type === 'gameWon') {
         sound.play('win');
         showEnd();
@@ -281,6 +310,11 @@
     route = [];
   }
 
+  // Whether anything is half chosen, so the folded strip names the tool rather than its hint.
+  function chosenSomething() {
+    return plan.length > 0 || joining !== null || removal.length > 0 || spot !== null || route.length > 0;
+  }
+
   function setTool(next) {
     tool = next;
     chosen = null;
@@ -289,8 +323,10 @@
     newGameAsked = false;
     editing = null;
     alertsOpen = false;
-    if (trackMode === 'connect' && game && !Game.isUnlocked(game, 'connect')) trackMode = 'straight';
-    setSheet('half');
+    if (trackMode === 'connect' && game && !Game.isUnlocked(game, 'connect')) trackMode = 'route';
+    // A building tool starts folded down to a slim strip, so the map keeps the screen;
+    // the panel opens by itself once there is something to show, or with a tap on the strip.
+    setSheet(['track', 'station', 'train'].includes(next) ? 'collapsed' : 'half');
     for (const button of document.querySelectorAll('.tools button')) {
       button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
     }
@@ -319,17 +355,32 @@
     }
   }
 
-  // Straight mode: the plan is what it was when the drag began, plus one straight run from
-  // there along whichever way the finger has moved further, so a wobble adds no steps.
-  function straightenPlan(at) {
-    plan = strokeBase.slice();
-    const anchor = plan[plan.length - 1];
-    const across = at.x - anchor.x;
-    const down = at.y - anchor.y;
+  // Route mode: the plan is what it was when the drag began, plus a route from its end to the
+  // finger, in straight runs and right-angle turns, worked out again whenever the finger moves to
+  // another tile. It leaves the start the way the finger first went, so up and over goes up first.
+  // Over a town or the rival's track there is no route, and the last one stays.
+  function routePlan(at) {
+    const anchor = strokeBase[strokeBase.length - 1];
     const within = (value, most) => Math.max(0, Math.min(most, value));
-    extendPlan(Math.abs(across) >= Math.abs(down)
-      ? { x: within(at.x, game.map.width - 1), y: anchor.y }
-      : { x: anchor.x, y: within(at.y, game.map.height - 1) });
+    const to = { x: within(at.x, game.map.width - 1), y: within(at.y, game.map.height - 1) };
+    if (strokeHeading === null && (to.x !== anchor.x || to.y !== anchor.y)) {
+      const across = to.x - anchor.x;
+      const down = to.y - anchor.y;
+      if (diagonals) {
+        // The nearest of the eight ways: a part well under half the other counts as straight.
+        const most = Math.max(Math.abs(across), Math.abs(down));
+        const part = (value) => (Math.abs(value) >= most * 0.41 ? Math.sign(value) : 0);
+        strokeHeading = { x: part(across), y: part(down) };
+      } else {
+        strokeHeading = Math.abs(across) >= Math.abs(down) ? { x: Math.sign(across), y: 0 } : { x: 0, y: Math.sign(down) };
+      }
+    }
+    if (routedTo && routedTo.x === to.x && routedTo.y === to.y) return;
+    routedTo = to;
+    const found = Game.routeTrack(game, anchor, to, 'player', strokeHeading, diagonals);
+    if (!found.ok) return;
+    const routed = strokeBase.concat(found.tiles.slice(1));
+    if (routed.length <= LONGEST_PLAN) plan = routed;
   }
 
   // Remove mode: adds the player's track between the last tile the drag passed and `at`.
@@ -349,7 +400,7 @@
 
   function moveLine(at, byFinger) {
     if (trackMode === 'remove') chooseForRemoval(at);
-    else if (trackMode === 'straight') straightenPlan(at);
+    else if (trackMode === 'route') routePlan(at);
     else extendPlan(at);
     // Under a finger the magnifier follows the end of the line (or, taking track up, the finger).
     const end = trackMode === 'remove' ? at : plan[plan.length - 1] || at;
@@ -371,6 +422,8 @@
     const joinsOn = last && Math.abs(last.x - at.x) + Math.abs(last.y - at.y) <= 1;
     if (!joinsOn) plan = [{ x: at.x, y: at.y }]; // a drag from somewhere new starts a new line
     strokeBase = plan.slice();
+    strokeHeading = null;
+    routedTo = null;
     moveLine(at, byFinger);
   }
 
@@ -492,7 +545,7 @@
       ? `<tr><td>${name} &times; ${part.tiles}</td><td>${money(part.cost)}</td></tr>` : '');
     let html = '<h2>Planned track</h2>';
     if (cost.ok) {
-      html += `<table class="rows">${row('Flat', cost.parts.flat)}${row('Hill', cost.parts.hill)}${row('Bridge', cost.parts.bridge)}
+      html += `<table class="rows">${row('Flat', cost.parts.flat)}${row('Hill', cost.parts.hill)}${row('Bridge', cost.parts.bridge)}${cost.parts.diagonal ? row('Diagonal extra', cost.parts.diagonal) : ''}
         <tr class="total"><td>Total</td><td>${money(cost.total)}</td></tr></table>`;
       if (!cost.affordable) html += '<p class="warn">Not enough cash for this line.</p>';
     } else {
@@ -669,6 +722,13 @@
       <h3>Prices: best and worst place for each cargo</h3>
       <table class="rows">${prices}</table>
       <p class="quiet">Per unit, per tile carried. A delivery pays price &times; units &times; tiles between the two stations.</p>
+      <h3>Settings</h3>
+      <p class="quiet">Your railroad's colour</p>
+      <div class="swatches" role="group" aria-label="Railroad colour">${IronwayDraw.PLAYER_COLOURS.map((each) => (
+        `<button type="button" data-do="rail-colour" data-value="${each.colour}" aria-label="${each.name}" aria-pressed="${each.colour === look.playerColour}" style="background:${each.colour}"></button>`)).join('')}</div>
+      <p class="quiet">Station design</p>
+      <div class="modes" role="group" aria-label="Station design">${IronwayDraw.STATION_STYLES.map((id) => (
+        `<button type="button" data-do="station-style" data-value="${id}" aria-pressed="${id === look.stationStyle}">${STATION_STYLE_NAMES[id]}</button>`)).join('')}</div>
       <h3>This game</h3>
       <table class="rows">
         <tr><td>Goal</td><td>${Game.goal(game).name}</td></tr>
@@ -841,21 +901,39 @@
   }
 
   let panelShown = null;
+  // The switch over the map, shown while the Track tool is routing lines.
+  function refreshAngles() {
+    const button = byId('angles');
+    button.hidden = !(game && tool === 'track' && trackMode === 'route' && game.phase === 'playing');
+    button.setAttribute('aria-pressed', String(diagonals));
+    byId('angles-name').textContent = diagonals ? 'Diagonals' : 'Right angles';
+    byId('angles-shape').setAttribute('d', diagonals ? 'M5 19l6-6V5h8' : 'M5 19V7h14');
+  }
+
   function refreshPanel() {
     panelAge = 0;
+    refreshAngles();
     const html = panelHtml();
     if (html === panelShown) return;
     panelShown = html;
     const scrolled = panel.scrollTop; // a refresh keeps the panel where the player had scrolled it
     panel.innerHTML = html;
-    if (sheet.hidden && html !== '') setSheet('half'); // a sheet that opens, opens half-height
+    // A sheet that opens, opens half-height, unless a building tool has just folded it to a strip.
+    if (sheet.hidden && html !== '' && !(sheetSize === 'collapsed' && ['track', 'station', 'train'].includes(tool) && !chosenSomething())) setSheet('half');
     sheet.hidden = html === '';
     panel.scrollTop = scrolled;
     // The collapsed strip says what the sheet is holding: its heading, or the tool's name.
     const heading = /<h2>(.*?)<\/h2>/.exec(html);
     byId('sheet-title').textContent = alertsOpen ? 'Alerts' : heading && tool !== 'train'
       ? heading[1].replace(/<small.*?<\/small>/g, '').replace(/<[^>]+>/g, '').trim().replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
-      : sentence(tool);
+      : stripHint();
+  }
+
+  // What the folded strip says for a building tool before anything is chosen: how to start.
+  function stripHint() {
+    if (chosenSomething()) return sentence(tool);
+    if (tool === 'track') return TRACK_MODES.find((mode) => mode.id === trackMode).hint.split('. ')[0].replace(/\.$/, '');
+    return { station: 'Tap land or your track to place a station', train: 'Tap your stations in the order to call' }[tool] || sentence(tool);
   }
 
   // The handle: drag it to size the sheet, or tap it to step between half, tall and collapsed.
@@ -896,6 +974,13 @@
   });
 
   byId('alerts').addEventListener('click', openAlerts);
+  byId('angles').addEventListener('click', () => {
+    diagonals = !diagonals;
+    try { window.localStorage.setItem(ANGLES_KEY, diagonals ? 'diagonals' : 'right'); } catch (error) { /* plays on */ }
+    routedTo = null;
+    refreshAngles();
+    say(diagonals ? 'Lines can run diagonally.' : 'Lines turn at right angles only.');
+  });
   byId('race').addEventListener('click', () => {
     if (game && game.phase === 'playing') setTool('money');
   });
@@ -934,6 +1019,12 @@
       say('Stops changed.', 'good');
     }
     if (action === 'cancel-stops') editing = null;
+    if (action === 'rail-colour' || action === 'station-style') {
+      if (action === 'rail-colour') look.playerColour = button.dataset.value;
+      else look.stationStyle = button.dataset.value;
+      keepLook();
+      applyLook();
+    }
     if (action === 'track-mode') {
       trackMode = button.dataset.mode;
       joining = null;
@@ -1100,6 +1191,38 @@
       <button type="button" class="${startOverAsked ? 'danger' : 'quiet-button'}" data-do="start-over">${startOverAsked ? 'Tap again to start over' : 'New game'}</button>`);
   }
 
+  // The card at each year's end: the game waits on it until Continue.
+  // Each part is its own table, so a new part (shares, one day) slots in as another.
+  function showReview(year, review) {
+    const rival = safe(game.companies.rival.name);
+    const row = (label, value, kind = '') => `<tr><td>${label}</td><td class="${kind}">${value}</td></tr>`;
+    const signedMoney = (amount) => (amount > 0 ? `+${money(amount)}` : money(amount));
+    const books = `<h3>Money</h3><table class="rows">
+        ${row('Income', money(review.income))}
+        ${row('Upkeep', money(-review.upkeep))}
+        ${review.interest ? row('Interest', money(-review.interest)) : ''}
+        ${row('Profit', signedMoney(review.profit), review.profit >= 0 ? 'good' : 'bad')}
+        ${review.building ? row('Spent on building', money(review.building), 'quiet') : ''}</table>`;
+    const carried = Object.entries(review.delivered);
+    const deliveries = `<h3>Delivered</h3>${carried.length === 0
+      ? '<p class="quiet">Nothing yet.</p>'
+      : `<table class="rows">${carried.map(([cargo, units]) => row(CARGO_NAMES[cargo] || safe(cargo), units.toLocaleString('en-US'))).join('')}</table>`}`;
+    const trains = review.best.length === 0 ? '' : `<h3>Trains</h3><table class="rows">
+        ${review.best.map((each, place) => row(`${place === 0 ? 'Best: ' : ''}${safe(each.name)}`, money(each.earned))).join('')}
+        ${review.worst ? row(`Weakest: ${safe(review.worst.name)}`, money(review.worst.earned), 'quiet') : ''}</table>`;
+    const progress = review.goal;
+    const aim = progress.unit === 'worth'
+      ? `${money(progress.now)} of ${money(progress.of)}`
+      : `${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')} ${progress.unit === 'towns' ? 'towns' : 'units'}`;
+    const standing = `<h3>Net worth</h3><table class="rows">
+        ${row('Ironway', money(review.netWorth))}
+        ${row(rival, money(review.rivalWorth), 'rival')}
+        ${row('Goal', aim)}</table>`;
+    showCard('review', `<h1>Year ${year} in review</h1>
+      <div class="review">${books}${deliveries}${trains}${standing}</div>
+      <button type="button" data-do="continue">Continue to Year ${year + 1}</button>`);
+  }
+
   function showEnd() {
     const date = Game.date(game);
     const rival = safe(game.companies.rival.name);
@@ -1235,7 +1358,7 @@
     modelId = null;
     alerts = [];
     unread = 0;
-    trackMode = 'straight';
+    trackMode = 'route';
     loupe = null;
     byId('says').hidden = true;
     said = null;
@@ -1246,7 +1369,7 @@
 
   // ---- Controls ----
 
-  IronwayControls.attach(canvas, view, {
+  const controls = IronwayControls.attach(canvas, view, {
     // In Connect mode stations are tapped, so a drag moves the map as usual.
     drawsLines: () => tool === 'track' && trackMode !== 'connect' && game.phase === 'playing',
     onTap: tapped,
@@ -1364,6 +1487,7 @@
     lastTime = time;
     clock += seconds;
 
+    guard.attempt('the edge scroll', () => controls.edgeScroll(seconds));
     guard.attempt('the game', () => {
       const result = Game.step(game, seconds);
       game = result.state;

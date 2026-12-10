@@ -75,7 +75,7 @@ svg { fill: currentColor; stroke: currentColor; stroke-width: 0; }
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  min-height: 3rem;
+  min-height: 2.75rem;
 }
 
 .back, .speeds button, #mute {
@@ -94,13 +94,16 @@ svg { fill: currentColor; stroke: currentColor; stroke-width: 0; }
 .back { color: var(--quiet); }
 .back svg, .speeds svg, #mute svg { width: 1.4rem; height: 1.4rem; }
 
-/* The date over the cash, taking the room between the way back and the buttons. */
+/* The cash and the date on one line, taking the room between the way back and the buttons. */
 .facts {
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 0.45rem;
+  overflow: hidden;
   line-height: 1.2;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -130,22 +133,24 @@ svg { fill: currentColor; stroke: currentColor; stroke-width: 0; }
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   width: 100%;
-  height: 1.125rem;
-  padding: 0 0.25rem;
+  height: 0.75rem;
+  padding: 0 0.25rem 0.125rem;
 }
 
-/* The bar is thin, so its tap area reaches above and below it to make 44px. */
+/* The bar is thin, so its tap area reaches a little above and below it,
+   but not far over the map, where taps are for building. */
 .race::after {
   content: "";
   position: absolute;
-  inset: -0.5rem 0 -1.125rem;
+  inset: -0.5rem 0 -0.375rem;
 }
 
 .bar {
   display: block;
-  height: 4px;
+  width: 100%; /* a button's column can shrink its children to nothing on an iPhone */
+  height: 3px;
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.09);
   overflow: hidden;
@@ -205,6 +210,25 @@ canvas {
 }
 
 .alerts-badge svg { width: 1.35rem; height: 1.35rem; }
+
+/* The Track tool's switch between right-angle turns and diagonals, over the map's top left. */
+.angles {
+  position: absolute;
+  top: 1.25rem; /* clear of the race bar's tap area */
+  left: max(0.5rem, env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 2.75rem;
+  padding: 0 0.85rem 0 0.7rem;
+  border-radius: 1.375rem;
+  background: rgba(35, 39, 51, 0.9);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.angles svg { width: 1.2rem; height: 1.2rem; stroke: currentColor; }
+.angles[aria-pressed="true"] { color: var(--accent, #4fc3f7); }
 .alerts-badge.unread { color: var(--text); }
 
 .alerts-badge .count {
@@ -420,6 +444,17 @@ canvas {
 
 .modes button[aria-pressed="true"] { background: var(--raised); color: var(--text); }
 
+/* Settings: a row of colour swatches, the chosen one ringed. */
+.swatches { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.25rem 0 0.6rem; }
+.swatches button {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  box-shadow: inset 0 0 0 2px rgba(20, 22, 31, 0.6);
+}
+.swatches button[aria-pressed="true"] { border-color: var(--text); }
+
 /* A list of things to tap, one full-width row each: your trains, a station's upgrades, alerts. */
 .list {
   display: flex;
@@ -485,12 +520,12 @@ canvas {
 .stop button { flex: none; width: 2.75rem; height: 2.75rem; border-radius: 50%; color: var(--quiet); font-size: 1rem; }
 .stop button:disabled { opacity: 0.25; cursor: default; }
 
-/* ---- Toolbar: slim, icons over small labels ---- */
+/* ---- Toolbar: slim icons; the chosen tool shows its name beside its icon ---- */
 
 .tools {
   flex: none;
   display: flex;
-  padding: 0.25rem max(0.25rem, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom, 0px) + 0.25rem) max(0.25rem, env(safe-area-inset-left));
+  padding: 0.125rem max(0.25rem, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom, 0px) + 0.125rem) max(0.25rem, env(safe-area-inset-left));
   background: var(--surface);
 }
 
@@ -500,18 +535,20 @@ canvas {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.1rem;
-  min-height: 3rem; /* 48px, so the bar is about 56px */
-  padding: 0.2rem 0;
+  gap: 0.35rem;
+  min-height: 2.75rem; /* 44px: big enough for a thumb, and the bar stays about 48px */
+  padding: 0;
   border-radius: var(--radius);
   color: var(--quiet);
-  font-size: 0.6875rem;
+  font-size: 0; /* the name is there for screen readers, but only the chosen tool shows it */
   font-weight: 600;
 }
 
 .tools svg { width: 1.4rem; height: 1.4rem; }
 
 .tools button[aria-pressed="true"] {
+  flex-direction: row;
+  font-size: 0.75rem;
   background: rgba(124, 199, 234, 0.14);
   color: var(--accent);
 }
@@ -553,6 +590,16 @@ button:focus-visible, .back:focus-visible { outline: 2px solid var(--text); outl
 .card button.quiet-button { background: var(--raised); color: inherit; margin-top: 0.6rem; }
 .card button.danger { background: var(--bad); color: var(--on-accent); margin-top: 0.6rem; }
 .card .rows { margin: 0.8rem 0; text-align: left; }
+/* The yearly review: short tables, one for each part of the year. */
+.card.review h1 { font-size: 1.5rem; }
+.review { text-align: left; }
+.review h3 { margin: 0.8rem 0 0.2rem; font-size: 0.875rem; color: var(--quiet); text-transform: uppercase; letter-spacing: 0.04em; }
+.review .rows { width: 100%; margin: 0; border-collapse: collapse; }
+.review .rows td { font-variant-numeric: tabular-nums; }
+.review .good { color: var(--money); font-weight: 700; }
+.review .bad { color: var(--bad); font-weight: 700; }
+.review .rival { color: var(--rival); }
+.review p.quiet { margin: 0.2rem 0; }
 /* The start screen's choices: difficulty, map size and seed. */
 .setup { margin-top: 1rem; text-align: left; }
 .setup h3 { margin: 0.9rem 0 0.35rem; font-size: 0.875rem; color: var(--quiet); text-transform: uppercase; letter-spacing: 0.04em; }

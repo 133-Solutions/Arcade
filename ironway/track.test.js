@@ -68,11 +68,11 @@ test('tiles that are not neighbours cannot be joined', () => {
   const state = twoTowns();
 
   const gap = Game.buildTrack(state, [{ x: 1, y: 2 }, { x: 3, y: 2 }]);
-  const diagonal = Game.buildTrack(state, [{ x: 1, y: 2 }, { x: 2, y: 3 }]);
+  const leap = Game.buildTrack(state, [{ x: 1, y: 2 }, { x: 3, y: 4 }]);
 
   assert.equal(gap.ok, false);
   assert.match(gap.reason, /neighbours/);
-  assert.equal(diagonal.ok, false);
+  assert.equal(leap.ok, false);
 });
 
 test('a line that runs off the map is refused', () => {
@@ -117,6 +117,7 @@ test('a line\'s cost is the sum of its tiles\' costs by terrain', () => {
     flat: { tiles: 3, cost: 3 * TRACK_COST.flat },
     hill: { tiles: 2, cost: 2 * TRACK_COST.hill },
     bridge: { tiles: 1, cost: TRACK_COST.bridge },
+    diagonal: { tiles: 0, cost: 0 },
   });
   assert.equal(plan.total, 3 * TRACK_COST.flat + 2 * TRACK_COST.hill + TRACK_COST.bridge);
   assert.equal(must(Game.buildTrack(state, line(0, 0, 5, 0))).companies.player.cash, 200000 - plan.total);

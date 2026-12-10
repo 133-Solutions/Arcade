@@ -10,6 +10,9 @@ const IronwayControls = (() => {
   const WHEEL_ZOOM = 0.0016; // how much one unit of wheel movement zooms
   const KEY_PAN = 60; // pixels the map moves for one press of an arrow key
   const KEY_ZOOM = 1.25;
+  // Drawing a line near the map's edge scrolls the map that way, so a line can run on past
+  // what is on screen. Within `band` pixels of an edge it scrolls, faster the nearer the edge.
+  const EDGE_SCROLL = { band: 44, fastest: 520 }; // pixels; pixels a second right at the edge
 
   // `drawsLines()` says whether a one-finger drag should draw a line of tiles (Track mode)
   // instead of moving the map. Two fingers always move and zoom the map.
@@ -106,7 +109,10 @@ const IronwayControls = (() => {
           return;
         }
       }
-      if (gesture.kind === 'line') onLineMove(view.toMap(event), gesture.finger);
+      if (gesture.kind === 'line') {
+        gesture.lastAt = { clientX: event.clientX, clientY: event.clientY };
+        onLineMove(view.toMap(event), gesture.finger);
+      }
       else view.panBy(now.x - before.x, now.y - before.y);
     });
 
@@ -157,6 +163,25 @@ const IronwayControls = (() => {
       }
       event.preventDefault(); // stops Space and the arrows scrolling the page
     });
+
+    // Called every frame: while a line is being drawn with the pointer near an edge, the map
+    // scrolls that way and the line goes on following the pointer.
+    function edgeScroll(seconds) {
+      if (!gesture || gesture.kind !== 'line' || !gesture.lastAt || seconds <= 0) return;
+      const at = spot(gesture.lastAt);
+      const push = (near, far) => {
+        if (near < EDGE_SCROLL.band) return (1 - Math.max(0, near) / EDGE_SCROLL.band);
+        if (far < EDGE_SCROLL.band) return -(1 - Math.max(0, far) / EDGE_SCROLL.band);
+        return 0;
+      };
+      const across = push(at.x, canvas.clientWidth - at.x);
+      const down = push(at.y, canvas.clientHeight - at.y);
+      if (across === 0 && down === 0) return;
+      view.panBy(across * EDGE_SCROLL.fastest * seconds, down * EDGE_SCROLL.fastest * seconds);
+      onLineMove(view.toMap(gesture.lastAt), gesture.finger);
+    }
+
+    return { edgeScroll };
   }
 
   return { attach };

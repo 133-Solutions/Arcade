@@ -153,10 +153,17 @@ const IronwayGame = (() => {
       Events.endMonth(now, events);
       Trains.endMonth(now);
       Finance.endMonth(now, events);
+      for (const companyId of State.COMPANY_IDS) addToYear(now.companies[companyId]);
       const today = State.date(now);
       events.push({
         type: 'monthEnded', month: today.month, year: today.year, books: { ...now.companies.player.lastMonth },
       });
+      if (today.month === 1 && today.year > 1 && now.phase === 'playing') {
+        // A year has ended: the game stops on a review of it, and the new year's books open.
+        events.push({ type: 'yearEnded', year: today.year - 1, review: yearReview(now) });
+        now.paused = true;
+        for (const companyId of State.COMPANY_IDS) newYear(now.companies[companyId]);
+      }
       if (today.month === 1) {
         for (const model of Trains.MODELS) {
           if (model.year === today.year && model.year > 1) events.push({ type: 'newModel', model: model.id, name: model.name });
@@ -169,6 +176,55 @@ const IronwayGame = (() => {
     Unlocks.check(now, events);
     checkForTheEnd(now, events);
     return now;
+  }
+
+  // ---- The yearly review ----
+
+  // A company's books for the year so far: each closed month is added in as it ends.
+  // `deliveredBefore` is what it had delivered when the year began, so the year's deliveries show.
+  // A game saved before reviews existed has no year yet; its first review counts from that month.
+  function addToYear(company) {
+    const year = company.year || { ...State.emptyLedger(), deliveredBefore: { ...(company.delivered || {}) } };
+    for (const key of Object.keys(State.emptyLedger())) year[key] = (year[key] || 0) + (company.lastMonth[key] || 0);
+    company.year = year;
+  }
+
+  function newYear(company) {
+    company.year = { ...State.emptyLedger(), deliveredBefore: { ...(company.delivered || {}) } };
+  }
+
+  // What the review at a year's end shows: the player's money in and out over the year, what
+  // their trains carried, their best and worst trains, how both companies stand and the goal.
+  // Read just after the year ends, so each train's earnings for it are its "last year".
+  // Other panels (shares, one day) can be added to what it returns.
+  function yearReview(state) {
+    const company = state.companies.player;
+    const books = company.year || State.emptyLedger();
+    const before = (company.year && company.year.deliveredBefore) || {};
+    const delivered = {};
+    for (const [cargo, units] of Object.entries(company.delivered || {})) {
+      const inYear = Math.floor(units - (before[cargo] || 0));
+      if (inYear > 0) delivered[cargo] = inYear;
+    }
+    const trains = state.trains
+      .filter((train) => train.owner === 'player')
+      .map((train) => ({ id: train.id, name: train.name, earned: Trains.earnings(state, train).lastYear }))
+      .sort((a, b) => b.earned - a.earned);
+    const upkeep = books.trackUpkeep + books.trainUpkeep;
+    return {
+      income: books.income,
+      upkeep,
+      interest: books.interest,
+      building: books.building,
+      profit: books.income - upkeep - books.interest,
+      delivered,
+      best: trains.slice(0, 3),
+      worst: trains.length > 3 ? trains[trains.length - 1] : null,
+      netWorth: Finance.netWorth(state, 'player'),
+      rivalWorth: Finance.netWorth(state, 'rival'),
+      rival: state.companies.rival.name,
+      goal: goalProgress(state),
+    };
   }
 
   // Moves time forward by `seconds` of real time, at the game's speed.
@@ -369,7 +425,7 @@ const IronwayGame = (() => {
     createGame, seedFromText, step, pause, resume, setSpeed,
     planTrack: Track.planTrack, buildTrack: Track.buildTrack,
     stationPreview: Track.stationPreview, buildStation: Track.buildStation, shortestPath: Track.shortestPath,
-    upgradeStation, connectStations,
+    upgradeStation, connectStations, routeTrack: Track.routeTrack, WAYS: Track.WAYS, joins: Track.joins,
     planRemoval: Track.planRemoval, removeTrack: Track.removeTrack,
     buyTrain: Trains.buyTrain, sellTrain: Trains.sellTrain, replaceTrain: Trains.replaceTrain,
     serviceTrain, setStops: Trains.setStops, stopsProblem: Trains.stopsProblem,

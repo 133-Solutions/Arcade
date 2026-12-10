@@ -128,7 +128,7 @@ test('pausing stops everything until the game is resumed', () => {
   const moving = Game.step(Game.resume(waited).state, 1).state;
 
   assert.equal(waited, paused);
-  assert.equal(moving.day, paused.day + 3);
+  assert.equal(moving.day, paused.day + Game.CALENDAR.daysPerSecond);
 });
 
 // The events that sound and messages depend on (#39).

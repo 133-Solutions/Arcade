@@ -11,6 +11,7 @@ function watchRival(seed, months, eachMonth = () => {}) {
   let state = Game.createGame(seed);
   const events = [];
   for (let month = 0; month < months && state.phase === 'playing'; month += 1) {
+    if (state.paused) state = Game.resume(state).state; // past a year's review
     const result = Game.step(state, Game.SECONDS_PER_MONTH);
     state = result.state;
     events.push(...result.events);
