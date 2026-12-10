@@ -164,14 +164,15 @@ test('2x and 4x move time on two and four times as fast', () => {
   const twice = Game.step(Game.setSpeed(state, 2).state, 1).state;
   const fourTimes = Game.step(Game.setSpeed(state, 4).state, 1).state;
 
-  assert.equal(once.day, 3);
-  assert.equal(twice.day, 6);
-  assert.equal(fourTimes.day, 12);
+  const perSecond = Game.CALENDAR.daysPerSecond;
+  assert.equal(once.day, perSecond);
+  assert.equal(twice.day, perSecond * 2);
+  assert.equal(fourTimes.day, perSecond * 4);
   assert.equal(Game.setSpeed(state, 3).ok, false);
 });
 
-test('a month takes about ten seconds at 1x', () => {
-  const state = Game.step(twoTowns(), 10).state;
+test('a month takes twelve and a half seconds at 1x', () => {
+  const state = Game.step(twoTowns(), 12.5).state;
 
   assert.deepEqual([Game.date(state).month, Game.date(state).day], [2, 1]);
 });

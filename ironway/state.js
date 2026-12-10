@@ -6,7 +6,7 @@ const IronwayState = (() => {
   const CALENDAR = {
     daysPerMonth: 30,
     monthsPerYear: 12,
-    daysPerSecond: 3, // at 1x speed, so a month takes about 10 seconds
+    daysPerSecond: 2.4, // at 1x speed, so a month takes 12.5 seconds
   };
   const GOAL = {
     startCash: 200000,
@@ -118,6 +118,7 @@ const IronwayState = (() => {
       lastMonth: emptyLedger(),
       monthsInTheRed: 0, // month-ends in a row with cash below zero
       delivered: {}, // units of each cargo delivered so far, for goals that count them
+      year: { ...emptyLedger(), deliveredBefore: {} }, // this year's closed months, for the yearly review
       bankrupt: false,
     };
   }

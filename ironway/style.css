@@ -444,6 +444,17 @@ canvas {
 
 .modes button[aria-pressed="true"] { background: var(--raised); color: var(--text); }
 
+/* Settings: a row of colour swatches, the chosen one ringed. */
+.swatches { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.25rem 0 0.6rem; }
+.swatches button {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  box-shadow: inset 0 0 0 2px rgba(20, 22, 31, 0.6);
+}
+.swatches button[aria-pressed="true"] { border-color: var(--text); }
+
 /* A list of things to tap, one full-width row each: your trains, a station's upgrades, alerts. */
 .list {
   display: flex;
@@ -579,6 +590,16 @@ button:focus-visible, .back:focus-visible { outline: 2px solid var(--text); outl
 .card button.quiet-button { background: var(--raised); color: inherit; margin-top: 0.6rem; }
 .card button.danger { background: var(--bad); color: var(--on-accent); margin-top: 0.6rem; }
 .card .rows { margin: 0.8rem 0; text-align: left; }
+/* The yearly review: short tables, one for each part of the year. */
+.card.review h1 { font-size: 1.5rem; }
+.review { text-align: left; }
+.review h3 { margin: 0.8rem 0 0.2rem; font-size: 0.875rem; color: var(--quiet); text-transform: uppercase; letter-spacing: 0.04em; }
+.review .rows { width: 100%; margin: 0; border-collapse: collapse; }
+.review .rows td { font-variant-numeric: tabular-nums; }
+.review .good { color: var(--money); font-weight: 700; }
+.review .bad { color: var(--bad); font-weight: 700; }
+.review .rival { color: var(--rival); }
+.review p.quiet { margin: 0.2rem 0; }
 /* The start screen's choices: difficulty, map size and seed. */
 .setup { margin-top: 1rem; text-align: left; }
 .setup h3 { margin: 0.9rem 0 0.35rem; font-size: 0.875rem; color: var(--quiet); text-transform: uppercase; letter-spacing: 0.04em; }

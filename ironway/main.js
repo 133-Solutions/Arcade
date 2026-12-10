@@ -75,6 +75,25 @@
   let flashes = []; // payments rising off the map
   let clock = 0; // seconds since the page opened, for blinking
   let landChanged = false;
+
+  // Settings: how the player's railroad looks. Remembered on this device for every game.
+  const LOOK_KEY = 'ironway-look';
+  const STATION_STYLE_NAMES = { A: 'Platform', B: 'Sign', C: 'Building' };
+  const look = { stationStyle: 'A', playerColour: IronwayDraw.PLAYER_COLOURS[0].colour };
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(LOOK_KEY) || '{}');
+    if (IronwayDraw.STATION_STYLES.includes(stored.stationStyle)) look.stationStyle = stored.stationStyle;
+    if (IronwayDraw.PLAYER_COLOURS.some((each) => each.colour === stored.playerColour)) look.playerColour = stored.playerColour;
+  } catch (error) { /* no storage: the usual look */ }
+  function applyLook() {
+    view.setLook(look);
+    document.documentElement.style.setProperty('--player', look.playerColour);
+    landChanged = true;
+  }
+  function keepLook() {
+    try { window.localStorage.setItem(LOOK_KEY, JSON.stringify(look)); } catch (error) { /* plays on */ }
+  }
+  applyLook();
   let panelAge = 0;
   let panelHeld = false; // a finger is down on the panel, so it isn't redrawn under it
 
@@ -260,6 +279,10 @@
         if (caught) sound.play('breakdown');
         alert(event.says, kind);
         say(event.says, kind);
+      }
+      if (event.type === 'yearEnded') {
+        sound.play('newModel');
+        showReview(event.year, event.review);
       }
       if (event.type === 'gameWon') {
         sound.play('win');
@@ -522,7 +545,7 @@
       ? `<tr><td>${name} &times; ${part.tiles}</td><td>${money(part.cost)}</td></tr>` : '');
     let html = '<h2>Planned track</h2>';
     if (cost.ok) {
-      html += `<table class="rows">${row('Flat', cost.parts.flat)}${row('Hill', cost.parts.hill)}${row('Bridge', cost.parts.bridge)}
+      html += `<table class="rows">${row('Flat', cost.parts.flat)}${row('Hill', cost.parts.hill)}${row('Bridge', cost.parts.bridge)}${cost.parts.diagonal ? row('Diagonal extra', cost.parts.diagonal) : ''}
         <tr class="total"><td>Total</td><td>${money(cost.total)}</td></tr></table>`;
       if (!cost.affordable) html += '<p class="warn">Not enough cash for this line.</p>';
     } else {
@@ -699,6 +722,13 @@
       <h3>Prices: best and worst place for each cargo</h3>
       <table class="rows">${prices}</table>
       <p class="quiet">Per unit, per tile carried. A delivery pays price &times; units &times; tiles between the two stations.</p>
+      <h3>Settings</h3>
+      <p class="quiet">Your railroad's colour</p>
+      <div class="swatches" role="group" aria-label="Railroad colour">${IronwayDraw.PLAYER_COLOURS.map((each) => (
+        `<button type="button" data-do="rail-colour" data-value="${each.colour}" aria-label="${each.name}" aria-pressed="${each.colour === look.playerColour}" style="background:${each.colour}"></button>`)).join('')}</div>
+      <p class="quiet">Station design</p>
+      <div class="modes" role="group" aria-label="Station design">${IronwayDraw.STATION_STYLES.map((id) => (
+        `<button type="button" data-do="station-style" data-value="${id}" aria-pressed="${id === look.stationStyle}">${STATION_STYLE_NAMES[id]}</button>`)).join('')}</div>
       <h3>This game</h3>
       <table class="rows">
         <tr><td>Goal</td><td>${Game.goal(game).name}</td></tr>
@@ -989,6 +1019,12 @@
       say('Stops changed.', 'good');
     }
     if (action === 'cancel-stops') editing = null;
+    if (action === 'rail-colour' || action === 'station-style') {
+      if (action === 'rail-colour') look.playerColour = button.dataset.value;
+      else look.stationStyle = button.dataset.value;
+      keepLook();
+      applyLook();
+    }
     if (action === 'track-mode') {
       trackMode = button.dataset.mode;
       joining = null;
@@ -1155,6 +1191,38 @@
       <button type="button" class="${startOverAsked ? 'danger' : 'quiet-button'}" data-do="start-over">${startOverAsked ? 'Tap again to start over' : 'New game'}</button>`);
   }
 
+  // The card at each year's end: the game waits on it until Continue.
+  // Each part is its own table, so a new part (shares, one day) slots in as another.
+  function showReview(year, review) {
+    const rival = safe(game.companies.rival.name);
+    const row = (label, value, kind = '') => `<tr><td>${label}</td><td class="${kind}">${value}</td></tr>`;
+    const signedMoney = (amount) => (amount > 0 ? `+${money(amount)}` : money(amount));
+    const books = `<h3>Money</h3><table class="rows">
+        ${row('Income', money(review.income))}
+        ${row('Upkeep', money(-review.upkeep))}
+        ${review.interest ? row('Interest', money(-review.interest)) : ''}
+        ${row('Profit', signedMoney(review.profit), review.profit >= 0 ? 'good' : 'bad')}
+        ${review.building ? row('Spent on building', money(review.building), 'quiet') : ''}</table>`;
+    const carried = Object.entries(review.delivered);
+    const deliveries = `<h3>Delivered</h3>${carried.length === 0
+      ? '<p class="quiet">Nothing yet.</p>'
+      : `<table class="rows">${carried.map(([cargo, units]) => row(CARGO_NAMES[cargo] || safe(cargo), units.toLocaleString('en-US'))).join('')}</table>`}`;
+    const trains = review.best.length === 0 ? '' : `<h3>Trains</h3><table class="rows">
+        ${review.best.map((each, place) => row(`${place === 0 ? 'Best: ' : ''}${safe(each.name)}`, money(each.earned))).join('')}
+        ${review.worst ? row(`Weakest: ${safe(review.worst.name)}`, money(review.worst.earned), 'quiet') : ''}</table>`;
+    const progress = review.goal;
+    const aim = progress.unit === 'worth'
+      ? `${money(progress.now)} of ${money(progress.of)}`
+      : `${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')} ${progress.unit === 'towns' ? 'towns' : 'units'}`;
+    const standing = `<h3>Net worth</h3><table class="rows">
+        ${row('Ironway', money(review.netWorth))}
+        ${row(rival, money(review.rivalWorth), 'rival')}
+        ${row('Goal', aim)}</table>`;
+    showCard('review', `<h1>Year ${year} in review</h1>
+      <div class="review">${books}${deliveries}${trains}${standing}</div>
+      <button type="button" data-do="continue">Continue to Year ${year + 1}</button>`);
+  }
+
   function showEnd() {
     const date = Game.date(game);
     const rival = safe(game.companies.rival.name);
@@ -1301,7 +1369,7 @@
 
   // ---- Controls ----
 
-  IronwayControls.attach(canvas, view, {
+  const controls = IronwayControls.attach(canvas, view, {
     // In Connect mode stations are tapped, so a drag moves the map as usual.
     drawsLines: () => tool === 'track' && trackMode !== 'connect' && game.phase === 'playing',
     onTap: tapped,
@@ -1419,6 +1487,7 @@
     lastTime = time;
     clock += seconds;
 
+    guard.attempt('the edge scroll', () => controls.edgeScroll(seconds));
     guard.attempt('the game', () => {
       const result = Game.step(game, seconds);
       game = result.state;

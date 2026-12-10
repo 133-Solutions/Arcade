@@ -38,6 +38,16 @@ const IronwayDraw = (() => {
     money: '#ffca28',
     broken: '#ef5350',
   };
+  // The railroad colours the player may choose: none near the rival's orange.
+  const PLAYER_COLOURS = [
+    { id: 'sky', name: 'Sky', colour: '#4fc3f7' },
+    { id: 'gold', name: 'Gold', colour: '#ffd54f' },
+    { id: 'violet', name: 'Violet', colour: '#b388ff' },
+    { id: 'rose', name: 'Rose', colour: '#f48fb1' },
+    { id: 'mint', name: 'Mint', colour: '#69f0ae' },
+    { id: 'silver', name: 'Silver', colour: '#e0e4ec' },
+  ];
+  const STATION_STYLES = ['A', 'B', 'C'];
   const TILE = 32; // pixels a tile on the hidden canvas; the screen scales this up or down
   const MOST_SHARPNESS = 2; // screens sharper than this are drawn at this, to stay smooth
   // Pixels a tile takes on the screen. A new map starts at `start`, big enough for a fingertip;
@@ -66,6 +76,13 @@ const IronwayDraw = (() => {
     let map = null;
     // The camera: which tile (and part of a tile) is at the canvas's top left, and pixels per tile.
     const camera = { x: 0, y: 0, scale: 24 };
+    // The player's choices of look, from Settings: the station design and the railroad's colour.
+    const look = { stationStyle: 'A' };
+
+    function setLook(choices) {
+      if (STATION_STYLES.includes(choices.stationStyle)) look.stationStyle = choices.stationStyle;
+      if (PLAYER_COLOURS.some((each) => each.colour === choices.playerColour)) COLOURS.player = choices.playerColour;
+    }
 
     function farthestOut() {
       // Zoomed out, the map still covers the whole canvas, so nothing past its edges ever shows,
@@ -359,11 +376,136 @@ const IronwayDraw = (() => {
         c.lineTo(mx - dy * reach, my + dx * reach);
         c.stroke();
       }
-      for (const station of state.stations) {
+      for (const station of state.stations) paintStation(c, station, joinsOf(state, station.x, station.y), look.stationStyle);
+    }
+
+    // The three station designs the player picks between in Settings. Each grows as the
+    // station is upgraded: A, a platform and house; B, a round sign; C, a station building.
+    function paintStation(c, station, joins, style) {
+      const has = (id) => (station.upgrades || []).includes(id);
+      const colour = COLOURS[station.owner];
+      const mx = station.x * TILE + TILE / 2;
+      const my = station.y * TILE + TILE / 2;
+      const rect = (x, y, w, h, fill) => { c.fillStyle = fill; c.fillRect(x, y, w, h); };
+      if (style === 'A') {
+        // A platform along the line and a station house beside it, the house always upright.
+        const upright = joins.length > 0 && joins.every(([dx]) => dx === 0);
+        c.save();
+        c.translate(mx, my);
+        const house = (hx, hy) => {
+          rect(hx + 1, hy + 1, 13, 8, 'rgba(0,0,0,0.3)');
+          rect(hx, hy, 13, 8, COLOURS.stationEdge);
+          c.fillStyle = colour;
+          c.beginPath();
+          c.moveTo(hx - 2, hy + 1);
+          c.lineTo(hx + 6.5, hy - 4);
+          c.lineTo(hx + 15, hy + 1);
+          c.fill();
+          rect(hx + 5, hy + 3, 3, 5, '#263238');
+          rect(hx + 1.5, hy + 2, 2.5, 2.5, '#ffe082');
+          rect(hx + 9, hy + 2, 2.5, 2.5, '#ffe082');
+        };
+        if (upright) {
+          rect(-16, -16, 9, 32, 'rgba(201, 204, 214, 0.55)');
+          rect(7, -16, 9, 32, 'rgba(201, 204, 214, 0.55)');
+          rect(-14, -15, 6, 30, '#c9ccd6'); // platform
+          rect(-9.5, -15, 1.5, 30, COLOURS.stationEdge);
+          if (has('loading')) rect(-14, -13, 4, 26, colour);
+          house(7, -3);
+          if (has('warehouse')) { rect(8, 8, 7, 7, '#8d6e63'); rect(10, 11, 3, 4, '#5d4037'); }
+          if (has('depot')) { rect(8, -14, 7, 7, '#546e7a'); rect(12, -17, 2, 3, '#37474f'); rect(9, -11, 5, 4, '#263238'); }
+          if (has('reach')) { rect(13.5, -8, 1.5, 6, COLOURS.stationEdge); rect(15, -8, 4, 3, colour); }
+        } else {
+          rect(-16, -16, 32, 9, 'rgba(201, 204, 214, 0.55)');
+          rect(-16, 7, 32, 9, 'rgba(201, 204, 214, 0.55)');
+          rect(-15, 8, 30, 6, '#c9ccd6'); // platform
+          rect(-15, 8, 30, 1.5, COLOURS.stationEdge);
+          if (has('loading')) rect(-13, 10, 26, 4, colour);
+          house(-6.5, -15);
+          if (has('warehouse')) { rect(-16, -14, 7, 7, '#8d6e63'); rect(-14, -11, 3, 4, '#5d4037'); }
+          if (has('depot')) { rect(9, -14, 7, 7, '#546e7a'); rect(13, -17, 2, 3, '#37474f'); rect(10, -11, 5, 4, '#263238'); }
+          if (has('reach')) { rect(-0.75, -22, 1.5, 6, COLOURS.stationEdge); rect(0.75, -22, 4, 3, colour); }
+        }
+        c.restore();
+        return;
+      }
+      if (style === 'B') {
+        // A round sign in the company's colour, with a dot round it for each upgrade.
+        c.fillStyle = 'rgba(0,0,0,0.35)';
+        c.beginPath();
+        c.arc(mx + 1, my + 2, 11, 0, Math.PI * 2);
+        c.fill();
         c.fillStyle = COLOURS.stationEdge;
-        c.fillRect(station.x * TILE + 4, station.y * TILE + 4, TILE - 8, TILE - 8);
-        c.fillStyle = COLOURS[station.owner];
-        c.fillRect(station.x * TILE + 8, station.y * TILE + 8, TILE - 16, TILE - 16);
+        c.beginPath();
+        c.arc(mx, my, 11, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = colour;
+        c.beginPath();
+        c.arc(mx, my, 8.5, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = COLOURS.stationEdge;
+        c.beginPath();
+        c.arc(mx, my, 4.5, 0, Math.PI * 2);
+        c.fill();
+        rect(mx - 11, my - 2.5, 22, 5, COLOURS.trackBed);
+        rect(mx - 10, my - 1.5, 20, 3, COLOURS.stationEdge);
+        const pips = [['warehouse', '#a1887f'], ['loading', '#ffca28'], ['depot', '#90a4ae'], ['reach', colour]];
+        pips.forEach(([id, fill], i) => {
+          if (!has(id)) return;
+          const angle = -Math.PI / 4 + (i * Math.PI) / 2;
+          const px = mx + Math.cos(angle) * 13.5;
+          const py = my + Math.sin(angle) * 13.5;
+          c.fillStyle = COLOURS.trackBed;
+          c.beginPath();
+          c.arc(px, py, 3.5, 0, Math.PI * 2);
+          c.fill();
+          c.fillStyle = fill;
+          c.beginPath();
+          c.arc(px, py, 2.5, 0, Math.PI * 2);
+          c.fill();
+        });
+        return;
+      }
+      // Style C: a station building that grows wings, a canopy, a shed and a clock tower.
+      const left = mx - 16;
+      const top = my - 16;
+      rect(left + 3, top + 9, 28, 21, 'rgba(0,0,0,0.3)');
+      if (has('warehouse')) {
+        rect(left + 0, top + 12, 9, 15, '#8d6e63');
+        rect(left + 2, top + 18, 5, 9, '#5d4037');
+      }
+      if (has('depot')) {
+        rect(left + 23, top + 12, 9, 15, '#607d8b');
+        rect(left + 27, top + 6, 3, 6, '#37474f');
+        rect(left + 24, top + 18, 7, 9, '#263238');
+      }
+      rect(left + 7, top + 11, 18, 16, '#e8e2d0'); // the main building
+      c.fillStyle = colour;
+      c.beginPath();
+      c.moveTo(left + 5, top + 12);
+      c.lineTo(left + 16, top + 4);
+      c.lineTo(left + 27, top + 12);
+      c.fill();
+      rect(left + 14, top + 19, 4, 8, '#263238');
+      rect(left + 9, top + 15, 3, 3, '#ffe082');
+      rect(left + 20, top + 15, 3, 3, '#ffe082');
+      if (has('loading')) {
+        rect(left + 4, top + 26, 24, 3, colour);
+        rect(left + 5, top + 29, 1.5, 2, '#263238');
+        rect(left + 25.5, top + 29, 1.5, 2, '#263238');
+      }
+      if (has('reach')) {
+        rect(left + 13, top - 2, 6, 8, '#e8e2d0');
+        c.fillStyle = colour;
+        c.beginPath();
+        c.moveTo(left + 12, top - 1);
+        c.lineTo(left + 16, top - 6);
+        c.lineTo(left + 20, top - 1);
+        c.fill();
+        c.fillStyle = COLOURS.trackBed;
+        c.beginPath();
+        c.arc(left + 16, top + 2.5, 1.8, 0, Math.PI * 2);
+        c.fill();
       }
     }
 
@@ -626,8 +768,8 @@ const IronwayDraw = (() => {
     }
 
     fit();
-    return { fit, paintLand, draw, toMap, panBy, zoomAt, centreOn, FLASH_SECONDS };
+    return { fit, paintLand, draw, toMap, panBy, zoomAt, centreOn, setLook, FLASH_SECONDS };
   }
 
-  return { createView, COLOURS };
+  return { createView, COLOURS, PLAYER_COLOURS, STATION_STYLES };
 })();
