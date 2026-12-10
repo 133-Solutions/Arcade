@@ -369,7 +369,7 @@ const IronwayGame = (() => {
     createGame, seedFromText, step, pause, resume, setSpeed,
     planTrack: Track.planTrack, buildTrack: Track.buildTrack,
     stationPreview: Track.stationPreview, buildStation: Track.buildStation, shortestPath: Track.shortestPath,
-    upgradeStation, connectStations,
+    upgradeStation, connectStations, routeTrack: Track.routeTrack, WAYS: Track.WAYS, joins: Track.joins,
     planRemoval: Track.planRemoval, removeTrack: Track.removeTrack,
     buyTrain: Trains.buyTrain, sellTrain: Trains.sellTrain, replaceTrain: Trains.replaceTrain,
     serviceTrain, setStops: Trains.setStops, stopsProblem: Trains.stopsProblem,

@@ -332,10 +332,12 @@ const IronwayTrains = (() => {
     train.along = 0;
   }
 
-  // How many days a train takes to cross onto a tile.
-  function daysToCross(state, train, tile) {
+  // How many days a train takes to cross from one tile onto the next. A diagonal is longer.
+  function daysToCross(state, train, from, tile) {
     const slow = state.map.terrain[tile] === 'hill' ? HILL_SLOWDOWN : 1;
-    return slow / modelById(train.model).speed;
+    const { width } = state.map;
+    const diagonal = from % width !== tile % width && Math.floor(from / width) !== Math.floor(tile / width);
+    return (slow * (diagonal ? Track.DIAGONAL_LENGTH : 1)) / modelById(train.model).speed;
   }
 
   // Moves one train forward by `days`. Changes the state it is given.
@@ -363,7 +365,7 @@ const IronwayTrains = (() => {
       } else if (train.at >= train.path.length - 1) {
         arrive(state, train, events); // already there, which only a one-tile leg could cause
       } else {
-        const crossing = daysToCross(state, train, train.path[train.at + 1]);
+        const crossing = daysToCross(state, train, train.path[train.at], train.path[train.at + 1]);
         const toGo = (1 - train.along) * crossing;
         if (left >= toGo - 1e-9) {
           left -= Math.min(left, toGo);

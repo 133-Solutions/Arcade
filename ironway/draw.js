@@ -135,6 +135,14 @@ const IronwayDraw = (() => {
 
     // ---- The hidden canvas: land, places, track and stations. ----
 
+    // A tile's own steady dice, so its texture is the same every time it is painted.
+    function speck(x, y, n) {
+      let h = (x * 374761393 + y * 668265263 + n * 2147483647) | 0;
+      h = (h ^ (h >>> 13)) * 1274126177;
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    }
+    const terrainOf = (x, y) => (x >= 0 && y >= 0 && x < map.width && y < map.height ? map.terrain[y * map.width + x] : null);
+
     function paintTerrain(x, y, terrain) {
       const left = x * TILE;
       const top = y * TILE;
@@ -142,26 +150,58 @@ const IronwayDraw = (() => {
       if (terrain === 'river') {
         c.fillStyle = COLOURS.river;
         c.fillRect(left, top, TILE, TILE);
-        c.fillStyle = COLOURS.riverMark;
-        c.fillRect(left + 5, top + 9, 10, 3);
-        c.fillRect(left + 17, top + 20, 10, 3);
+        // Shallows along the banks, so the river has soft edges.
+        c.fillStyle = 'rgba(120, 180, 235, 0.35)';
+        if (terrainOf(x, y - 1) !== 'river') c.fillRect(left, top, TILE, 4);
+        if (terrainOf(x, y + 1) !== 'river') c.fillRect(left, top + TILE - 4, TILE, 4);
+        if (terrainOf(x - 1, y) !== 'river') c.fillRect(left, top, 4, TILE);
+        if (terrainOf(x + 1, y) !== 'river') c.fillRect(left + TILE - 4, top, 4, TILE);
+        // Ripples: short curved strokes rather than blocks.
+        c.strokeStyle = COLOURS.riverMark;
+        c.lineWidth = 2;
+        c.lineCap = 'round';
+        for (const [dx, dy] of [[6 + speck(x, y, 1) * 6, 10], [16 + speck(x, y, 2) * 6, 22]]) {
+          c.beginPath();
+          c.moveTo(left + dx, top + dy);
+          c.quadraticCurveTo(left + dx + 4, top + dy - 3, left + dx + 8, top + dy);
+          c.stroke();
+        }
         return;
       }
       if (terrain === 'hill') {
         c.fillStyle = COLOURS.hill;
         c.fillRect(left, top, TILE, TILE);
+        // A sunlit face and a shaded face, so the hill reads as a rise.
         c.fillStyle = COLOURS.hillMark;
         c.beginPath();
-        c.moveTo(left + 5, top + 25);
+        c.moveTo(left + 4, top + 26);
         c.lineTo(left + 14, top + 8);
-        c.lineTo(left + 20, top + 18);
-        c.lineTo(left + 23, top + 13);
-        c.lineTo(left + 28, top + 25);
+        c.lineTo(left + 17, top + 26);
+        c.fill();
+        c.fillStyle = '#6b6248';
+        c.beginPath();
+        c.moveTo(left + 14, top + 8);
+        c.lineTo(left + 28, top + 26);
+        c.lineTo(left + 17, top + 26);
+        c.fill();
+        c.fillStyle = '#b3a882';
+        c.beginPath();
+        c.moveTo(left + 21, top + 14);
+        c.lineTo(left + 24, top + 10);
+        c.lineTo(left + 27, top + 14);
         c.fill();
         return;
       }
       c.fillStyle = (x + y) % 2 === 0 ? COLOURS.flat : COLOURS.flatAlt;
       c.fillRect(left, top, TILE, TILE);
+      // A few tufts of grass, placed by the tile's own dice.
+      for (let n = 0; n < 4; n += 1) {
+        const tx = left + 3 + speck(x, y, n * 2) * (TILE - 8);
+        const ty = top + 3 + speck(x, y, n * 2 + 1) * (TILE - 8);
+        c.fillStyle = n % 2 === 0 ? 'rgba(20, 60, 35, 0.35)' : 'rgba(150, 200, 120, 0.25)';
+        c.fillRect(tx, ty, 1.5, 3);
+        c.fillRect(tx + 2, ty + 1, 1.5, 2);
+      }
     }
 
     // Each kind of place has its own simple shape, so it reads without a label.
@@ -223,45 +263,101 @@ const IronwayDraw = (() => {
       }
     }
 
-    function paintTrack(state) {
-      const c = landContext;
-      const owner = (x, y) => (x < map.width && y < map.height ? state.track[y * map.width + x] : null);
-      const middle = (n) => n * TILE + TILE / 2;
-      // Bridges first, under the rails.
-      for (let y = 0; y < map.height; y += 1) {
-        for (let x = 0; x < map.width; x += 1) {
-          if (owner(x, y) && map.terrain[y * map.width + x] === 'river') {
-            c.fillStyle = COLOURS.bridge;
-            c.fillRect(x * TILE + 3, y * TILE + 3, TILE - 6, TILE - 6);
-          }
+    // Which ways a tile's track leaves it, as [x, y] steps. The rules decide what is joined.
+    function joinsOf(state, x, y) {
+      const company = state.track[y * map.width + x];
+      return IronwayGame.WAYS.filter((way) => IronwayGame.joins(state, x, y, way.x, way.y, company))
+        .map((way) => [way.x, way.y]);
+    }
+
+    // Track on one tile: from the middle out to each join, or, with exactly two joins,
+    // one smooth curve from edge to edge.
+    function trackPath(c, x, y, joins) {
+      const mx = x * TILE + TILE / 2;
+      const my = y * TILE + TILE / 2;
+      const edge = ([dx, dy]) => [mx + (dx * TILE) / 2, my + (dy * TILE) / 2];
+      c.beginPath();
+      if (joins.length === 2) {
+        const [ax, ay] = edge(joins[0]);
+        const [bx, by] = edge(joins[1]);
+        c.moveTo(ax, ay);
+        c.quadraticCurveTo(mx, my, bx, by);
+      } else {
+        for (const join of joins) {
+          const [ex, ey] = edge(join);
+          c.moveTo(mx, my);
+          c.lineTo(ex, ey);
         }
       }
-      // Each tile's track runs to the track of the same company on the tiles beside it.
-      // A dark bed goes down first, then the company's colour on top.
-      for (const [width, colourOf] of [[11, () => COLOURS.trackBed], [5, (company) => COLOURS[company]]]) {
-        c.lineWidth = width;
-        c.lineCap = 'round';
-        for (let y = 0; y < map.height; y += 1) {
-          for (let x = 0; x < map.width; x += 1) {
-            const company = owner(x, y);
-            if (!company) continue;
-            c.strokeStyle = colourOf(company);
-            c.fillStyle = colourOf(company);
-            c.beginPath();
-            c.arc(middle(x), middle(y), width / 2, 0, Math.PI * 2); // so a lone tile still shows, as a dot
-            c.fill();
-            c.beginPath();
-            if (owner(x + 1, y) === company) {
-              c.moveTo(middle(x), middle(y));
-              c.lineTo(middle(x + 1), middle(y));
-            }
-            if (owner(x, y + 1) === company) {
-              c.moveTo(middle(x), middle(y));
-              c.lineTo(middle(x), middle(y + 1));
-            }
-            c.stroke();
-          }
+    }
+
+    function paintTrack(state) {
+      const c = landContext;
+      const tiles = [];
+      for (let y = 0; y < map.height; y += 1) {
+        for (let x = 0; x < map.width; x += 1) {
+          const company = state.track[y * map.width + x];
+          if (company) tiles.push({ x, y, company, joins: joinsOf(state, x, y) });
         }
+      }
+      // Bridges first: a timber deck with a rail along each side.
+      for (const tile of tiles) {
+        if (map.terrain[tile.y * map.width + tile.x] !== 'river') continue;
+        const upright = tile.joins.every(([dx, dy]) => dx === 0 && dy !== 0);
+        c.fillStyle = 'rgba(0, 0, 0, 0.25)';
+        c.fillRect(tile.x * TILE + 4, tile.y * TILE + 5, TILE - 6, TILE - 6);
+        c.fillStyle = COLOURS.bridge;
+        c.fillRect(tile.x * TILE + 3, tile.y * TILE + 3, TILE - 6, TILE - 6);
+        c.fillStyle = '#5d4037';
+        if (upright) {
+          c.fillRect(tile.x * TILE + 3, tile.y * TILE, 2, TILE);
+          c.fillRect(tile.x * TILE + TILE - 5, tile.y * TILE, 2, TILE);
+        } else {
+          c.fillRect(tile.x * TILE, tile.y * TILE + 3, TILE, 2);
+          c.fillRect(tile.x * TILE, tile.y * TILE + TILE - 5, TILE, 2);
+        }
+      }
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      // Ballast, then sleepers across it, then two rails in the company's colour.
+      const layers = [
+        { width: 13, colour: () => COLOURS.trackBed },
+        { width: 11, colour: () => '#5a4a3a', dash: [2.5, 3.5], cap: 'butt' },
+        { width: 7, colour: (company) => COLOURS[company] },
+        { width: 3.5, colour: () => COLOURS.trackBed },
+      ];
+      for (const layer of layers) {
+        c.lineWidth = layer.width;
+        c.lineCap = layer.cap || 'round';
+        c.setLineDash(layer.dash || []);
+        for (const tile of tiles) {
+          c.strokeStyle = layer.colour(tile.company);
+          if (tile.joins.length === 0) {
+            c.fillStyle = layer.colour(tile.company);
+            c.beginPath();
+            c.arc(tile.x * TILE + TILE / 2, tile.y * TILE + TILE / 2, layer.width / 2, 0, Math.PI * 2);
+            if (!layer.dash) c.fill();
+            continue;
+          }
+          trackPath(c, tile.x, tile.y, tile.joins);
+          c.stroke();
+        }
+      }
+      c.setLineDash([]);
+      // A buffer stop where a line ends.
+      for (const tile of tiles) {
+        if (tile.joins.length !== 1) continue;
+        const [dx, dy] = tile.joins[0];
+        const mx = tile.x * TILE + TILE / 2 - dx * 3;
+        const my = tile.y * TILE + TILE / 2 - dy * 3;
+        c.strokeStyle = '#ef5350';
+        c.lineWidth = 3;
+        c.lineCap = 'butt';
+        c.beginPath();
+        const reach = dx !== 0 && dy !== 0 ? 4.5 : 6; // across the line, the same length either way
+        c.moveTo(mx + dy * reach, my - dx * reach);
+        c.lineTo(mx - dy * reach, my + dx * reach);
+        c.stroke();
       }
       for (const station of state.stations) {
         c.fillStyle = COLOURS.stationEdge;
@@ -323,19 +419,36 @@ const IronwayDraw = (() => {
       const where = IronwayGame.trainPosition(state, train);
       const x = acrossOf(where.x + 0.5);
       const y = downOf(where.y + 0.5);
-      // It points along the track: sideways unless its next tile is above or below.
+      // It turns to point along the track, diagonals included.
+      const from = train.path[train.at];
       const next = train.path[Math.min(train.at + 1, train.path.length - 1)];
-      const upright = Math.abs(next - train.path[train.at]) === map.width;
-      const long = camera.scale * 0.74;
-      const short = camera.scale * 0.46;
-      const width = upright ? short : long;
-      const height = upright ? long : short;
+      const angle = Math.atan2(Math.floor(next / map.width) - Math.floor(from / map.width), (next % map.width) - (from % map.width));
+      const long = camera.scale * 0.8;
+      const short = camera.scale * 0.42;
+      const height = short;
+      context.save();
+      context.translate(x, y);
+      context.rotate(angle);
+      const box = (bx, by, bw, bh, r) => {
+        context.beginPath();
+        if (context.roundRect) context.roundRect(bx, by, bw, bh, r);
+        else context.rect(bx, by, bw, bh); // older browsers: square corners
+        context.fill();
+      };
+      context.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      box(-long / 2 + 1.5, -short / 2 + 2.5, long, short, short * 0.3);
       context.fillStyle = COLOURS.trackBed;
-      context.fillRect(x - width / 2 - 1.5, y - height / 2 - 1.5, width + 3, height + 3);
+      box(-long / 2 - 1.5, -short / 2 - 1.5, long + 3, short + 3, short * 0.35);
+      // The tender behind, then the engine with a coloured band and a dark cab window at the front.
       context.fillStyle = COLOURS.train;
-      context.fillRect(x - width / 2, y - height / 2, width, height);
+      box(-long / 2, -short / 2, long * 0.34, short, short * 0.25);
+      box(-long / 2 + long * 0.38, -short / 2, long * 0.62, short, short * 0.3);
       context.fillStyle = COLOURS[train.owner];
-      context.fillRect(x - width / 4, y - height / 4, width / 2, height / 2);
+      context.fillRect(-long / 2 + long * 0.38, -short * 0.17, long * 0.62, short * 0.34);
+      context.fillRect(-long / 2 + long * 0.06, -short * 0.17, long * 0.22, short * 0.34);
+      context.fillStyle = COLOURS.trackBed;
+      context.fillRect(long * 0.28, -short * 0.32, long * 0.12, short * 0.64);
+      context.restore();
       if (chosen) {
         context.strokeStyle = COLOURS.outline;
         context.lineWidth = 2;
@@ -384,6 +497,21 @@ const IronwayDraw = (() => {
           context.fillRect(acrossOf(tile.x) + inset, downOf(tile.y) + inset,
             camera.scale - inset * 2, camera.scale - inset * 2);
         });
+        // The line itself, tile to tile, so its straight and diagonal runs show as it will be laid.
+        if (!showing.plan.removing && showing.plan.tiles.length > 1) {
+          context.strokeStyle = COLOURS.trackBed;
+          context.lineWidth = Math.max(3, camera.scale * 0.12);
+          context.lineCap = 'round';
+          context.lineJoin = 'round';
+          context.beginPath();
+          showing.plan.tiles.forEach((tile, i) => {
+            const px = acrossOf(tile.x + 0.5);
+            const py = downOf(tile.y + 0.5);
+            if (i === 0) context.moveTo(px, py);
+            else context.lineTo(px, py);
+          });
+          context.stroke();
+        }
       }
       if (showing.catchment) {
         const { left, top, right, bottom } = showing.catchment;

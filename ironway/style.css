@@ -210,6 +210,25 @@ canvas {
 }
 
 .alerts-badge svg { width: 1.35rem; height: 1.35rem; }
+
+/* The Track tool's switch between right-angle turns and diagonals, over the map's top left. */
+.angles {
+  position: absolute;
+  top: 1.25rem; /* clear of the race bar's tap area */
+  left: max(0.5rem, env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 2.75rem;
+  padding: 0 0.85rem 0 0.7rem;
+  border-radius: 1.375rem;
+  background: rgba(35, 39, 51, 0.9);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.angles svg { width: 1.2rem; height: 1.2rem; stroke: currentColor; }
+.angles[aria-pressed="true"] { color: var(--accent, #4fc3f7); }
 .alerts-badge.unread { color: var(--text); }
 
 .alerts-badge .count {

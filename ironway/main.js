@@ -20,7 +20,7 @@
   };
   // The Track tool's four ways of working, and what each one's empty panel says.
   const TRACK_MODES = [
-    { id: 'straight', name: 'Straight', hint: 'Drag to plan a straight line. To turn a corner, drag again from the end of the line.' },
+    { id: 'route', name: 'Route', hint: 'Drag from where the line starts to where it goes. It runs in straight lines with right-angle turns, or diagonals too (the switch at the top of the map picks which), finds its way round towns, and follows your finger until you let go. Drag again from its end to carry it on. Track leaves a station straight.' },
     { id: 'freehand', name: 'Freehand', hint: 'Drag across the map to plan a line that follows your finger.' },
     { id: 'connect', name: 'Connect', hint: 'Tap two of your stations to plan the cheapest line between them.' },
     { id: 'remove', name: 'Remove', hint: 'Drag over your own track to take it up. You get back half of what it cost.' },
@@ -45,10 +45,16 @@
   let game = null;
   let tool = 'look';
   let chosen = null; // what Look mode is showing: { kind: 'station' | 'train' | 'place', id }
-  let trackMode = 'straight'; // Track mode: 'straight', 'freehand', 'connect' or 'remove'
+  let trackMode = 'route'; // Track mode: 'route', 'freehand', 'connect' or 'remove'
   let plan = []; // Track mode: the tiles of the line being planned, in order
   let planBeforeStroke = []; // the plan as it was when the current drag began
-  let strokeBase = []; // Straight: the plan the current drag's straight run is added to
+  let strokeBase = []; // Route: the plan the current drag's route is added to
+  let strokeHeading = null; // Route: the way the finger first went from the start, as a step such as { x: 1, y: -1 }
+  // Route: whether lines may run diagonally, or only in right angles. Remembered for next time.
+  const ANGLES_KEY = 'ironway-angles';
+  let diagonals = false;
+  try { diagonals = window.localStorage.getItem(ANGLES_KEY) === 'diagonals'; } catch (error) { /* no storage: right angles */ }
+  let routedTo = null; // Route: the tile the current route was worked out for, so it isn't redone
   let joining = null; // Connect: the first station tapped, until the second is
   let removal = []; // Remove: the tiles of track chosen to take up
   let removalBeforeStroke = [];
@@ -294,7 +300,7 @@
     newGameAsked = false;
     editing = null;
     alertsOpen = false;
-    if (trackMode === 'connect' && game && !Game.isUnlocked(game, 'connect')) trackMode = 'straight';
+    if (trackMode === 'connect' && game && !Game.isUnlocked(game, 'connect')) trackMode = 'route';
     // A building tool starts folded down to a slim strip, so the map keeps the screen;
     // the panel opens by itself once there is something to show, or with a tap on the strip.
     setSheet(['track', 'station', 'train'].includes(next) ? 'collapsed' : 'half');
@@ -326,17 +332,32 @@
     }
   }
 
-  // Straight mode: the plan is what it was when the drag began, plus one straight run from
-  // there along whichever way the finger has moved further, so a wobble adds no steps.
-  function straightenPlan(at) {
-    plan = strokeBase.slice();
-    const anchor = plan[plan.length - 1];
-    const across = at.x - anchor.x;
-    const down = at.y - anchor.y;
+  // Route mode: the plan is what it was when the drag began, plus a route from its end to the
+  // finger, in straight runs and right-angle turns, worked out again whenever the finger moves to
+  // another tile. It leaves the start the way the finger first went, so up and over goes up first.
+  // Over a town or the rival's track there is no route, and the last one stays.
+  function routePlan(at) {
+    const anchor = strokeBase[strokeBase.length - 1];
     const within = (value, most) => Math.max(0, Math.min(most, value));
-    extendPlan(Math.abs(across) >= Math.abs(down)
-      ? { x: within(at.x, game.map.width - 1), y: anchor.y }
-      : { x: anchor.x, y: within(at.y, game.map.height - 1) });
+    const to = { x: within(at.x, game.map.width - 1), y: within(at.y, game.map.height - 1) };
+    if (strokeHeading === null && (to.x !== anchor.x || to.y !== anchor.y)) {
+      const across = to.x - anchor.x;
+      const down = to.y - anchor.y;
+      if (diagonals) {
+        // The nearest of the eight ways: a part well under half the other counts as straight.
+        const most = Math.max(Math.abs(across), Math.abs(down));
+        const part = (value) => (Math.abs(value) >= most * 0.41 ? Math.sign(value) : 0);
+        strokeHeading = { x: part(across), y: part(down) };
+      } else {
+        strokeHeading = Math.abs(across) >= Math.abs(down) ? { x: Math.sign(across), y: 0 } : { x: 0, y: Math.sign(down) };
+      }
+    }
+    if (routedTo && routedTo.x === to.x && routedTo.y === to.y) return;
+    routedTo = to;
+    const found = Game.routeTrack(game, anchor, to, 'player', strokeHeading, diagonals);
+    if (!found.ok) return;
+    const routed = strokeBase.concat(found.tiles.slice(1));
+    if (routed.length <= LONGEST_PLAN) plan = routed;
   }
 
   // Remove mode: adds the player's track between the last tile the drag passed and `at`.
@@ -356,7 +377,7 @@
 
   function moveLine(at, byFinger) {
     if (trackMode === 'remove') chooseForRemoval(at);
-    else if (trackMode === 'straight') straightenPlan(at);
+    else if (trackMode === 'route') routePlan(at);
     else extendPlan(at);
     // Under a finger the magnifier follows the end of the line (or, taking track up, the finger).
     const end = trackMode === 'remove' ? at : plan[plan.length - 1] || at;
@@ -378,6 +399,8 @@
     const joinsOn = last && Math.abs(last.x - at.x) + Math.abs(last.y - at.y) <= 1;
     if (!joinsOn) plan = [{ x: at.x, y: at.y }]; // a drag from somewhere new starts a new line
     strokeBase = plan.slice();
+    strokeHeading = null;
+    routedTo = null;
     moveLine(at, byFinger);
   }
 
@@ -848,8 +871,18 @@
   }
 
   let panelShown = null;
+  // The switch over the map, shown while the Track tool is routing lines.
+  function refreshAngles() {
+    const button = byId('angles');
+    button.hidden = !(game && tool === 'track' && trackMode === 'route' && game.phase === 'playing');
+    button.setAttribute('aria-pressed', String(diagonals));
+    byId('angles-name').textContent = diagonals ? 'Diagonals' : 'Right angles';
+    byId('angles-shape').setAttribute('d', diagonals ? 'M5 19l6-6V5h8' : 'M5 19V7h14');
+  }
+
   function refreshPanel() {
     panelAge = 0;
+    refreshAngles();
     const html = panelHtml();
     if (html === panelShown) return;
     panelShown = html;
@@ -911,6 +944,13 @@
   });
 
   byId('alerts').addEventListener('click', openAlerts);
+  byId('angles').addEventListener('click', () => {
+    diagonals = !diagonals;
+    try { window.localStorage.setItem(ANGLES_KEY, diagonals ? 'diagonals' : 'right'); } catch (error) { /* plays on */ }
+    routedTo = null;
+    refreshAngles();
+    say(diagonals ? 'Lines can run diagonally.' : 'Lines turn at right angles only.');
+  });
   byId('race').addEventListener('click', () => {
     if (game && game.phase === 'playing') setTool('money');
   });
@@ -1250,7 +1290,7 @@
     modelId = null;
     alerts = [];
     unread = 0;
-    trackMode = 'straight';
+    trackMode = 'route';
     loupe = null;
     byId('says').hidden = true;
     said = null;
