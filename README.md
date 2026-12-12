@@ -4,7 +4,9 @@ Small browser games, built one pull request at a time. The first is BlockBreak, 
 
 The second is Ironway, a railroad business game: lay track across hills and rivers, run trains between towns, farms, mines, mills and steelworks, and build a company worth $1,000,000 within ten years, before the rival railroad does. Trains can be serviced so they don't break down, stations can be upgraded, and track can be drawn straight, planned automatically between two stations, or taken up again. It has sound effects, with a mute button.
 
-It's plain HTML, CSS and JavaScript with no build step, so it will run by opening `index.html`. Each game lives in its own folder (`blockbreak/` and `ironway/`).
+The third is Clean Pass, a study game for the Certified Welding Inspector exam: each run is a weld pass of twelve questions, a miss leaves a flaw to repair before inspection, and a run is accepted at 72%. Questions you get right come back after 1, 3, 7, 14 and 30 days, and misses come back the same day. It has a timed mock exam, drills by topic and a report of weak spots, with progress kept on your device. The questions are original study material, not real exam questions.
+
+It's plain HTML, CSS and JavaScript with no build step, so it will run by opening `index.html`. Each game lives in its own folder (`blockbreak/`, `ironway/` and `cleanpass/`).
 
 ## Running the tests
 

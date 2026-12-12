@@ -71,3 +71,14 @@ h1 {
     linear-gradient(#7d7355, #7d7355) 8% 12% / 26% 22% no-repeat,
     #3f7652;
 }
+
+/* Clean Pass's picture: two steel plates, a weld bead part way along the joint, and the arc at its end. */
+.tile-art-cleanpass {
+  background:
+    radial-gradient(circle, #ffffff 0 16%, #9be0ff 28%, transparent 62%) 62% 50% / 30% 46% no-repeat,
+    linear-gradient(#ff8a65, #c9a184) 0 50% / 62% 12% no-repeat,
+    linear-gradient(#1b1f24, #1b1f24) center 50% / 100% 8% no-repeat,
+    linear-gradient(#7d8894, #4c5660) center 24% / 100% 30% no-repeat,
+    linear-gradient(#7d8894, #4c5660) center 76% / 100% 30% no-repeat,
+    var(--bg);
+}
