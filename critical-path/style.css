@@ -226,6 +226,8 @@ html, body {
   cursor: pointer;
 }
 
+/* Above the front page, so sound can be switched off before the first job. */
+.mute { z-index: 2; }
 .pause { left: calc(env(safe-area-inset-left, 0px) + 0.6rem); }
 .mute { right: calc(env(safe-area-inset-right, 0px) + 0.6rem); }
 

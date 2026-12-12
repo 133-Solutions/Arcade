@@ -850,7 +850,10 @@ const CriticalPathDraw = (() => {
         now.cameraY + Math.sin(VIEW.pitch) * distance + Math.sin(now.time * 93) * rattle,
         Math.cos(yaw) * Math.cos(VIEW.pitch) * distance,
       );
-      camera.lookAt(0, now.cameraY, 0);
+      // Look a little above the top floor, so the work sits lower on a tall screen, nearer the thumb.
+      const lift = distance * tan * 0.3;
+      camera.position.y += lift;
+      camera.lookAt(0, now.cameraY + lift, 0);
       sun.position.set(-34, now.cameraY + 70, 46);
       sun.target.position.set(0, now.cameraY, 0);
 
