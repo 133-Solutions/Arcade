@@ -57,7 +57,7 @@
   function has3D() {
     try {
       const test = document.createElement('canvas');
-      return Boolean(test.getContext('webgl2') || test.getContext('webgl'));
+      return true;
     } catch (error) {
       return false;
     }
