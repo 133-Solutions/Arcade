@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Critical Path</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="sky" id="sky"></div>
+  <canvas id="game" aria-label="Critical Path building site"></canvas>
+
+  <!-- What you see while building: drawn flat over the 3D site. -->
+  <div class="hud" id="hud" hidden>
+    <div class="hud-top">
+      <div class="hud-score">
+        <span class="score" id="score">0</span>
+        <span class="streak" id="streak" hidden></span>
+      </div>
+      <div class="hud-floor">
+        <span id="floor"></span>
+        <span class="tags" id="tags" hidden aria-label="Red tags"><i></i><i></i><i></i></span>
+      </div>
+    </div>
+    <div class="timer" id="timer" hidden></div>
+    <div class="width" aria-hidden="true"><div class="width-left" id="width"></div></div>
+    <div class="load" id="load"></div>
+    <div class="chips" id="chips"></div>
+    <div class="stamp" id="stamp" hidden></div>
+    <div class="banner" id="banner" hidden></div>
+  </div>
+
+  <button class="round pause" id="pause" type="button" aria-label="Pause" hidden><span class="pause-bars" aria-hidden="true"></span></button>
+  <button class="round mute" id="mute" type="button" aria-label="Sound">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>
+      <path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      <path class="slash" d="M16 9l5 6M21 9l-5 6" fill="none" stroke="#ff8273" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <button class="drop" id="drop" type="button" hidden>Drop</button>
+
+  <!-- The front page: the jobs, the other ways to play, the yard and the trailer. -->
+  <div class="panel" id="menu" hidden>
+    <a class="back" href="../index.html">Arcade</a>
+    <h1>Critical Path</h1>
+    <p class="lede">Tap to drop each floor. Land it square to stay on schedule.</p>
+    <p class="hats-total" id="hats-total"></p>
+    <ol class="jobs" id="jobs"></ol>
+    <div class="modes" id="modes"></div>
+    <div class="places">
+      <button class="quiet" id="open-yard" type="button">Company yard</button>
+      <button class="quiet" id="open-trailer" type="button">Site trailer</button>
+    </div>
+  </div>
+
+  <div class="panel" id="trailer" hidden>
+    <button class="back" id="trailer-back" type="button">Back</button>
+    <h1>Site trailer</h1>
+    <h2>Crane paint</h2>
+    <div class="swatches" id="pick-crane"></div>
+    <h2>Hard hat</h2>
+    <div class="swatches" id="pick-hat"></div>
+    <h2>Building finish</h2>
+    <div class="swatches" id="pick-facade"></div>
+    <h2>Settings</h2>
+    <label class="check"><input type="checkbox" id="low"> Low setting: no shadows, rain or dust, for older phones</label>
+  </div>
+
+  <div class="yard-bar" id="yard" hidden>
+    <button class="back" id="yard-back" type="button">Back</button>
+    <p id="yard-text"></p>
+  </div>
+
+  <div class="overlay" id="overlay" hidden>
+    <div class="card" role="dialog" aria-labelledby="card-title">
+      <p class="card-kicker" id="card-kicker"></p>
+      <h1 id="card-title"></h1>
+      <div class="grade" id="card-grade" hidden></div>
+      <p class="card-hats" id="card-hats" hidden></p>
+      <p id="card-detail"></p>
+      <dl class="list" id="card-list" hidden></dl>
+      <ul class="news" id="card-news" hidden></ul>
+      <p class="share" id="card-share" hidden></p>
+      <button class="big" id="card-main" type="button"></button>
+      <button class="quiet" id="card-second" type="button" hidden></button>
+      <button class="quiet" id="card-third" type="button" hidden></button>
+    </div>
+  </div>
+
+  <script src="three.min.js"></script>
+  <script src="random.js"></script>
+  <script src="rules.js"></script>
+  <script src="progress.js"></script>
+  <script src="textures.js"></script>
+  <script src="draw.js"></script>
+  <script src="controls.js"></script>
+  <script src="sound.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
