@@ -38,13 +38,39 @@
   let view = null;
   const sound = CriticalPathSound.create();
 
+  // No 3D on this device or browser, or the scene failed to start: say so instead of showing an empty page.
+  function cannotStart(why) {
+    el.menu.hidden = false;
+    el.menu.replaceChildren();
+    const back = document.createElement('a');
+    back.className = 'back';
+    back.href = '../index.html';
+    back.textContent = 'Arcade';
+    const title = document.createElement('h1');
+    title.textContent = 'Critical Path';
+    const words = document.createElement('p');
+    words.className = 'lede';
+    words.textContent = why;
+    el.menu.append(back, title, words);
+  }
+
+  function has3D() {
+    try {
+      const test = document.createElement('canvas');
+      return Boolean(test.getContext('webgl2') || test.getContext('webgl'));
+    } catch (error) {
+      return false;
+    }
+  }
+
+  if (!has3D()) {
+    cannotStart('This game needs 3D graphics (WebGL), which this browser or device has switched off or does not have.');
+    return;
+  }
   try {
     view = CriticalPathDraw.createView(el.canvas, el.sky, { look: Progress.look(progress), low: progress.settings.low });
   } catch (error) {
-    // No 3D on this device or browser: say so instead of showing an empty page.
-    el.menu.hidden = false;
-    el.menu.innerHTML = '<a class="back" href="../index.html">Arcade</a><h1>Critical Path</h1>'
-      + '<p class="lede">This game needs 3D graphics (WebGL), which this browser or device has switched off or does not have.</p>';
+    cannotStart(`The building site could not be drawn on this device (${error && error.message ? error.message : 'unknown error'}).`);
     return;
   }
 

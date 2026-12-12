@@ -238,41 +238,9 @@ html, body {
   border-right: 0.3rem solid currentColor;
 }
 
-/* A speaker drawn with borders; a slash across it when muted. */
-.mute::before {
-  content: "";
-  position: absolute;
-  left: 0.75rem;
-  top: 0.95rem;
-  width: 0.45rem;
-  height: 0.85rem;
-  background: currentColor;
-  box-shadow: 0.45rem 0 0 -0.02rem currentColor;
-  clip-path: polygon(0 25%, 45% 25%, 100% -20%, 250% -20%, 250% 120%, 100% 120%, 45% 75%, 0 75%);
-}
-
-.mute::after {
-  content: "";
-  position: absolute;
-  left: 1.7rem;
-  top: 0.95rem;
-  width: 0.45rem;
-  height: 0.85rem;
-  border: 0.16rem solid currentColor;
-  border-left: 0;
-  border-radius: 0 0.6rem 0.6rem 0;
-}
-
-.mute.off::after {
-  left: 0.55rem;
-  top: 1.3rem;
-  width: 1.65rem;
-  height: 0;
-  border: 0;
-  border-top: 0.18rem solid #ff8273;
-  border-radius: 0;
-  transform: rotate(-40deg);
-}
+.mute svg { display: block; margin: 0 auto; }
+.mute .slash, .mute.off .waves { display: none; }
+.mute.off .slash { display: inline; }
 
 /* The thumb's Drop button, a backup to tapping anywhere. */
 .drop {
