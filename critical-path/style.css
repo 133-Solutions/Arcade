@@ -161,7 +161,7 @@ html, body {
 .stamp {
   position: absolute;
   left: 50%;
-  top: 42%;
+  top: 68%; /* over the building, clear of the crane and the next floor */
   padding: 0.25rem 0.9rem;
   border: 0.22rem solid currentColor;
   border-radius: 0.5rem;
