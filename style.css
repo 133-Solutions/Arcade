@@ -71,3 +71,17 @@ h1 {
     linear-gradient(#7d7355, #7d7355) 8% 12% / 26% 22% no-repeat,
     #3f7652;
 }
+
+/* Critical Path: a crane's arm and hook over a stack of floors, against a morning sky. */
+.tile-art-critical-path {
+  background:
+    linear-gradient(#f2b632, #f2b632) 50% 12% / 86% 5% no-repeat,
+    linear-gradient(#f2b632, #f2b632) 86% 0 / 6% 100% no-repeat,
+    linear-gradient(#2a2d36, #2a2d36) 38% 22% / 2% 16% no-repeat,
+    linear-gradient(#b5482f, #b5482f) 34% 38% / 34% 11% no-repeat,
+    linear-gradient(#e9ecef, #e9ecef) 36% 58% / 36% 11% no-repeat,
+    linear-gradient(#9aa3ad, #9aa3ad) 38% 72% / 38% 11% no-repeat,
+    linear-gradient(#5f6b78, #5f6b78) 38% 86% / 40% 11% no-repeat,
+    linear-gradient(#7d7355, #7d7355) center 100% / 100% 6% no-repeat,
+    linear-gradient(#8ec5ee, #f6d9a8);
+}
