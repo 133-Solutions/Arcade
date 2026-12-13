@@ -557,6 +557,37 @@ const IronwayDraw = (() => {
       }
     }
 
+    // The colour of each kind of car, so a glance tells what a train is built to carry.
+    const CAR_COLOURS = { coach: '#e8d9a8', boxcar: '#b8583e', hopper: '#7a6a58', mixed: '#9aa0b4' };
+    const CAR_ORDER = ['coach', 'boxcar', 'hopper', 'mixed']; // from the engine back
+
+    // A train's cars, trailing back along the track behind the engine, one box each.
+    function drawCars(state, train) {
+      const cars = IronwayGame.carsOf(train);
+      const length = 0.42; // in tiles
+      const gap = 0.07;
+      let behind = 0.4 + gap + length / 2; // the engine is 0.8 tiles long
+      for (const kind of CAR_ORDER) {
+        for (let i = 0; i < cars[kind]; i += 1) {
+          const middle = IronwayGame.trainPosition(state, train, behind);
+          const front = IronwayGame.trainPosition(state, train, behind - length / 2);
+          const back = IronwayGame.trainPosition(state, train, behind + length / 2);
+          const angle = Math.atan2(front.y - back.y, front.x - back.x);
+          const long = camera.scale * length;
+          const short = camera.scale * 0.36;
+          context.save();
+          context.translate(acrossOf(middle.x + 0.5), downOf(middle.y + 0.5));
+          if (front.x !== back.x || front.y !== back.y) context.rotate(angle);
+          context.fillStyle = COLOURS.trackBed;
+          context.fillRect(-long / 2 - 1, -short / 2 - 1, long + 2, short + 2);
+          context.fillStyle = CAR_COLOURS[kind];
+          context.fillRect(-long / 2, -short / 2, long, short);
+          context.restore();
+          behind += length + gap;
+        }
+      }
+    }
+
     function drawTrain(state, train, time, chosen) {
       const where = IronwayGame.trainPosition(state, train);
       const x = acrossOf(where.x + 0.5);
@@ -663,6 +694,7 @@ const IronwayDraw = (() => {
         outlineTiles(mark.x, mark.y, mark.x, mark.y, mark.bad ? COLOURS.broken : COLOURS.outline, false);
       }
 
+      for (const train of state.trains) drawCars(state, train); // under every engine
       for (const train of state.trains) drawTrain(state, train, showing.time, train.id === showing.train);
 
       (showing.stops || []).forEach((stop, number) => {

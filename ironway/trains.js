@@ -43,6 +43,98 @@ const IronwayTrains = (() => {
   // stations it passes on the way, loading and unloading there too.
   const CALLS = ['listed', 'every'];
 
+  // Train cars. An engine pulls up to one car for each 10 of its model's capacity (a Tinker 4,
+  // a Brightwater 6, a Stormcrest 9). A Mixed car takes anything; a car built for one kind of
+  // load holds more of it but nothing else. Each car left off makes the train a little faster.
+  // A full train of Mixed cars carries and runs exactly as trains did before there were cars.
+  const CAR_KINDS = {
+    mixed: { name: 'Mixed', carries: ['passengers', 'grain', 'ore', 'food', 'goods'], holds: 10 },
+    coach: { name: 'Coach', carries: ['passengers'], holds: 13 },
+    hopper: { name: 'Hopper', carries: ['grain', 'ore'], holds: 13 },
+    boxcar: { name: 'Boxcar', carries: ['food', 'goods'], holds: 13 },
+  };
+  const CAR_KIND_IDS = ['mixed', 'coach', 'hopper', 'boxcar'];
+  const CAR_UNITS = 10; // capacity per car slot an engine has
+  const SPARE_CAR_SPEEDUP = 0.05; // each empty car slot adds this share to the engine's speed
+  const CAR_PRICE = 500; // adding a car to a running train; a new train comes with its cars
+
+  // How many cars an engine can pull.
+  function carSlots(model) {
+    return Math.max(1, Math.round(model.capacity / CAR_UNITS));
+  }
+
+  // A train's cars as a count of each kind. Trains from before there were cars have a full set of Mixed.
+  function carsOf(train) {
+    const cars = {};
+    for (const kind of CAR_KIND_IDS) cars[kind] = 0;
+    if (train.cars) for (const kind of CAR_KIND_IDS) cars[kind] = train.cars[kind] || 0;
+    else cars.mixed = carSlots(modelById(train.model));
+    return cars;
+  }
+
+  function carCount(cars) {
+    return CAR_KIND_IDS.reduce((sum, kind) => sum + (cars[kind] || 0), 0);
+  }
+
+  // A set of cars an engine can pull: known kinds, whole numbers, one car at least and no more than
+  // it has slots for. Returns a full count of each kind, or null if it won't do.
+  function checkCars(given, model) {
+    if (!given || typeof given !== 'object') return null;
+    const cars = {};
+    for (const kind of Object.keys(given)) if (!CAR_KINDS[kind]) return null;
+    for (const kind of CAR_KIND_IDS) {
+      const count = given[kind] === undefined ? 0 : given[kind];
+      if (!Number.isInteger(count) || count < 0) return null;
+      cars[kind] = count;
+    }
+    const total = carCount(cars);
+    if (total < 1 || total > carSlots(model)) return null;
+    return cars;
+  }
+
+  // The car kind built for a cargo (not Mixed).
+  function carFor(cargo) {
+    return CAR_KIND_IDS.find((kind) => kind !== 'mixed' && CAR_KINDS[kind].carries.includes(cargo));
+  }
+
+  // What a set of cars holds in all.
+  function capacityOf(cars) {
+    return CAR_KIND_IDS.reduce((sum, kind) => sum + (cars[kind] || 0) * CAR_KINDS[kind].holds, 0);
+  }
+
+  // How much more of a cargo a train can take on, given what it carries already. A load goes in
+  // the cars built for it first, and what doesn't fit there goes in the Mixed cars.
+  function roomFor(train, cargo, lots = train.cargo) {
+    const cars = carsOf(train);
+    const held = {};
+    for (const lot of lots) {
+      const kind = carFor(lot.cargo);
+      held[kind] = (held[kind] || 0) + lot.units;
+    }
+    let mixedUsed = 0;
+    for (const kind of Object.keys(held)) mixedUsed += Math.max(0, held[kind] - cars[kind] * CAR_KINDS[kind].holds);
+    const own = carFor(cargo);
+    const ownRoom = Math.max(0, cars[own] * CAR_KINDS[own].holds - (held[own] || 0));
+    return ownRoom + Math.max(0, cars.mixed * CAR_KINDS.mixed.holds - mixedUsed);
+  }
+
+  // Trims a train's load to what its cars hold, keeping the earliest lots first. Changes the train.
+  function fitLoad(train) {
+    const kept = [];
+    for (const lot of train.cargo) {
+      const units = Math.min(lot.units, roomFor(train, lot.cargo, kept));
+      if (units > 0) kept.push({ ...lot, units });
+    }
+    train.cargo = kept;
+  }
+
+  // How fast a train runs: its engine's speed, a little more for each car slot left empty.
+  function speedOf(train) {
+    const model = modelById(train.model);
+    const spare = carSlots(model) - carCount(carsOf(train));
+    return model.speed * (1 + SPARE_CAR_SPEEDUP * Math.max(0, spare));
+  }
+
   function modelById(id) {
     return MODELS.find((model) => model.id === id) || null;
   }
@@ -127,17 +219,33 @@ const IronwayTrains = (() => {
     return train.cargo.reduce((sum, lot) => sum + lot.units, 0);
   }
 
-  // Where a train is on the map, in tiles, part-way between two tiles while it moves.
-  function position(state, train) {
+  // Where a train is on the map, in tiles, part-way between two tiles while it moves. Give
+  // `behind`, a distance in tiles, for a point that far back along the track it came by (where
+  // its cars are); it goes no further back than where this leg began.
+  function position(state, train, behind = 0) {
     const { width } = state.map;
     const spot = (at) => ({ x: at % width, y: Math.floor(at / width) });
     const here = spot(train.path[train.at]);
-    if (train.at >= train.path.length - 1) return here;
-    const ahead = spot(train.path[train.at + 1]);
-    return {
-      x: here.x + (ahead.x - here.x) * train.along,
-      y: here.y + (ahead.y - here.y) * train.along,
-    };
+    let point = here;
+    let at = train.at;
+    if (train.at < train.path.length - 1) {
+      const ahead = spot(train.path[train.at + 1]);
+      point = { x: here.x + (ahead.x - here.x) * train.along, y: here.y + (ahead.y - here.y) * train.along };
+    }
+    let left = behind;
+    while (left > 1e-9) {
+      const back = spot(train.path[at]);
+      const gap = Math.hypot(point.x - back.x, point.y - back.y);
+      if (gap >= left) {
+        const share = left / gap;
+        return { x: point.x + (back.x - point.x) * share, y: point.y + (back.y - point.y) * share };
+      }
+      left -= gap;
+      point = back;
+      if (at === 0) break;
+      at -= 1;
+    }
+    return point;
   }
 
   // Checks a route: two or more of the company's own stations, each joined to the next by its track.
@@ -207,12 +315,10 @@ const IronwayTrains = (() => {
     const choices = Economy.CARGO_TYPES
       .filter((cargo) => station.waiting[cargo] >= 1 && others.some((other) => Economy.accepts(state, other, cargo)))
       .sort((a, b) => worth(b) - worth(a));
-    let room = modelById(train.model).capacity - carried(train);
     for (const cargo of choices) {
-      const units = Math.min(Math.floor(station.waiting[cargo]), room);
+      const units = Math.min(Math.floor(station.waiting[cargo]), roomFor(train, cargo));
       if (units <= 0) continue;
       station.waiting[cargo] -= units;
-      room -= units;
       const lot = train.cargo.find((held) => held.cargo === cargo && held.from === station.id);
       if (lot) lot.units += units;
       else train.cargo.push({ cargo, units, from: station.id, fromX: station.x, fromY: station.y });
@@ -337,7 +443,7 @@ const IronwayTrains = (() => {
     const slow = state.map.terrain[tile] === 'hill' ? HILL_SLOWDOWN : 1;
     const { width } = state.map;
     const diagonal = from % width !== tile % width && Math.floor(from / width) !== Math.floor(tile / width);
-    return (slow * (diagonal ? Track.DIAGONAL_LENGTH : 1)) / modelById(train.model).speed;
+    return (slow * (diagonal ? Track.DIAGONAL_LENGTH : 1)) / speedOf(train);
   }
 
   // Moves one train forward by `days`. Changes the state it is given.
@@ -427,6 +533,8 @@ const IronwayTrains = (() => {
     if (!modelsForSale(state).includes(model)) return State.refuse(state, 'that model is not on sale yet');
     const chosen = settingsFor(settings);
     if (!chosen) return State.refuse(state, 'there is no such route setting');
+    const cars = settings.cars === undefined ? { ...carsOf({ model: model.id }) } : checkCars(settings.cars, model);
+    if (!cars) return State.refuse(state, `a ${model.name} pulls from 1 to ${carSlots(model)} cars`);
     const problem = routeProblem(state, route, companyId, chosen.pattern);
     if (problem) return State.refuse(state, problem);
     if (state.companies[companyId].cash < model.price) return State.refuse(state, 'not enough cash');
@@ -440,6 +548,7 @@ const IronwayTrains = (() => {
       route: route.slice(),
       pattern: chosen.pattern, // 'back' or 'loop'
       calls: chosen.calls, // 'listed' or 'every'
+      cars, // how many of each kind of car it pulls
       calling: false, // standing at a station part-way along a leg
       stop: 0, // which stop on the route it is at or heading for
       heading: 1, // 1 going down the route's list, -1 coming back
@@ -579,7 +688,16 @@ const IronwayTrains = (() => {
     const next = State.clone(state);
     const train = State.trainById(next, trainId);
     const model = newestModel(next);
+    // The new engine keeps the train's cars, and any slots it has to spare get Mixed cars.
+    const cars = carsOf(train);
+    const slots = carSlots(model);
+    while (carCount(cars) > slots) {
+      const kind = CAR_KIND_IDS.slice().reverse().find((each) => cars[each] > 0);
+      cars[kind] -= 1;
+    }
+    cars.mixed += slots - carCount(cars);
     train.model = model.id;
+    train.cars = cars;
     train.name = `${model.name} ${train.id}`;
     train.bought = next.day;
     train.broken = 0;
@@ -588,19 +706,51 @@ const IronwayTrains = (() => {
     train.serviced = null;
     train.coveredUntil = 0;
     train.breakdowns = 0;
-    let room = model.capacity;
-    for (const lot of train.cargo) {
-      lot.units = Math.min(lot.units, room);
-      room -= lot.units;
-    }
-    train.cargo = train.cargo.filter((lot) => lot.units > 0);
+    fitLoad(train);
     next.companies[companyId].cash -= cost;
     return State.done(next, [{
       type: 'trainReplaced', company: companyId, train: trainId, model: model.id, cost,
     }]);
   }
 
+  // Adds one car of a kind to a running train, in a spare slot, for CAR_PRICE.
+  function addCar(state, trainId, kind, companyId = 'player') {
+    if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
+    if (!CAR_KINDS[kind]) return State.refuse(state, 'there is no such car');
+    const old = ownTrain(state, trainId, companyId);
+    if (!old) return State.refuse(state, 'that is not your train');
+    const model = modelById(old.model);
+    if (carCount(carsOf(old)) >= carSlots(model)) return State.refuse(state, `a ${model.name} pulls ${carSlots(model)} cars at most`);
+    if (state.companies[companyId].cash < CAR_PRICE) return State.refuse(state, 'not enough cash');
+    const next = State.clone(state);
+    const train = State.trainById(next, trainId);
+    train.cars = carsOf(train);
+    train.cars[kind] += 1;
+    next.companies[companyId].cash -= CAR_PRICE;
+    return State.done(next, [{ type: 'carAdded', company: companyId, train: trainId, kind, cost: CAR_PRICE }]);
+  }
+
+  // Takes one car of a kind off a running train. Whatever no longer fits is left behind and lost.
+  function removeCar(state, trainId, kind, companyId = 'player') {
+    if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
+    if (!CAR_KINDS[kind]) return State.refuse(state, 'there is no such car');
+    const old = ownTrain(state, trainId, companyId);
+    if (!old) return State.refuse(state, 'that is not your train');
+    const had = carsOf(old);
+    if (had[kind] < 1) return State.refuse(state, `it has no ${CAR_KINDS[kind].name} car`);
+    if (carCount(had) <= 1) return State.refuse(state, 'a train needs at least one car');
+    const next = State.clone(state);
+    const train = State.trainById(next, trainId);
+    train.cars = carsOf(train);
+    train.cars[kind] -= 1;
+    const before = carried(train);
+    fitLoad(train);
+    return State.done(next, [{ type: 'carRemoved', company: companyId, train: trainId, kind, lost: before - carried(train) }]);
+  }
+
   return {
+    CAR_KINDS, CAR_KIND_IDS, CAR_UNITS, CAR_PRICE, SPARE_CAR_SPEEDUP,
+    carSlots, carsOf, carCount, checkCars, capacityOf, roomFor, speedOf, addCar, removeCar,
     MODELS, HILL_SLOWDOWN, STOP_DAYS, AGEING, BREAKDOWN, SERVICE, PATTERNS, CALLS,
     modelById, modelsForSale, newestModel, ageInYears, upkeep, value, breakdownChance, covered, serviceCost,
     serviceDue, serviceShare,
