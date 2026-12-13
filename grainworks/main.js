@@ -9,6 +9,7 @@
   const CARD_DELAY = 0.7; // seconds between the last mould filling and the card
   const HINTS = {
     0: 'Drag a mould up under the hopper. It takes only sand of its own colour, and leaves when it is full.',
+    1: 'When a colour has no mould left to fill, its spare sand fades away.',
     2: 'Posts stay where they are. Sand at the bottom has to go first.',
   };
 

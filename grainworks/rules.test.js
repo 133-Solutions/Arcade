@@ -221,6 +221,52 @@ test('sand nobody needs any more drains away', () => {
   assert.ok(countGrains(later, CORAL) > 0, 'coral is still wanted');
 });
 
+test('spare sand lying on top fades where it is, before another colour can pull it down', () => {
+  // Coral lies on top of the teal. With the coral mould full, nothing is under the hopper to move the sand.
+  let game = run(first(), 300);
+  const teal = countGrains(game, TEAL);
+  assert.ok(countGrains(game, CORAL) > 0);
+  game = { ...game, moulds: game.moulds.map((m) => (m.id === 'B' ? { ...m, filled: m.capacity, done: true } : m)) };
+  const later = run(game, 600);
+  assert.equal(countGrains(later, CORAL), 0, 'the coral is gone without ever reaching the floor');
+  assert.equal(countGrains(later, TEAL), teal, 'and the teal has not moved out');
+});
+
+test('spare sand fades a little at a time, so it can be seen going', () => {
+  let game = run(first(), 300);
+  const before = countGrains(game, CORAL);
+  game = { ...game, moulds: game.moulds.map((m) => (m.id === 'B' ? { ...m, filled: m.capacity, done: true } : m)) };
+  const next = step(game, Rules.tickSeconds);
+  const gone = before - countGrains(next, CORAL);
+  assert.ok(gone > 0 && gone < before / 4, `${gone} of ${before} went in one tick`);
+  assert.equal(next.fading, gone, 'the game says how many grains faded');
+});
+
+test('a mould fills only by the grains of its own colour that leave the hopper', (t) => {
+  // Watches every tick of a whole scripted game on every level.
+  const filledOf = (game, colour) => game.moulds
+    .filter((m) => m.colour === colour).reduce((sum, m) => sum + m.filled, 0);
+  const realStep = Rules.step;
+  t.after(() => { Rules.step = realStep; });
+  let checked = 0;
+  Rules.step = (before, seconds) => {
+    const after = realStep(before, seconds);
+    for (const colour of [1, 2, 3, 4]) {
+      const left = countGrains(before, colour) - countGrains(after, colour);
+      const took = filledOf(after, colour) - filledOf(before, colour);
+      const stillWanted = after.moulds.some((m) => m.colour === colour && !m.done);
+      if (stillWanted) assert.equal(took, left, `colour ${colour}: ${left} grains left the hopper, ${took} reached its moulds`);
+      else assert.ok(took <= left);
+    }
+    checked += 1;
+    return after;
+  };
+  for (let level = 0; level < levelCount; level += 1) {
+    assert.ok(play(level, PAR_SEEDS[level]).won, `level ${level + 1} finished`);
+  }
+  assert.ok(checked > 1000);
+});
+
 test('the level is won when every mould is full', () => {
   let game = slide(run(first(), 300), 'A', 0, -1);
   game = {
@@ -295,7 +341,7 @@ test('a drag through the scripted player counts one move', () => {
 
 // The scripted player finishes every level, so none can start out stuck. The seeds are ones that
 // reach each level's par, so three stars are within reach everywhere.
-const PAR_SEEDS = [2,24,8,24,37,22,15,2];
+const PAR_SEEDS = [2,24,8,24,37,22,60,2];
 for (let level = 0; level < levelCount; level += 1) {
   test(`level ${level + 1} can be finished at par by a scripted player`, () => {
     const result = play(level, PAR_SEEDS[level]);
