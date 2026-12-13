@@ -15,6 +15,7 @@ const GrainworksRules = (() => {
   const CHUTE_RATE = 3; // grains a mould takes per step through each column it sits under
   const SIEVE_DEPTH = 4; // a chute reaches this many grains up, so a stray speck can't plug it
   const DRAIN_DEPTH = 2; // sand nobody needs any more runs out through the floor from this deep
+  const FADE_RATE = 5; // and this many grains of it a tick fade where they lie, from the top down
   const SPARE = 0.15; // this share of each colour is left over, so the last mould needn't chase every grain
   const STAR_SLACK = 1.5; // two stars within this many times the par
 
@@ -308,6 +309,7 @@ const GrainworksRules = (() => {
       moulds: setCapacities(moulds, countColours(cells)),
       held: null, // the mould being dragged, and where it was picked up: { id, x, y }
       moves: 0,
+      fading: 0, // how many spare grains went in the last step
       pouring: [], // which mould took sand through which column in the last step: { column, id }
       ticks: 0,
       clock: 0, // seconds not yet turned into steps
@@ -462,14 +464,32 @@ const GrainworksRules = (() => {
       return { ...mould, done: true };
     });
 
-    // Sand of a colour with no mould left to fill runs out through the floor.
+    // Sand of a colour with no mould left to fill is spare. It runs out through the floor,
+    // and fades where it lies from the top down, so that it is seen to go before a chute
+    // under another colour can pull it down past a mould that never takes it.
     const wanted = new Set(moulds.filter((mould) => !mould.done).map((mould) => mould.colour));
+    let fading = 0;
     for (let depth = 0; depth < DRAIN_DEPTH; depth += 1) {
       const row = (HOPPER.height - 1 - depth) * HOPPER.width;
       for (let x = 0; x < HOPPER.width; x += 1) {
-        if (cells[row + x] && !wanted.has(colourOf(cells[row + x]))) cells[row + x] = 0;
+        if (cells[row + x] && !wanted.has(colourOf(cells[row + x]))) {
+          cells[row + x] = 0;
+          fading += 1;
+        }
       }
     }
+    let faded = 0;
+    for (let y = 0; y < HOPPER.height - DRAIN_DEPTH && faded < FADE_RATE; y += 1) {
+      for (let i = 0; i < HOPPER.width && faded < FADE_RATE; i += 1) {
+        const x = (i * 37 + game.ticks * 11) % HOPPER.width;
+        const at = y * HOPPER.width + x;
+        if (cells[at] && !wanted.has(colourOf(cells[at]))) {
+          cells[at] = 0;
+          faded += 1;
+        }
+      }
+    }
+    fading += faded;
 
     settle(cells, game.ticks);
 
@@ -481,6 +501,7 @@ const GrainworksRules = (() => {
       moulds,
       held,
       pouring,
+      fading,
       phase: won ? 'won' : 'playing',
       ticks: game.ticks + 1,
       events,
