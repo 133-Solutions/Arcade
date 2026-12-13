@@ -33,12 +33,14 @@ const IronwayGame = (() => {
     const difficulty = State.DIFFICULTIES[chosen.difficulty] ? chosen.difficulty : 'normal';
     const { cash } = State.DIFFICULTIES[difficulty];
     const scenario = State.SCENARIOS[chosen.scenario] ? chosen.scenario : 'race';
+    const custom = scenario === 'custom' ? State.customChoices(chosen.custom) : null;
     const map = chosen.map || Land.generate(seed, size);
     const state = {
       seed,
       size, // the map's size, so a saved game can make the same map again
       difficulty,
       scenario,
+      custom, // for a Custom goal, which parts are on: { years, target, race }
       events: chosen.events === true,
       happenings: [], // events still running, such as a strike: { kind, place, output, until }
       rng: (seed ^ 0x5eed1e55) | 0, // the dice; every roll moves them on
@@ -46,7 +48,7 @@ const IronwayGame = (() => {
       day: 0, // days since the game began; whole days are day boundaries
       paused: false,
       speed: 1,
-      phase: 'playing', // then 'won' or 'lost'
+      phase: 'playing', // then 'won', 'lost', or 'finished' (a timed Custom game with nothing to reach)
       lostBecause: null, // 'time', 'rival' or 'bankrupt'
       track: new Array(map.width * map.height).fill(null), // which company's track is on each tile
       stations: [],
@@ -101,6 +103,10 @@ const IronwayGame = (() => {
   // How far the player is toward this game's goal, from 0 to 1 (1 is done), with words for it.
   function goalProgress(state) {
     const aim = State.goal(state);
+    if (aim.open || (aim.custom && !aim.worth)) {
+      // Free play, or a Custom goal with no worth to reach: its "progress" is just what Ironway is worth.
+      return { share: null, done: false, now: Finance.netWorth(state, 'player'), of: null, unit: 'free' };
+    }
     if (aim.worth) {
       const worth = Finance.netWorth(state, 'player');
       return { share: Math.max(0, Math.min(1, worth / aim.worth)), done: worth >= aim.worth, now: worth, of: aim.worth, unit: 'worth' };
@@ -132,13 +138,19 @@ const IronwayGame = (() => {
     };
     if (state.companies.player.bankrupt) {
       lose('bankrupt');
+    } else if (State.openEnded(state)) {
+      // Free play, or played on past the goal: nothing else ends it.
     } else if (goalProgress(state).done) {
       state.phase = 'won';
       events.push({ type: 'gameWon', netWorth: Finance.netWorth(state, 'player') });
-    } else if (!state.companies.rival.bankrupt && Finance.netWorth(state, 'rival') >= aim.rivalWorth) {
+    } else if (aim.rivalWorth && !state.companies.rival.bankrupt && Finance.netWorth(state, 'rival') >= aim.rivalWorth) {
       lose('rival');
-    } else if (state.day >= aim.years * DAYS_PER_YEAR) {
-      lose('time');
+    } else if (aim.years && state.day >= aim.years * DAYS_PER_YEAR) {
+      if (aim.timed) {
+        // A Custom game with a time limit and nothing to reach: time's up, and the score is the worth.
+        state.phase = 'finished';
+        events.push({ type: 'gameFinished', netWorth: Finance.netWorth(state, 'player') });
+      } else lose('time');
     }
   }
 
@@ -176,6 +188,16 @@ const IronwayGame = (() => {
     Unlocks.check(now, events);
     checkForTheEnd(now, events);
     return now;
+  }
+
+  // After the goal is reached, the player can play on with the same railroad. From then on
+  // there is no time limit and no race, and only going bankrupt ends the game.
+  function keepPlaying(state) {
+    if (state.phase !== 'won' && state.phase !== 'finished') return State.refuse(state, 'there is no finished goal to play on from');
+    const next = State.clone(state);
+    next.phase = 'playing';
+    next.goalReached = State.date(state); // the date the goal was reached, for the record
+    return State.done(next, [{ type: 'keptPlaying' }]);
   }
 
   // ---- The yearly review ----
@@ -329,6 +351,11 @@ const IronwayGame = (() => {
       headingFor: State.stationById(state, Trains.headingFor(train)).name, // where it is standing or going next
       load: train.cargo.map((lot) => ({ cargo: lot.cargo, units: lot.units })),
       carried: Trains.carried(train),
+      cars: Trains.carsOf(train), // how many of each kind of car it pulls
+      carCount: Trains.carCount(Trains.carsOf(train)),
+      carSlots: Trains.carSlots(model), // how many its engine can pull
+      capacity: Trains.capacityOf(Trains.carsOf(train)),
+      speed: Trains.speedOf(train), // tiles a day on the flat
       age: Trains.ageInYears(state, train),
       upkeep: Trains.upkeep(state, train),
       value: Trains.value(state, train),
@@ -420,7 +447,7 @@ const IronwayGame = (() => {
     STATION_UPGRADES: Track.STATION_UPGRADES, SERVICE: Trains.SERVICE, CATCHMENT: Land.CATCHMENT,
     RIVAL_NAME: Rival.RIVAL.name,
     DIFFICULTIES: State.DIFFICULTIES, DIFFICULTY_IDS: State.DIFFICULTY_IDS,
-    SCENARIOS: State.SCENARIOS, SCENARIO_IDS: State.SCENARIO_IDS, goal: State.goal, goalProgress,
+    SCENARIOS: State.SCENARIOS, SCENARIO_IDS: State.SCENARIO_IDS, CUSTOM_PARTS: State.CUSTOM_PARTS, CUSTOM_PART_IDS: State.CUSTOM_PART_IDS, goal: State.goal, goalProgress, openEnded: State.openEnded, keepPlaying,
     MAP_SIZES: Land.SIZES, MAP_SIZE_IDS: Land.SIZE_IDS,
     createGame, seedFromText, step, pause, resume, setSpeed,
     planTrack: Track.planTrack, buildTrack: Track.buildTrack,
@@ -428,6 +455,9 @@ const IronwayGame = (() => {
     upgradeStation, connectStations, routeTrack: Track.routeTrack, WAYS: Track.WAYS, joins: Track.joins,
     planRemoval: Track.planRemoval, removeTrack: Track.removeTrack,
     buyTrain: Trains.buyTrain, sellTrain: Trains.sellTrain, replaceTrain: Trains.replaceTrain,
+    CAR_KINDS: Trains.CAR_KINDS, CAR_KIND_IDS: Trains.CAR_KIND_IDS, CAR_PRICE: Trains.CAR_PRICE, SPARE_CAR_SPEEDUP: Trains.SPARE_CAR_SPEEDUP,
+    carSlots: Trains.carSlots, carsOf: Trains.carsOf, carCount: Trains.carCount, capacityOf: Trains.capacityOf,
+    addCar: Trains.addCar, removeCar: Trains.removeCar,
     serviceTrain, setStops: Trains.setStops, stopsProblem: Trains.stopsProblem,
     UNLOCKS: Unlocks.FEATURES, isUnlocked, nextUnlock: Unlocks.next,
     modelsForSale: Trains.modelsForSale, routeProblem: Trains.routeProblem, trainPosition: Trains.position,

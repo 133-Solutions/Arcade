@@ -610,6 +610,12 @@ button:focus-visible, .back:focus-visible { outline: 2px solid var(--text); outl
   background: transparent; color: var(--quiet); font-size: 0.95rem;
 }
 .card .modes button[aria-pressed="true"] { background: var(--raised); color: var(--text); }
+/* Six goals wrap to two rows of three, so each name fits on a phone. */
+.card .modes.three-a-row { flex-wrap: wrap; }
+.card .modes.three-a-row button { flex: 1 1 30%; }
+/* A Custom goal's parts sit indented under the goals, each with its own small heading. */
+.custom-parts { margin: 0.4rem 0 0 0.6rem; padding-left: 0.6rem; border-left: 2px solid var(--raised); }
+.custom-parts h4 { margin: 0.5rem 0 0.25rem; font-size: 0.8rem; font-weight: 600; color: var(--quiet); }
 .seed-row { display: flex; gap: 0.5rem; }
 .seed-row input {
   flex: 1 1 auto; min-width: 0; min-height: 2.75rem; padding: 0 0.8rem;
@@ -638,3 +644,20 @@ button:focus-visible, .back:focus-visible { outline: 2px solid var(--text); outl
   .tools { justify-content: center; }
   .tools button { flex: 0 1 8rem; }
 }
+
+/* The train builder: a row for each kind of car, with a swatch in the colour it has on the map. */
+.cars { display: flex; flex-direction: column; gap: 0.25rem; margin: 0.2rem 0 0.6rem; }
+.car-row { display: flex; align-items: center; gap: 0.5rem; }
+.car-row .row-main { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.car-row .row-main .quiet { font-size: 0.8rem; }
+.car-row button {
+  flex: 0 0 2.75rem; width: 2.75rem; height: 2.75rem; border-radius: 0.7rem;
+  background: var(--raised); color: var(--text); font-size: 1.2rem; font-weight: 700;
+}
+.car-row button:disabled { opacity: 0.35; cursor: default; }
+.car-count { min-width: 1.5rem; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.car-swatch { flex: 0 0 auto; width: 1.1rem; height: 0.7rem; border-radius: 0.15rem; outline: 1px solid rgba(0, 0, 0, 0.4); }
+.car-mixed { background: #9aa0b4; }
+.car-coach { background: #e8d9a8; }
+.car-hopper { background: #7a6a58; }
+.car-boxcar { background: #b8583e; }
