@@ -12,6 +12,12 @@ The fifth is Grainworks, a sand puzzle: coloured sand sits in a hopper over a be
 
 It's plain HTML, CSS and JavaScript with no build step, so it will run by opening `index.html`. Each game lives in its own folder (`blockbreak/`, `ironway/`, `critical-path/`, `cleanpass/` and `grainworks/`). Critical Path draws its 3D scene with [Three.js](https://threejs.org/), kept in its folder as one file (`three.min.js`, version r159, MIT licence), so there is still nothing to install or build.
 
+## Play counts
+
+The home page lists the most played games first. Each game's page reports one play when it opens, and the home page asks for the totals and reorders its tiles; with no totals (no connection, or the counter not set up) the tiles keep the order written in `index.html`.
+
+The counter is anonymous: it keeps one number per game and nothing else. There are no cookies, no identifiers, no addresses and no analytics service. It is one small [Cloudflare Pages Function](https://developers.cloudflare.com/pages/functions/) in `functions/api/plays.js`, and the numbers live in a Workers KV namespace that the Pages project must have bound under the name `PLAYS` (Settings, Bindings, for both Production and Preview). Until that binding exists the counter answers "not set up" and nothing else changes. A new game needs its folder name added to `GAMES` in that file and the `count.js` line added to its page; a test fails until both are done.
+
 ## Running the tests
 
 The tests check the game's rules and need only [Node.js](https://nodejs.org/) 22 or later, with no packages to install:
