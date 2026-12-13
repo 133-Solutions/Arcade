@@ -129,6 +129,10 @@
     el.yard.hidden = name !== 'yard';
     el.overlay.hidden = !['paused', 'won', 'over'].includes(name);
     if (name !== 'yard') view.hideYard();
+    // The button just pressed may have left the screen with the keyboard still on it; let go, so the next
+    // Space or Enter drops the floor instead of going to a button nobody can see.
+    const held = document.activeElement;
+    if (held && held !== document.body && held.blur && held.getClientRects && held.getClientRects().length === 0) held.blur();
   }
 
   // ---------- The front page ----------
@@ -574,17 +578,25 @@
   function frame(time) {
     const seconds = Math.min(0.05, before ? (time - before) / 1000 : 0);
     before = time;
-    if (screen === 'playing') {
-      game = Rules.step(game, seconds);
-      after(game.events);
-      tick();
-      const load = game.hanging || {};
-      sound.setScene({
-        playing: screen === 'playing', height: game.floors.length, windy: load.wind > 0, rain: Boolean(load.rain),
-        sliding: game.phase === 'sliding', speed: game.crane.speed, storey: Math.floor(game.floors.length / Rules.storey),
-      });
-    } else if (screen === 'menu' || screen === 'trailer') {
-      game = Rules.step(game, seconds); // only the crane sliding, behind the page
+    // Whatever goes wrong in one frame, the next one is still asked for: a loop that stops is a frozen game.
+    try {
+      if (screen === 'playing') {
+        game = Rules.step(game, seconds);
+        after(game.events);
+        tick();
+        const load = game.hanging || {};
+        sound.setScene({
+          playing: screen === 'playing', height: game.floors.length, windy: load.wind > 0, rain: Boolean(load.rain),
+          sliding: game.phase === 'sliding', speed: game.crane.speed, storey: Math.floor(game.floors.length / Rules.storey),
+        });
+      } else if (screen === 'menu' || screen === 'trailer') {
+        game = Rules.step(game, seconds); // only the crane sliding, behind the page
+      }
+    } catch (error) {
+      if (!frame.stumbled) {
+        frame.stumbled = true;
+        console.error(error);
+      }
     }
     try {
       view.draw(game, seconds);

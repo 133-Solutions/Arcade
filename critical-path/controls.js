@@ -15,10 +15,28 @@ const CriticalPathControls = (() => {
       return Boolean(event.target.closest && event.target.closest('a, button, .card, .panel'));
     }
 
+    // A key goes to whatever was pressed last, even after its screen has gone: a "Resume" button that is
+    // no longer showing must not swallow Space.
+    function onAShowingButton(event) {
+      if (!onAButton(event)) return false;
+      const { target } = event;
+      return !(target.getClientRects && target.getClientRects().length === 0);
+    }
+
+    // A phone doesn't always say when a finger lifted: switching apps, a swipe from the screen's edge or a
+    // notification can take the touch away without a word. A finger still counted as down would make every
+    // later tap look like a second finger, and second fingers don't drop, so the game would stop answering.
+    function forget() {
+      fingers.clear();
+      spread = null;
+    }
+
     // On the window, so a tap in the space around the play area still counts.
     window.addEventListener('pointerdown', (event) => {
       onFirstTouch();
       if (onAButton(event)) return;
+      // The first finger of a new touch means no other finger is down, whatever was counted before.
+      if (event.isPrimary !== false) forget();
       fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (fingers.size === 1) onDrop();
     });
@@ -44,6 +62,8 @@ const CriticalPathControls = (() => {
     }
     window.addEventListener('pointerup', lift);
     window.addEventListener('pointercancel', lift);
+    window.addEventListener('blur', forget);
+    document.addEventListener('visibilitychange', forget);
 
     window.addEventListener('wheel', (event) => {
       if (onAButton(event)) return;
@@ -63,7 +83,7 @@ const CriticalPathControls = (() => {
         onPause();
         return;
       }
-      if (onAButton(event)) return; // Space and Enter press the button instead
+      if (onAShowingButton(event)) return; // Space and Enter press the button instead
       if (DROP_KEYS.includes(event.key) && !event.repeat) {
         event.preventDefault(); // stops Space and the arrows scrolling the page
         onDrop();
@@ -73,3 +93,7 @@ const CriticalPathControls = (() => {
 
   return { attach };
 })();
+
+if (typeof module !== 'undefined') {
+  module.exports = CriticalPathControls;
+}
