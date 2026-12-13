@@ -276,7 +276,7 @@ test('every level is well formed', () => {
     for (const colour of mouldColours) {
       const holds = game.moulds.filter((m) => m.colour === colour).reduce((sum, m) => sum + m.capacity, 0);
       const sand = countGrains(game, colour);
-      assert.ok(holds <= sand * 0.93 && holds >= sand * 0.9, `${label}: colour ${colour} holds ${holds} of ${sand}`);
+      assert.ok(holds <= sand * 0.86 && holds >= sand * 0.83, `${label}: colour ${colour} holds ${holds} of ${sand}`);
     }
   }
 });
@@ -295,7 +295,7 @@ test('a drag through the scripted player counts one move', () => {
 
 // The scripted player finishes every level, so none can start out stuck. The seeds are ones that
 // reach each level's par, so three stars are within reach everywhere.
-const PAR_SEEDS = [2,17,6,11,37,4,27,4];
+const PAR_SEEDS = [2,24,8,24,37,22,15,2];
 for (let level = 0; level < levelCount; level += 1) {
   test(`level ${level + 1} can be finished at par by a scripted player`, () => {
     const result = play(level, PAR_SEEDS[level]);

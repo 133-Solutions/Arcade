@@ -15,7 +15,7 @@ const GrainworksRules = (() => {
   const CHUTE_RATE = 3; // grains a mould takes per step through each column it sits under
   const SIEVE_DEPTH = 4; // a chute reaches this many grains up, so a stray speck can't plug it
   const DRAIN_DEPTH = 2; // sand nobody needs any more runs out through the floor from this deep
-  const SPARE = 0.08; // this share of each colour is left over, so the last mould needn't chase every grain
+  const SPARE = 0.15; // this share of each colour is left over, so the last mould needn't chase every grain
   const STAR_SLACK = 1.5; // two stars within this many times the par
 
   // Sand colours by letter; the number is what the hopper stores for a grain of it.
@@ -29,7 +29,7 @@ const GrainworksRules = (() => {
   const LEVELS = [
     {
       name: 'First pour',
-      par: 6,
+      par: 5,
       sand: [
         '............',
         '............',
@@ -53,7 +53,7 @@ const GrainworksRules = (() => {
     },
     {
       name: 'Two bins',
-      par: 8,
+      par: 6,
       sand: [
         '............',
         '............',
@@ -101,7 +101,7 @@ const GrainworksRules = (() => {
     },
     {
       name: 'Stripes',
-      par: 8,
+      par: 7,
       sand: [
         '............',
         '............',
@@ -125,7 +125,7 @@ const GrainworksRules = (() => {
     },
     {
       name: 'Posts',
-      par: 27,
+      par: 23,
       sand: [
         '............',
         '....vvvv....',
@@ -149,7 +149,7 @@ const GrainworksRules = (() => {
     },
     {
       name: 'Checker',
-      par: 25,
+      par: 20,
       sand: [
         '............',
         'vvvttt......',
@@ -173,7 +173,7 @@ const GrainworksRules = (() => {
     },
     {
       name: 'Tight bench',
-      par: 23,
+      par: 18,
       sand: [
         '............',
         '..gggggggg..',
@@ -197,7 +197,7 @@ const GrainworksRules = (() => {
     },
     {
       name: 'Full shift',
-      par: 30,
+      par: 28,
       sand: [
         '............',
         'ggggvvvvgggg',
