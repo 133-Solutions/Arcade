@@ -1,10 +1,14 @@
 # Arcade
 
-Small browser games, built one pull request at a time. The first is BlockBreak, a brick-breaker: move the paddle, keep the ball in play, and break every brick.
+Small browser games, built one pull request at a time. The first is BlockBreak, a brick-breaker: move the paddle, keep the ball in play, and break every brick across six levels. Some bricks take several hits, steel ones never break, bombs set off the bricks around them, and broken bricks can drop power-ups such as a wider paddle, multi-ball and a fireball. It has three lives, a pause button and a best score kept on your device.
 
 The second is Ironway, a railroad business game: lay track across hills and rivers, run trains between towns, farms, mines, mills and steelworks, and build a company worth $1,000,000 within ten years, before the rival railroad does. Trains can be serviced so they don't break down, stations can be upgraded, and track can be drawn straight, planned automatically between two stations, or taken up again. It has sound effects, with a mute button.
 
-It's plain HTML, CSS and JavaScript with no build step, so it will run by opening `index.html`. Each game lives in its own folder (`blockbreak/` and `ironway/`).
+The third is Critical Path, a one-tap 3D building game: a crane slides a floor back and forth and you tap to drop it. Whatever hangs over the edge is cut off as rework, a drop that lands square is on schedule and wins a little width back, and eight floors make a storey that tops out. Seven jobs, from a corner shop to a high-rise, each add a twist (change orders, the inspector, wind, rush deliveries, night shift, rain), and there are an endless Open bid, a Daily job that is the same for everyone, and a 90-second Rush job. Finished buildings stand in a company yard, and hard hats unlock crane paint, hat colours and building finishes.
+
+The fourth is Clean Pass, a study game for the Certified Welding Inspector exam: each run is a weld pass of twelve questions, a miss leaves a flaw to repair before inspection, and a run is accepted at 72%. Questions you get right come back after 1, 3, 7, 14 and 30 days, and misses come back the same day. It has a timed mock exam, drills by topic and a report of weak spots, with progress kept on your device. The questions are original study material, not real exam questions.
+
+It's plain HTML, CSS and JavaScript with no build step, so it will run by opening `index.html`. Each game lives in its own folder (`blockbreak/`, `ironway/`, `critical-path/` and `cleanpass/`). Critical Path draws its 3D scene with [Three.js](https://threejs.org/), kept in its folder as one file (`three.min.js`, version r159, MIT licence), so there is still nothing to install or build.
 
 ## Running the tests
 

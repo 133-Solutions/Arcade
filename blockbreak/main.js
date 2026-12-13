@@ -1,28 +1,135 @@
-// Wires the rules, drawing and controls together and runs the game loop.
+// Wires the rules, drawing and controls together, runs the game loop,
+// and shows the screens between turns: paused, level cleared, game over and won.
 
 (() => {
-  const { createGame, movePaddle, launch, step } = BlockBreakRules;
-  const LONGEST_STEP = 0.05; // seconds; a slow frame never moves the ball further than this allows
+  const Rules = BlockBreakRules;
+  const LONGEST_STEP = 0.05; // seconds; a slow frame never moves the game further than this
+  const BEST_KEY = 'blockbreak.best';
   const canvas = document.getElementById('game');
+  const pauseButton = document.getElementById('pause');
+  const overlay = document.getElementById('overlay');
+  const title = document.getElementById('overlay-title');
+  const detail = document.getElementById('overlay-detail');
+  const bestLine = document.getElementById('overlay-best');
+  const mainButton = document.getElementById('overlay-button');
+  const otherButton = document.getElementById('overlay-other');
 
-  let game = createGame();
+  // The best score lives on this device. If the browser won't keep it, the game plays without it.
+  function readBest() {
+    try {
+      const saved = Number(window.localStorage.getItem(BEST_KEY));
+      return Number.isFinite(saved) && saved > 0 ? saved : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function saveBest(score) {
+    try {
+      window.localStorage.setItem(BEST_KEY, String(score));
+    } catch (error) {
+      // No storage: the best score lasts until the page closes.
+    }
+  }
+
+  function newSeed() {
+    return Math.floor(Math.random() * 2 ** 31);
+  }
+
+  let best = readBest();
+  let beatBest = false;
+  let game = Rules.createGame({ seed: newSeed() });
+  let shownPhase = null;
   const view = BlockBreakDraw.createView(canvas, game.area);
+
+  function togglePause() {
+    game = game.phase === 'paused' ? Rules.resume(game) : Rules.pause(game);
+  }
+
+  function playAgain() {
+    game = Rules.createGame({ seed: newSeed() });
+    beatBest = false;
+  }
+
   const controls = BlockBreakControls.attach(canvas, view, {
     onMovePaddle: (position) => {
-      game = movePaddle(game, position);
+      game = Rules.movePaddle(game, position);
     },
     onNudgePaddle: (distance) => {
-      game = movePaddle(game, game.paddle.x + distance);
+      game = Rules.movePaddle(game, game.paddle.x + distance);
     },
     onLaunch: () => {
-      game = launch(game);
+      game = Rules.launch(game);
     },
+    onPause: togglePause,
   });
 
-  window.addEventListener('resize', () => {
-    view.fit();
-    view.draw(game);
+  pauseButton.addEventListener('click', () => {
+    togglePause();
+    pauseButton.blur(); // so Space launches the ball rather than pressing this button again
   });
+
+  mainButton.addEventListener('click', () => {
+    if (game.phase === 'paused') game = Rules.resume(game);
+    else if (game.phase === 'cleared') game = Rules.nextLevel(game);
+    else if (game.phase === 'won' || game.phase === 'lost') playAgain();
+  });
+  otherButton.addEventListener('click', playAgain);
+
+  // Turning the phone or resizing the window pauses the game, then redraws it at the new size.
+  window.addEventListener('resize', () => {
+    game = Rules.pause(game);
+    view.fit();
+    view.draw(game, Rules.effectSeconds, Rules.powerUpSize);
+  });
+  // So does leaving the page, such as switching to another app.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) game = Rules.pause(game);
+  });
+
+  // Shows the screen for the phase the game is in, if it has one.
+  function showScreen() {
+    if (game.phase === shownPhase) return;
+    shownPhase = game.phase;
+    pauseButton.hidden = game.phase !== 'playing' && game.phase !== 'waiting';
+    otherButton.hidden = true;
+    bestLine.textContent = '';
+
+    if (game.phase === 'won' || game.phase === 'lost') {
+      beatBest = best === null ? game.score > 0 : game.score > best;
+      best = Rules.bestScore(best, game.score);
+      if (beatBest) saveBest(best);
+    }
+
+    if (game.phase === 'paused') {
+      title.textContent = 'Paused';
+      detail.textContent = `Level ${game.level}: ${game.levelName}. Score ${game.score}.`;
+      mainButton.textContent = 'Resume';
+      otherButton.hidden = false;
+    } else if (game.phase === 'cleared') {
+      title.textContent = `Level ${game.level} cleared!`;
+      detail.textContent = `Bonus ${game.level * 100}. Score ${game.score}.`;
+      mainButton.textContent = 'Next level';
+    } else if (game.phase === 'won') {
+      title.textContent = 'You beat every level!';
+      detail.textContent = `Score ${game.score}, with ${game.lives} ${game.lives === 1 ? 'life' : 'lives'} to spare.`;
+      mainButton.textContent = 'Play again';
+    } else if (game.phase === 'lost') {
+      title.textContent = 'Game over';
+      detail.textContent = `Score ${game.score}. You reached level ${game.level}.`;
+      mainButton.textContent = 'Play again';
+    } else {
+      overlay.hidden = true;
+      if (overlay.contains(document.activeElement)) document.activeElement.blur();
+      return;
+    }
+
+    if (game.phase === 'won' || game.phase === 'lost') {
+      bestLine.textContent = beatBest ? 'New best score!' : `Best score ${best}`;
+    }
+    overlay.hidden = false;
+    mainButton.focus({ preventScroll: true });
+  }
 
   let lastTime = null;
   function frame(time) {
@@ -31,11 +138,12 @@
 
     const keyMovement = controls.keyMovement(seconds);
     if (keyMovement !== 0) {
-      game = movePaddle(game, game.paddle.x + keyMovement);
+      game = Rules.movePaddle(game, game.paddle.x + keyMovement);
     }
-    game = step(game, seconds);
+    game = Rules.step(game, seconds);
 
-    view.draw(game);
+    view.draw(game, Rules.effectSeconds, Rules.powerUpSize);
+    showScreen();
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

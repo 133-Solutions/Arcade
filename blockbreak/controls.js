@@ -1,11 +1,12 @@
 // Controls: turn a finger, the mouse and the keys into "move the paddle along its axis to here",
-// "move it this far along its axis" and "launch".
+// "move it this far along its axis", "launch" and "pause".
 // They hold no rules: the rules decide where the paddle can go.
 
 const BlockBreakControls = (() => {
   const KEY_SPEED = 90; // play-area units per second while an arrow key is held
   const KEY_DIRECTIONS = { ArrowLeft: -1, ArrowRight: 1 }; // -1 and 1 are the two ways along the paddle's axis
   const LAUNCH_KEYS = [' ', 'Enter', 'ArrowUp']; // not the paddle's keys, so you can line up first
+  const PAUSE_KEYS = ['p', 'P', 'Escape'];
 
   // A finger steers only if it lands in this strip along the paddle's side of the play area,
   // measured in from that edge. Anything past the edge counts too, which on a phone is the thumb pad.
@@ -16,7 +17,7 @@ const BlockBreakControls = (() => {
   // so one quick stroke can cross the screen.
   const SWIPE = { slow: 100, fast: 400, mostExtra: 0.5 }; // speeds in play-area units per second
 
-  function attach(canvas, view, { onMovePaddle, onNudgePaddle, onLaunch }) {
+  function attach(canvas, view, { onMovePaddle, onNudgePaddle, onLaunch, onPause }) {
     const held = new Set();
     const fingers = new Map(); // touch and pen pointers that are down, by pointerId
 
@@ -33,7 +34,7 @@ const BlockBreakControls = (() => {
     // On the window, so a finger in the space around the play area still counts.
     window.addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'mouse') return;
-      if (event.target.closest && event.target.closest('a')) return; // the link back to the Arcade
+      if (onAButton(event)) return;
       const steering = view.toDepth(event) <= STEERING_STRIP
         && ![...fingers.values()].some((finger) => finger.steering);
       fingers.set(event.pointerId, {
@@ -80,6 +81,12 @@ const BlockBreakControls = (() => {
 
     window.addEventListener('keydown', (event) => {
       if (event.key in KEY_DIRECTIONS) held.add(event.key);
+      if (PAUSE_KEYS.includes(event.key) && !event.repeat) {
+        event.preventDefault();
+        onPause();
+        return;
+      }
+      if (onAButton(event)) return; // Space and Enter press the button instead
       if (LAUNCH_KEYS.includes(event.key)) {
         event.preventDefault(); // stops Space and the arrows scrolling the page
         onLaunch();
@@ -88,6 +95,12 @@ const BlockBreakControls = (() => {
     window.addEventListener('keyup', (event) => {
       held.delete(event.key);
     });
+
+    // Taps and keys meant for a button or link (the way back to the Arcade, pause, the screens
+    // between turns) don't steer or launch.
+    function onAButton(event) {
+      return Boolean(event.target.closest && event.target.closest('a, button'));
+    }
 
     // How far the arrow keys move the paddle in `seconds`, along its axis.
     function keyMovement(seconds) {
