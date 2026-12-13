@@ -340,7 +340,7 @@ const GrainworksDraw = (() => {
         const held = game.held && game.held.id === mould.id;
         drawMould(mould, at, { lit: held || selected === mould.id });
       }
-      drawPour(game, time);
+      if (game.phase === 'playing') drawPour(game, time);
 
       // Full moulds lift off the bench and fade.
       for (let i = leaving.length - 1; i >= 0; i -= 1) {
