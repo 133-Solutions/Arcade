@@ -6,7 +6,9 @@ The second is Ironway, a railroad business game: lay track across hills and rive
 
 The third is Critical Path, a one-tap 3D building game: a crane slides a floor back and forth and you tap to drop it. Whatever hangs over the edge is cut off as rework, a drop that lands square is on schedule and wins a little width back, and eight floors make a storey that tops out. Seven jobs, from a corner shop to a high-rise, each add a twist (change orders, the inspector, wind, rush deliveries, night shift, rain), and there are an endless Open bid, a Daily job that is the same for everyone, and a 90-second Rush job. Finished buildings stand in a company yard, and hard hats unlock crane paint, hat colours and building finishes.
 
-It's plain HTML, CSS and JavaScript with no build step, so it will run by opening `index.html`. Each game lives in its own folder (`blockbreak/`, `ironway/` and `critical-path/`). Critical Path draws its 3D scene with [Three.js](https://threejs.org/), kept in its folder as one file (`three.min.js`, version r159, MIT licence), so there is still nothing to install or build.
+The fourth is Clean Pass, a study game for the Certified Welding Inspector exam: each run is a weld pass of twelve questions, a miss leaves a flaw to repair before inspection, and a run is accepted at 72%. Questions you get right come back after 1, 3, 7, 14 and 30 days, and misses come back the same day. It has a timed mock exam, drills by topic and a report of weak spots, with progress kept on your device. The questions are original study material, not real exam questions.
+
+It's plain HTML, CSS and JavaScript with no build step, so it will run by opening `index.html`. Each game lives in its own folder (`blockbreak/`, `ironway/`, `critical-path/` and `cleanpass/`). Critical Path draws its 3D scene with [Three.js](https://threejs.org/), kept in its folder as one file (`three.min.js`, version r159, MIT licence), so there is still nothing to install or build.
 
 ## Running the tests
 
