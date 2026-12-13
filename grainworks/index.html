@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Grainworks</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- What you see while playing: the bar, the hopper and bench, and a line of help. -->
+  <div class="play" id="play" hidden>
+    <header class="bar">
+      <button class="chip" id="to-levels" type="button">Levels</button>
+      <div class="bar-middle">
+        <span class="level-name" id="level-name"></span>
+        <span class="moves" id="moves"></span>
+      </div>
+      <button class="round" id="restart" type="button" aria-label="Start this level again">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <path d="M5 12a7 7 0 1 0 2.3-5.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M4 4v5h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button class="round mute" id="mute" type="button" aria-label="Sound">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>
+          <path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <path class="slash" d="M16 9l5 6M21 9l-5 6" fill="none" stroke="#ff8273" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </header>
+    <div class="stage" id="stage">
+      <canvas id="game" aria-label="Grainworks hopper and bench"></canvas>
+    </div>
+    <p class="hint" id="hint"></p>
+  </div>
+
+  <!-- The front page: the levels. -->
+  <main class="panel" id="menu" hidden>
+    <a class="back" href="../index.html">Arcade</a>
+    <h1>Grainworks</h1>
+    <p class="lede">Slide each mould under the hopper to fill it with sand of its own colour. Fill them all in as few moves as you can.</p>
+    <p class="stars-total" id="stars-total"></p>
+    <ol class="levels" id="levels"></ol>
+  </main>
+
+  <div class="overlay" id="overlay" hidden>
+    <div class="card" role="dialog" aria-labelledby="card-title">
+      <h1 id="card-title"></h1>
+      <p class="card-stars" id="card-stars" aria-hidden="true"></p>
+      <p id="card-detail"></p>
+      <p class="best" id="card-best"></p>
+      <button class="big" id="card-main" type="button"></button>
+      <button class="quiet" id="card-again" type="button">Play again</button>
+      <button class="quiet" id="card-levels" type="button">Levels</button>
+    </div>
+  </div>
+
+  <script src="rules.js"></script>
+  <script src="progress.js"></script>
+  <script src="draw.js"></script>
+  <script src="controls.js"></script>
+  <script src="sound.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

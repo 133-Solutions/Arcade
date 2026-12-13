@@ -8,7 +8,9 @@ The third is Critical Path, a one-tap 3D building game: a crane slides a floor b
 
 The fourth is Clean Pass, a study game for the Certified Welding Inspector exam: each run is a weld pass of twelve questions, a miss leaves a flaw to repair before inspection, and a run is accepted at 72%. Questions you get right come back after 1, 3, 7, 14 and 30 days, and misses come back the same day. It has a timed mock exam, drills by topic and a report of weak spots, with progress kept on your device. The questions are original study material, not real exam questions.
 
-It's plain HTML, CSS and JavaScript with no build step, so it will run by opening `index.html`. Each game lives in its own folder (`blockbreak/`, `ironway/`, `critical-path/` and `cleanpass/`). Critical Path draws its 3D scene with [Three.js](https://threejs.org/), kept in its folder as one file (`three.min.js`, version r159, MIT licence), so there is still nothing to install or build.
+The fifth is Grainworks, a sand puzzle: coloured sand sits in a hopper over a bench of hollow moulds. Slide a mould up under the hopper and it fills with sand of its own colour, then leaves the bench when it is full. Moulds block each other and posts don't move, sand at the bottom has to go first, and the fewer moves you take the more stars you earn. It has eight levels, sound with a mute button, and your best for each level kept on your device.
+
+It's plain HTML, CSS and JavaScript with no build step, so it will run by opening `index.html`. Each game lives in its own folder (`blockbreak/`, `ironway/`, `critical-path/`, `cleanpass/` and `grainworks/`). Critical Path draws its 3D scene with [Three.js](https://threejs.org/), kept in its folder as one file (`three.min.js`, version r159, MIT licence), so there is still nothing to install or build.
 
 ## Running the tests
 

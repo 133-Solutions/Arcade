@@ -96,3 +96,16 @@ h1 {
     linear-gradient(#7d8894, #4c5660) center 76% / 100% 30% no-repeat,
     var(--bg);
 }
+
+/* Grainworks' picture: a heap of teal and coral sand in a hopper, over a gold mould and a violet one on the bench. */
+.tile-art-grainworks {
+  background:
+    linear-gradient(135deg, transparent 50%, #ff6b6b 50%) 22% 30% / 22% 22% no-repeat,
+    linear-gradient(225deg, transparent 50%, #ff6b6b 50%) 66% 30% / 22% 22% no-repeat,
+    linear-gradient(#2ec4b6, #2ec4b6) center 52% / 88% 14% no-repeat,
+    linear-gradient(#0c0f1c, #0c0f1c) center 12% / 88% 50% no-repeat,
+    linear-gradient(#ffd166, #ffd166) 18% 76% / 30% 9% no-repeat,
+    linear-gradient(#ffd166, #ffd166) 10% 90% / 12% 18% no-repeat,
+    linear-gradient(#9b7bff, #9b7bff) 84% 90% / 34% 18% no-repeat,
+    #232839;
+}
