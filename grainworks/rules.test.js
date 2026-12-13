@@ -295,7 +295,7 @@ test('a drag through the scripted player counts one move', () => {
 
 // The scripted player finishes every level, so none can start out stuck. The seeds are ones that
 // reach each level's par, so three stars are within reach everywhere.
-const PAR_SEEDS = [37,17,9,11,1,19,2,15];
+const PAR_SEEDS = [2,17,6,11,37,4,27,4];
 for (let level = 0; level < levelCount; level += 1) {
   test(`level ${level + 1} can be finished at par by a scripted player`, () => {
     const result = play(level, PAR_SEEDS[level]);

@@ -12,7 +12,7 @@ const GrainworksRules = (() => {
   const BLOCK = HOPPER.width / PICTURE.columns; // each letter of the picture is a square of this many grains
   const TICK = 1 / 60; // seconds; the sand moves in steps of this length
   const MOST_TICKS = 6; // a slow frame never runs more steps than this
-  const CHUTE_RATE = 2; // grains a mould takes per step through each column it sits under
+  const CHUTE_RATE = 3; // grains a mould takes per step through each column it sits under
   const SIEVE_DEPTH = 4; // a chute reaches this many grains up, so a stray speck can't plug it
   const DRAIN_DEPTH = 2; // sand nobody needs any more runs out through the floor from this deep
   const SPARE = 0.08; // this share of each colour is left over, so the last mould needn't chase every grain
@@ -29,7 +29,7 @@ const GrainworksRules = (() => {
   const LEVELS = [
     {
       name: 'First pour',
-      par: 5,
+      par: 6,
       sand: [
         '............',
         '............',
@@ -125,7 +125,7 @@ const GrainworksRules = (() => {
     },
     {
       name: 'Posts',
-      par: 30,
+      par: 27,
       sand: [
         '............',
         '....vvvv....',
@@ -149,7 +149,7 @@ const GrainworksRules = (() => {
     },
     {
       name: 'Checker',
-      par: 26,
+      par: 25,
       sand: [
         '............',
         'vvvttt......',
@@ -197,7 +197,7 @@ const GrainworksRules = (() => {
     },
     {
       name: 'Full shift',
-      par: 29,
+      par: 30,
       sand: [
         '............',
         'ggggvvvvgggg',

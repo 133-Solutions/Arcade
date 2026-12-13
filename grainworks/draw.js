@@ -194,7 +194,24 @@ const GrainworksDraw = (() => {
       const right = originX + (cell.x + 1) * size - (has(1, 0) ? 0 : inset);
       const top = originY + cell.y * size + (has(0, -1) ? 0 : inset);
       const bottom = originY + (cell.y + 1) * size - (has(0, 1) ? 0 : inset);
-      return { left, top, width: right - left, height: bottom - top };
+      // Whole pixels, so neighbouring cells meet without a seam.
+      const l = Math.round(left);
+      const t = Math.round(top);
+      return { left: l, top: t, width: Math.round(right) - l, height: Math.round(bottom) - t };
+    }
+
+    // Where a mould turns a corner inwards, the rim carries on round it.
+    function drawInnerCorners(mould, originX, originY, size) {
+      const has = (x, y) => mould.cells.some((other) => other.x === x && other.y === y);
+      const thick = Math.round(size * 0.15);
+      for (const part of mould.cells) {
+        for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          if (!has(part.x + dx, part.y) || !has(part.x, part.y + dy) || has(part.x + dx, part.y + dy)) continue;
+          const x = Math.round(originX + (part.x + (dx > 0 ? 1 : 0)) * size) - (dx > 0 ? thick : 0);
+          const y = Math.round(originY + (part.y + (dy > 0 ? 1 : 0)) * size) - (dy > 0 ? thick : 0);
+          ctx.fillRect(x, y, thick, thick);
+        }
+      }
     }
 
     function drawMould(mould, at, options = {}) {
@@ -235,6 +252,13 @@ const GrainworksDraw = (() => {
           const height = box.height * rowShare;
           ctx.fillRect(box.left, box.top + box.height - height, box.width, height);
         }
+      }
+
+      ctx.fillStyle = RIM[mould.colour];
+      drawInnerCorners(mould, originX, originY, cell);
+      if (options.lit) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        drawInnerCorners(mould, originX, originY, cell);
       }
 
       // How full it is, on the mould's lowest cell.
