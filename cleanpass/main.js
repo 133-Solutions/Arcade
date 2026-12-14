@@ -403,7 +403,8 @@ function benchDone(kind){
 
 /* ---------- 60-second sprint ---------- */
 // Short questions against the clock. No explanations until the end, so it stays fast.
-const QUICK=ITEMS.filter(i=>i.gen||(i.q.length<=110&&i.a.every(x=>x.length<=46)));
+// Calculations are left out: they take longer than a sprint allows.
+const QUICK=ITEMS.filter(i=>!/^g-math/.test(i.id)&&(i.gen||(i.q.length<=110&&i.a.every(x=>x.length<=46))));
 function startSprint(){
   R={mode:'sprint',pool:shuf(QUICK),i:0,right:0,streak:0,top:0,missed:[],end:Date.now()+60000,lock:false};
   view='sprint';
