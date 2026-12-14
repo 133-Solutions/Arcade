@@ -1,6 +1,7 @@
 /* Clean Pass: steel greys, with orange for heat and pale blue for the arc. */
 :root{color-scheme:dark;--bg:#1b1f24;--pan:#252b32;--pan2:#2e353e;--line:#3a424c;--ink:#eef1f4;--mut:#a7b0ba;--hot:#ff7a2f;--hot2:#ffb070;--arc:#9be0ff;--ok:#5fd38d;--bad:#ff6363;--fix:#7aa8ff}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--ink)}
 body{font:16px/1.5 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 h1,h2,h3,.disp{font-family:"Saira Condensed",Inter,sans-serif;letter-spacing:.01em;line-height:1.05;margin:0}
@@ -140,7 +141,8 @@ details li{margin:4px 0}
 .seg button{min-height:40px;padding:0 14px;font-size:13px;font-weight:700;color:var(--mut)}
 .seg button[aria-pressed=true]{background:var(--arc);color:#07202b}
 .hint3d{position:absolute;left:10px;bottom:8px;font-size:12px;color:var(--mut)}
-.stampwrap{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.stampwrap{position:absolute;inset:0;display:grid;place-items:end;padding:6px 14px;pointer-events:none}
+.stampwrap .stamp{font-size:30px;border-width:4px;padding:2px 12px}
 .stamp.slam{background:#12151acc;animation:slam .34s cubic-bezier(.2,1.4,.4,1) both}
 .ring{transform-box:fill-box;transform-origin:center;animation:ring 1s ease-out infinite alternate}
 .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0 0}
