@@ -571,7 +571,7 @@ const BlockBreakDraw = (() => {
       for (const point of trail) {
         const left = 1 - point.age / TRAIL_SECONDS;
         const size = point.r * (point.fire ? 5 : 3.6) * (0.35 + 0.65 * left);
-        glow(point.fire ? COLOURS.fireball : COLOURS.ball, point.x, point.y, size, size, left * 0.5);
+        glow(point.fire ? COLOURS.fireball : COLOURS.ball, point.x, point.y, size, size, left * 0.65);
       }
       for (const ball of game.balls) {
         const size = ball.radius * (fire ? 9 : 7);
@@ -692,7 +692,7 @@ const BlockBreakDraw = (() => {
     // The play area sits on the backdrop as a sheet of dark glass with a faint lit rim.
     function drawGlass(game) {
       const { width, height } = game.area;
-      context.fillStyle = 'rgba(6, 8, 18, 0.46)';
+      context.fillStyle = 'rgba(6, 8, 18, 0.3)';
       context.fillRect(0, 0, width, height);
       const rim = context.createLinearGradient(0, 0, 0, height);
       rim.addColorStop(0, 'rgba(255, 255, 255, 0.22)');

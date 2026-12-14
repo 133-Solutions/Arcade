@@ -60,7 +60,7 @@ const BlockBreakBackdrop = (() => {
     const n = fbm(px + 2 * qx, py + 2 * qy + time * 0.03);
     const cloud = smooth(0.38, 0.72, n);
     const accent = smooth(0.5, 0.72, qx) * smooth(0.42, 0.7, n) * 0.55;
-    const dim = 0.3 + 0.9 * cloud;
+    const dim = 0.38 + 1.0 * cloud;
     // Thin bright threads where the cloud folds over itself.
     const fold = 1 - Math.abs(2 * fbm(px * 1.4 + 3 * qy, py * 1.4 + 3 * qx) - 1);
     const threads = fold * fold * fold * fold * fold * fold * 0.22 * cloud;
@@ -136,7 +136,7 @@ const BlockBreakBackdrop = (() => {
       float n = fbm(p + 2.0 * q + vec2(0.0, time * 0.03));
       float cloud = smoothstep(0.38, 0.72, n);
       float accent = smoothstep(0.5, 0.72, q.x) * smoothstep(0.42, 0.7, n) * 0.55;
-      float dim = 0.3 + 0.9 * cloud;
+      float dim = 0.38 + 1.0 * cloud;
       float fold = 1.0 - abs(2.0 * fbm(p * 1.4 + 3.0 * q.yx) - 1.0);
       float threads = fold * fold * fold * fold * fold * fold * 0.22 * cloud;
 
