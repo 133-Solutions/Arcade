@@ -214,7 +214,13 @@ function bumpStreak(S,t=today()){
 /* ---------- choosing questions ---------- */
 function spread(list){ // avoid same topic back to back where possible
   const out=[];let pool=shuf(list);
-  while(pool.length){let i=pool.findIndex(x=>!out.length||x.t!==out[out.length-1].t);if(i<0)i=0;out.push(pool.splice(i,1)[0])}
+  // Take from the topic with the most questions left, so a pair from one topic is never stranded at the end.
+  while(pool.length){
+    const left={};for(const x of pool)left[x.t]=(left[x.t]||0)+1;
+    const last=out.length?out[out.length-1].t:null;let i=-1;
+    pool.forEach((x,j)=>{if(x.t!==last&&(i<0||left[x.t]>left[pool[i].t]))i=j});
+    if(i<0)i=0;out.push(pool.splice(i,1)[0]);
+  }
   return out;
 }
 function pickFresh(S,pool,n){
