@@ -40,7 +40,7 @@
   let beatBest = false;
   let game = Rules.createGame({ seed: newSeed() });
   let shownPhase = null;
-  const view = BlockBreakDraw.createView(canvas, game.area);
+  const view = BlockBreakDraw.createView(canvas, game.area, document.getElementById('backdrop'));
 
   function togglePause() {
     game = game.phase === 'paused' ? Rules.resume(game) : Rules.pause(game);

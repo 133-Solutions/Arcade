@@ -8,7 +8,7 @@ html, body {
   -webkit-touch-callout: none;
   margin: 0;
   overflow: hidden;
-  background: #14161f;
+  background: #07080f;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
@@ -66,14 +66,29 @@ canvas {
   touch-action: none;
 }
 
+/* The glowing clouds behind everything. They fill the screen and take no touches. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.stage,
+.thumb-pad {
+  position: relative;
+}
+
 .back,
 .pause {
   position: fixed;
   top: max(0.5rem, env(safe-area-inset-top));
   left: 0.5rem;
   padding: 0.6rem 0.9rem;
-  border-radius: 0.5rem;
-  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0.75rem;
+  background: rgba(16, 18, 32, 0.55);
   color: #f4f5fa;
   text-decoration: none;
   font-size: 1rem;
@@ -85,7 +100,6 @@ canvas {
   width: 2.75rem;
   height: 2.75rem;
   padding: 0;
-  border: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -112,7 +126,7 @@ canvas {
   align-items: center;
   justify-content: center;
   padding: 1.5rem;
-  background: rgba(10, 12, 20, 0.72);
+  background: rgba(5, 6, 12, 0.5);
 }
 
 .overlay[hidden] {
@@ -123,10 +137,24 @@ canvas {
   width: 100%;
   max-width: 22rem;
   padding: 1.75rem 1.5rem 1.5rem;
-  border-radius: 1.25rem;
-  background: #262a3d;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 1.5rem;
+  background: rgba(20, 22, 40, 0.78);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.5);
   color: #f4f5fa;
   text-align: center;
+  animation: card-in 0.32s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+
+/* The card springs up into place each time it is shown. */
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(1.5rem) scale(0.94); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card { animation: none; }
 }
 
 .card h1 {
@@ -161,7 +189,8 @@ canvas {
 
 .card .big {
   min-height: 3.5rem;
-  background: #4fc3f7;
+  background: linear-gradient(#7fd8ff, #29a9e6);
+  box-shadow: 0 0 1.5rem rgba(79, 195, 247, 0.45);
   color: #10131c;
   font-size: 1.3rem;
   font-weight: 700;
