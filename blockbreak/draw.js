@@ -47,7 +47,8 @@ const BlockBreakDraw = (() => {
 
     function fit() {
       scale = Math.min(space.clientWidth / area.width, space.clientHeight / area.height);
-      const ratio = window.devicePixelRatio || 1;
+      // Twice as sharp as the page is plenty: a 3x phone would fill more than double the dots for no gain you can see.
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
       canvas.style.width = `${area.width * scale}px`;
       canvas.style.height = `${area.height * scale}px`;
       canvas.width = Math.round(area.width * scale * ratio);

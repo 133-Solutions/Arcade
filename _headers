@@ -2,3 +2,9 @@
 # keeps an old file beside a new page. Ironway also marks its files with ?v= for the same reason.
 /*
   Cache-Control: no-cache
+
+# The one big file that never changes: the 3D library, whose name carries its version.
+# A phone keeps it for a year and doesn't ask about it again. A newer version gets a new name.
+/critical-path/three.r159.min.js
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable

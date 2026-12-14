@@ -49,7 +49,8 @@ const GrainworksDraw = (() => {
       const tall = hopperShare + LIP + 1;
       const width = Math.max(120, Math.floor(Math.min(room.width, room.height / tall, WIDEST)));
       const height = Math.floor(width * tall);
-      const scale = window.devicePixelRatio || 1;
+      // Twice as sharp as the page is plenty: a 3x phone would fill more than double the dots for no gain you can see.
+      const scale = Math.min(window.devicePixelRatio || 1, 2);
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       canvas.width = Math.round(width * scale);
