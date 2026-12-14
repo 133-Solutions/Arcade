@@ -17,24 +17,53 @@ const PASS=0.72;
 const RANKS=[[0,'Trainee'],[150,'Fitter'],[400,'Welder'],[800,'Lead welder'],[1400,'Inspector trainee'],[2200,'Senior inspector'],[3500,'Chief inspector']];
 
 /* ---------- welding symbol drawing ---------- */
-function symSVG(o){
-  const Y=85,X=170,parts=[];
-  const sides=o.side==='b'?[1,-1]:[o.side==='a'?1:-1];
-  for(const d of sides){
-    const y2=Y+d*24;
-    if(o.type==='fillet'){parts.push(`<path d="M160 ${Y} V${y2} L184 ${Y}" fill="none"/>`)}
-    else if(o.type==='v'){parts.push(`<path d="M155 ${y2} L170 ${Y} L185 ${y2}" fill="none"/>`)}
-    else if(o.type==='bevel'){parts.push(`<path d="M163 ${Y} V${y2} M163 ${Y} L181 ${y2}" fill="none"/>`)}
-    else {parts.push(`<path d="M165 ${Y} V${y2} M175 ${Y} V${y2}" fill="none"/>`)}
-    const ty=Y+d*14+5;
-    if(o.size)parts.push(`<text x="152" y="${ty}" text-anchor="end">${esc(o.size)}</text>`);
-    if(o.lp)parts.push(`<text x="192" y="${ty}">${esc(o.lp)}</text>`);
+// One weld symbol on one side of a reference line at height Y: d is 1 below the line (arrow side), -1 above it.
+function mark(w,d,Y){
+  const x=w.dx||0,y2=Y+d*24,cw=d>0?1:0,p=[];
+  const P=s=>p.push(`<path d="${s}" fill="none"/>`);
+  const T=(tx,ty,s,anchor,size)=>p.push(`<text x="${tx}" y="${ty}" stroke="none"${anchor?` text-anchor="${anchor}"`:''}${size?` font-size="${size}"`:''}>${esc(s)}</text>`);
+  switch(w.type){
+   case 'fillet':P(`M${160+x} ${Y} V${y2} L${184+x} ${Y}`);break;
+   case 'v':P(`M${155+x} ${y2} L${170+x} ${Y} L${185+x} ${y2}`);break;
+   case 'bevel':P(`M${163+x} ${Y} V${y2} M${163+x} ${Y} L${181+x} ${y2}`);break;
+   case 'sq':P(`M${165+x} ${Y} V${y2} M${175+x} ${Y} V${y2}`);break;
+   case 'u':P(`M${170+x} ${Y} V${Y+d*8} M${156+x} ${y2} A14 16 0 0 ${cw} ${184+x} ${y2}`);break;
+   case 'j':P(`M${163+x} ${Y} V${y2} M${163+x} ${Y+d*8} A16 16 0 0 ${cw} ${179+x} ${y2}`);break;
+   case 'flarev':P(`M${167+x} ${Y} A34 34 0 0 ${cw} ${157+x} ${y2} M${173+x} ${Y} A34 34 0 0 ${1-cw} ${183+x} ${y2}`);break;
+   case 'flarebevel':P(`M${162+x} ${Y} V${y2} M${169+x} ${Y} A34 34 0 0 ${1-cw} ${179+x} ${y2}`);break;
+   case 'plug':case 'backing':P(`M${156+x} ${Y} V${Y+d*14} H${184+x} V${Y}`);if(w.r)T(170+x,Y+d*7+4,'R','middle',11);break;
+   case 'spot':p.push(`<circle cx="${170+x}" cy="${Y+d*10}" r="10" fill="none"/>`);break;
+   case 'surf':P(`M${152+x} ${Y} A9 9 0 0 ${1-cw} ${170+x} ${Y} A9 9 0 0 ${1-cw} ${188+x} ${Y}`);break;
+   case 'back':P(`M${159+x} ${Y} A11 11 0 0 ${1-cw} ${181+x} ${Y}`);break;
+   case 'melt':p.push(`<path d="M${159+x} ${Y} A11 11 0 0 ${1-cw} ${181+x} ${Y} Z" fill="currentColor"/>`);break;
   }
+  const ty=Y+d*14+5;
+  if(w.size)T(150+x,ty,w.size,'end');
+  if(w.lp)T(193+x,ty,w.lp);
+  if(w.root)T(170+x,Y+d*20+3.5,w.root,'middle',9.5);
+  let off=y2+d*6;
+  if(w.contour==='flush'){P(`M${157+x} ${off} H${183+x}`);off+=d*4}
+  if(w.contour==='convex'){P(`M${157+x} ${off} Q${170+x} ${off+d*9} ${183+x} ${off}`);off+=d*8}
+  for(const s of [w.angle,w.finish])if(s){T(170+x,off+d*9+5,s,'middle',15);off+=d*17}
+  return p.join('');
+}
+// A whole welding symbol. Marks under `arrow` go below the reference line and marks under `other` above it;
+// the older short form (type, side, size, lp) still works. `second` adds a second reference line, further from the arrow.
+function symSVG(o){
+  const Y=85,parts=[];
+  let arrow=o.arrow,other=o.other;
+  if(o.type){const w={type:o.type,size:o.size,lp:o.lp};if(o.side!=='o')arrow=w;if(o.side!=='a')other=w}
+  if(arrow)parts.push(mark(arrow,1,Y));
+  if(other)parts.push(mark(other,-1,Y));
+  if(o.second){parts.push(`<path d="M70 ${Y} L109.6 29 H290" fill="none"/>`);
+    if(o.second.arrow)parts.push(mark(o.second.arrow,1,29));if(o.second.other)parts.push(mark(o.second.other,-1,29))}
   if(o.field)parts.push(`<path d="M70 ${Y} V52"/><path d="M70 52 L94 60 L70 68 Z" fill="currentColor"/>`);
   if(o.around)parts.push(`<circle cx="70" cy="${Y}" r="8" fill="none"/>`);
-  if(o.tail)parts.push(`<path d="M290 ${Y} L306 70 M290 ${Y} L306 100" fill="none"/><text x="312" y="${Y+5}">${esc(o.tail)}</text>`);
-  return `<div class="symwrap"><svg viewBox="0 0 380 170" role="img" aria-label="Welding symbol" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" font-family="Inter,sans-serif" font-size="17" font-weight="600" fill="currentColor">
-   <path d="M70 ${Y} H290"/><path d="M70 ${Y} L24 150"/><path d="M24 150 L27 133 L38 141 Z" fill="currentColor"/>${parts.join('')}</svg></div>`;
+  if(o.tail)parts.push(`<path d="M290 ${Y} L306 70 M290 ${Y} L306 100" fill="none"/><text x="312" y="${Y+5}" stroke="none">${esc(o.tail)}</text>`);
+  const lead=o.brk?`<path d="M70 ${Y} L46 97 L24 150" fill="none"/><path d="M24 150 L25 132 L36 136.6 Z" fill="currentColor"/>`
+    :`<path d="M70 ${Y} L24 150"/><path d="M24 150 L27 133 L38 141 Z" fill="currentColor"/>`;
+  return `<div class="symwrap"><svg viewBox="0 0 380 170" role="img" aria-label="Welding symbol" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" font-family="Inter,sans-serif" font-size="17" font-weight="600" fill="currentColor">
+   <path d="M70 ${Y} H290"/>${lead}${parts.join('')}</svg></div>`;
 }
 const TYPES={fillet:'Fillet weld',v:'Single-V-groove weld',bevel:'Single-bevel-groove weld',sq:'Square-groove weld'};
 const SHAPE={fillet:'a right triangle with its vertical leg on the left',v:'a V',bevel:'a vertical line with a slanted line from its base',sq:'two parallel lines'};
@@ -71,7 +100,88 @@ const GENS=[
  {id:'g-math-heat',t:'math',make(){const V=rnd([22,24,25,26,28,30]),A=rnd([140,160,180,200,220,250]),S=rnd([6,8,10,12,14]);const h=V*A*60/S/1000;return{q:`Arc voltage ${V} V, current ${A} A, travel speed ${S} in/min. What is the heat input?`,a:numOpts([h,V*A/S/1000,V*A*S/60/1000,V*A*60*S/1000/10],2,' kJ/in'),e:`Heat input = volts x amps x 60 / travel speed = ${V} x ${A} x 60 / ${S} = ${fmt(V*A*60/S,0)} J/in, or ${fmt(h,2)} kJ/in. The 60 converts minutes to seconds.`}}}
 ];
 
-const ITEMS=BANK.map(([t,q,a,e,f])=>({id:t+'-'+hash(q),t,q,a,e,f:!!f})).concat(GENS.map(g=>({id:g.id,t:g.t,gen:g.make})));
+// Symbol flashcards: each shows one drawn welding symbol and asks one thing about it.
+// Format: [id, symbol to draw, question, [correct, wrong, wrong, wrong], explanation]
+const CARDS=[
+ ['c-size',{arrow:{type:'fillet',size:'1/4'}},'What does the 1/4 to the left of the triangle give?',
+  ['The fillet weld\'s leg size','The weld\'s length','The pitch between welds','The root opening'],
+  'Weld size goes to the left of the weld symbol. For a fillet weld, the size is the leg.'],
+ ['c-length',{other:{type:'fillet',size:'5/16',lp:'6'}},'What does the 6 to the right of the triangle give?',
+  ['The weld\'s length: 6 in','The pitch: welds 6 in apart','The number of welds: 6','The leg size: 6 mm'],
+  'Length goes to the right of the weld symbol. With no hyphen and second number, it is one weld 6 inches long.'],
+ ['c-nolength',{arrow:{type:'fillet',size:'1/4'}},'No length is shown to the right. How long is this weld?',
+  ['It runs the full length of the joint','As long as the welder judges right','1/4 in, the same as the size','It is a tack weld only'],
+  'With no length given, the weld is continuous for the full length of the joint.'],
+ ['c-stagger',{arrow:{type:'fillet',size:'1/4',lp:'2-5'},other:{type:'fillet',size:'1/4',lp:'2-5',dx:18}},'The two triangles are offset from each other. What does that tell you?',
+  ['Staggered intermittent welds: each side\'s segments sit opposite the other side\'s gaps','Chain intermittent welds: the segments sit directly opposite each other','The two sides have different leg sizes','Weld the arrow side first, then the other side'],
+  'Offset fillet symbols mean staggered intermittent welds. When the triangles line up, it is chain intermittent and the segments face each other.'],
+ ['c-cjp',{arrow:{type:'v'}},'This groove weld symbol has no depth or size beside it. What penetration does it call for?',
+  ['Complete joint penetration','Partial penetration, depth left to the welder','A seal pass only','Penetration equal to half the thickness'],
+  'A groove weld symbol with no depth of bevel and no groove weld size calls for complete joint penetration.'],
+ ['c-rootangle',{arrow:{type:'v',root:'1/8',angle:'60°'}},'What do the 1/8 inside the V and the 60° outside it give?',
+  ['A 1/8 in root opening and a 60 degree groove angle','A 1/8 in root face and a 60 degree groove angle','A 1/8 in depth of bevel and a 60 degree bevel on each member','A 1/8 in weld size and a 60 in length'],
+  'Root opening is written inside the groove symbol and the groove angle just outside it. The groove angle is the whole included angle, so each member is bevelled 30 degrees. Root face is not shown on the symbol.'],
+ ['c-pjp',{arrow:{type:'v',size:'1/2 (3/8)'}},'What do the 1/2 and the (3/8) to the left of the V give?',
+  ['1/2 in depth of bevel and 3/8 in groove weld size','3/8 in depth of bevel and 1/2 in groove weld size','1/2 in root opening and 3/8 in root face','1/2 in leg and 3/8 in throat'],
+  'To the left of a groove symbol, the depth of bevel comes first and the groove weld size follows in parentheses.'],
+ ['c-break',{other:{type:'bevel'},brk:true},'The arrow has a break in it. What does the break tell you?',
+  ['The arrow points to the member that gets the bevel','The weld is made in the field','The weld goes on the far side of the joint','The joint is welded from both sides'],
+  'For bevel and J-groove welds only one member is prepared. A broken arrow points toward that member.'],
+ ['c-u',{arrow:{type:'u'}},'Which groove weld does this symbol call for?',
+  ['Single-U-groove weld','Single-J-groove weld','Flare-V-groove weld','Single-V-groove weld'],
+  'The U-groove symbol is a short stem with a cup on it, like the rounded preparation on both members.'],
+ ['c-j',{other:{type:'j'}},'Which groove weld does this symbol call for?',
+  ['Single-J-groove weld','Single-U-groove weld','Single-bevel-groove weld','Flare-bevel-groove weld'],
+  'The J-groove symbol is a straight vertical line with a curve leaving it: one member square, the other with a rounded preparation. The straight line is always drawn on the left.'],
+ ['c-flarev',{arrow:{type:'flarev'}},'Which groove weld does this symbol call for?',
+  ['Flare-V-groove weld','Single-V-groove weld','Single-U-groove weld','Flare-bevel-groove weld'],
+  'Two curves that flare apart stand for two rounded surfaces, such as two round bars or two formed corners, with the weld in the groove between them.'],
+ ['c-flarebevel',{other:{type:'flarebevel'}},'Which groove weld does this symbol call for?',
+  ['Flare-bevel-groove weld','Flare-V-groove weld','Single-J-groove weld','Single-bevel-groove weld'],
+  'One straight line and one curve stand for a rounded member against a flat one, such as round bar or the corner of a tube on a plate.'],
+ ['c-plug',{arrow:{type:'plug'}},'A rectangle sits alone on the reference line. Which weld is it?',
+  ['Plug or slot weld','Spot weld','Square-groove weld','Surfacing weld'],
+  'A rectangle is the plug or slot weld symbol. The same rectangle placed opposite a groove weld symbol means backing instead.'],
+ ['c-spot',{arrow:{type:'spot'}},'A circle sits on the reference line, away from the arrow\'s end. Which weld is it?',
+  ['Spot weld','Weld all around','Plug weld','Melt-through'],
+  'A circle at the weld symbol position is a spot weld. Weld all around is a circle drawn where the arrow meets the reference line.'],
+ ['c-surf',{arrow:{type:'surf'}},'What do the two half circles under the reference line call for?',
+  ['A surfacing weld, built up on the surface the arrow points to','A back weld on the arrow side','A seam weld','Melt-through on both members'],
+  'Two half circles side by side are the surfacing symbol. It is always drawn below the line, because the arrow points at the surface to be built up.'],
+ ['c-back',{arrow:{type:'v'},other:{type:'back'}},'What is the open half circle on the opposite side of the line from the V?',
+  ['A back or backing weld on the other side of the joint','Melt-through','A convex contour','A backing bar'],
+  'An open half circle opposite a groove symbol is a back or backing weld. A back weld is made after the groove weld and a backing weld before it; the tail or a second reference line says which.'],
+ ['c-melt',{arrow:{type:'v'},other:{type:'melt'}},'What is the solid half circle on the opposite side of the line from the V?',
+  ['Melt-through: full penetration with visible root reinforcement, welded from one side','A back weld','A backing bar','A spot weld on the other side'],
+  'A filled half circle is the melt-through symbol. The open half circle is the back or backing weld.'],
+ ['c-backing',{arrow:{type:'v'},other:{type:'backing'}},'What is the rectangle on the opposite side of the line from the V?',
+  ['Backing, such as a bar or strip, on the other side of the joint','A plug weld on the other side','A spacer in the root','A flush contour'],
+  'A rectangle opposite a groove weld symbol means backing. A spacer is drawn as a rectangle centred on the reference line itself.'],
+ ['c-backing-r',{arrow:{type:'v'},other:{type:'backing',r:true}},'What does the R inside the rectangle mean?',
+  ['Remove the backing after welding','Radiograph the weld','Root pass only','Reinforce the root'],
+  'An R in the backing symbol means the backing is removed after welding.'],
+ ['c-flush',{other:{type:'v',contour:'flush',finish:'G'}},'What do the straight line and the G over the V call for?',
+  ['Finish the weld flush, by grinding','Grind the groove before welding','Leave the weld as welded and check it with a gauge','Weld in the flat position with a gas-shielded process'],
+  'A straight line is the flush contour symbol, and the letter beside it is the finishing method: G grinding, M machining, C chipping.'],
+ ['c-convex',{arrow:{type:'v',contour:'convex'}},'What does the curved line outside the V call for?',
+  ['A convex weld face','A flush weld face','A concave weld face','Melt-through'],
+  'A curve bulging away from the weld symbol is the convex contour symbol. A straight line is flush, and a curve bowing inward is concave.'],
+ ['c-double-v',{arrow:{type:'v'},other:{type:'v'}},'Which weld does this symbol call for?',
+  ['Double-V-groove weld','Single-V-groove weld with backing','Two separate single-V-groove welds','Single-U-groove weld'],
+  'A V on each side of the reference line is one double-V-groove weld, prepared and welded from both sides of the joint.'],
+ ['c-tail',{arrow:{type:'fillet',size:'1/4'},tail:'GTAW'},'What is the fork at the right end for, and what does it say here?',
+  ['The tail holds a process, specification or other reference; here, gas tungsten arc welding','The tail names the welder who made the weld','The tail gives the weld size','The tail marks an inspection hold point'],
+  'The tail carries references such as the welding process or a specification. When there is nothing to reference, the tail is left off.'],
+ ['c-tail-cjp',{tail:'CJP'},'There is no weld symbol on the line, only CJP in the tail. What does that call for?',
+  ['Complete joint penetration, with the joint details left to the fabricator','A visual inspection only, no weld','A weld chosen by the inspector','A partial penetration weld of any size'],
+  'CJP in the tail with no weld symbol means complete joint penetration is required whatever the weld type or joint preparation.'],
+ ['c-sequence',{arrow:{type:'v'},second:{other:{type:'back'}}},'This symbol has two reference lines. Which operation is done first?',
+  ['The one on the line nearest the arrow: the V-groove weld','The one on the line farthest from the arrow: the half circle','Whichever the welder prefers','Both at the same time'],
+  'With more than one reference line, the operations are done in order starting from the line nearest the arrow. Here the groove weld comes first, so the half circle is a back weld made afterwards.']
+];
+
+const ITEMS=BANK.map(([t,q,a,e,f])=>({id:t+'-'+hash(q),t,q,a,e,f:!!f})).concat(GENS.map(g=>({id:g.id,t:g.t,gen:g.make})))
+  .concat(CARDS.map(([id,sym,q,a,e])=>({id,t:'sym',q,a,e,sym})));
 const BYID=Object.fromEntries(ITEMS.map(i=>[i.id,i]));
 const TKEYS=Object.keys(TOPICS);
 
@@ -113,8 +223,11 @@ function pickFresh(S,pool,n){
   const out=[];let k=0;while(out.length<n&&order.some(t=>byT[t].length)){const t=order[k++%order.length];if(byT[t].length)out.push(byT[t].shift())}
   return out;
 }
-function buildRun(S,n,topic,t=today()){
-  const pool=ITEMS.filter(i=>!topic||i.t===topic);
+function buildRun(S,n,topic,t=today()){return choose(S,n,ITEMS.filter(i=>!topic||i.t===topic),topic,t)}
+// A flashcard deck: only welding symbol questions that come with a drawn symbol.
+const PICTURED=ITEMS.filter(i=>i.t==='sym'&&(i.sym||i.gen));
+function buildDeck(S,n,t=today()){return choose(S,n,PICTURED,'sym',t)}
+function choose(S,n,pool,topic,t){
   const seen=pool.filter(i=>S.c[i.id]);
   const due=seen.filter(i=>S.c[i.id].d<=t).sort((a,b)=>S.c[a.id].b-S.c[b.id].b||S.c[a.id].d-S.c[b.id].d);
   const fresh=pool.filter(i=>!S.c[i.id]);
@@ -131,12 +244,12 @@ function buildMock(n){
 }
 // One question ready to ask: its answers in mixed order, and which one is right.
 function inst(item){
-  const base=item.gen?item.gen():{q:item.q,a:item.a,e:item.e};
+  const base=item.gen?item.gen():{q:item.q,a:item.a,e:item.e,svg:item.sym?symSVG(item.sym):''};
   const order=shuf(base.a.map((x,i)=>i));
   return{item,q:base.q,svg:base.svg||'',opts:order.map(i=>base.a[i]),right:order.indexOf(0),e:base.e,f:item.f};
 }
 
-return { TOPICS, BANK, FLAWS, IV, PASS, RANKS, GENS, ITEMS, BYID, TKEYS, esc, today, rnd, shuf,
+return { TOPICS, BANK, FLAWS, IV, PASS, RANKS, GENS, CARDS, PICTURED, symSVG, buildDeck, ITEMS, BYID, TKEYS, esc, today, rnd, shuf,
   fresh, load, grade, repaired, mastery, acc, overall, dueCount, newCount, rank, bumpStreak,
   buildRun, buildMock, inst };
 })();

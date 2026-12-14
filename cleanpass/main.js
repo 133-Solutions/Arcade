@@ -4,7 +4,7 @@
 (() => {
 const { TOPICS, BANK, FLAWS, PASS, ITEMS, TKEYS, esc, rnd,
   load, grade, repaired, mastery, acc, overall, dueCount, newCount, rank, bumpStreak,
-  buildRun, buildMock, inst } = CleanPassStudy;
+  buildRun, buildMock, buildDeck, PICTURED, inst } = CleanPassStudy;
 const app=document.getElementById('app');
 
 /* ---------- progress, kept on this device ---------- */
@@ -62,6 +62,7 @@ function home(){
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b>${esc(rk.name)}</b><span class="small mut">${S.xp} XP${rk.next?` · ${rk.next[0]-S.xp} to ${esc(rk.next[1])}`:''}</span></div>
     <div class="lvl"><i style="width:${lvl}%"></i></div>
   </div>
+  <button class="btn deckbtn" id="cards" style="margin-top:10px"><span class="deckart" aria-hidden="true"><svg viewBox="0 0 60 40"><path d="M10 18 H52 M10 18 L3 34 M24 18 V30 L36 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>Symbol flashcards<br><span class="small mut" style="font-weight:500">${PICTURED.length} drawn welding symbols · flip and rate yourself</span></span></button>
   <div class="row" style="margin-top:10px">
     <button class="btn" id="mock">Mock Part A<br><span class="small mut" style="font-weight:500">25 questions · 20 min</span></button>
     <button class="btn" id="rep">Inspection report<br><span class="small mut" style="font-weight:500">Your weak spots</span></button>
@@ -76,13 +77,14 @@ function home(){
    <li>A run passes inspection at 72%, the score AWS requires on each exam part.</li>
   </ul></details>
   <details><summary>What's covered, and what isn't</summary><ul>
-   <li>Part A (Fundamentals) topics, using ${BANK.length} written questions plus symbol and math problems that change every time.</li>
+   <li>Part A (Fundamentals) topics, using ${BANK.length} written questions, ${PICTURED.length} drawn welding symbol cards, and symbol and math problems that change every time.</li>
    <li>Not covered yet: Part C, which is an open-book test in the code book you choose, and Part B, the hands-on practical.</li>
    <li>Questions marked "Check your edition" depend on a code or regulation. Confirm them against the edition you'll be tested on.</li>
    <li>All questions are original study material, not real exam questions, and Clean Pass isn't affiliated with the American Welding Society.</li>
   </ul></details>
   <p class="foot">Progress is saved on this device.</p>`;
   document.getElementById('go').onclick=()=>startRun(null);
+  document.getElementById('cards').onclick=startCards;
   document.getElementById('mock').onclick=startMock;
   document.getElementById('rep').onclick=report;
   app.querySelectorAll('.tp').forEach(b=>b.onclick=()=>startRun(b.dataset.t));
@@ -113,6 +115,65 @@ function startMock(){
   ask();
   timerId=setInterval(tick,1000);
 }
+/* ---------- symbol flashcards ---------- */
+// A deck of ten drawn symbols. You answer in your head, flip the card, and say whether you had it.
+// A miss comes round once more at the end of the deck.
+function startCards(){
+  const items=buildDeck(S,10);
+  if(!items.length)return home();
+  R={mode:'cards',q:items.map(inst),i:0,n:items.length,known:0,missed:[],again:false,xp:0};
+  card();
+}
+function card(){
+  view='card';
+  const Q=R.q[R.i];
+  app.innerHTML=`
+  <div class="runhead"><button class="x" id="quit" aria-label="Leave this deck">×</button><span class="t">${R.again?'Second look · ':''}Card ${R.i+1} of ${R.q.length}</span><span class="chip">${esc(TOPICS.sym)}</span></div>
+  <div class="dots" aria-hidden="true">${R.q.map((_,i)=>`<i class="${i<R.i?'on':i===R.i?'cur':''}"></i>`).join('')}</div>
+  <div class="fc" id="fc">${Q.svg}<p class="q">${esc(Q.q)}</p><div id="fcback"></div></div>
+  <div class="next" id="act"><button class="btn hot" id="flip">Show answer</button><p class="small mut" style="text-align:center;margin:8px 0 0">Say your answer first, then flip.</p></div>`;
+  document.getElementById('quit').onclick=quit;
+  const f=document.getElementById('flip');f.onclick=flip;f.focus({preventScroll:true});
+  window.scrollTo(0,0);
+}
+function flip(){
+  const Q=R.q[R.i];if(Q.shown)return;Q.shown=true;
+  document.getElementById('fc').classList.add('flipped');
+  document.getElementById('fcback').innerHTML=`<div class="ans"><span class="small mut">Answer</span><h3>${esc(Q.opts[Q.right])}</h3><p>${esc(Q.e)}</p></div>`;
+  document.getElementById('act').innerHTML=`<div class="row"><button class="btn no" id="no"><span class="k">1</span>Missed it</button><button class="btn yes" id="yes"><span class="k">2</span>Got it</button></div>`;
+  document.getElementById('no').onclick=()=>rate(false);
+  document.getElementById('yes').onclick=()=>rate(true);
+  document.getElementById('yes').focus({preventScroll:true});
+  document.getElementById('fcback').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'nearest'});
+}
+function rate(ok){
+  const Q=R.q[R.i];if(!Q.shown||Q.rated)return;Q.rated=true;
+  if(!R.again){grade(S,Q.item.id,ok);if(ok){R.known++;R.xp+=5}else R.missed.push(Object.assign({},Q,{shown:false,rated:false}))}
+  else if(ok){repaired(S,Q.item.id);R.xp+=2}
+  save();R.i++;
+  if(R.i>=R.q.length){
+    if(!R.again&&R.missed.length){R.again=true;R.q=R.missed.slice();R.i=0}
+    else return cardsDone();
+  }
+  card();
+}
+function cardsDone(){
+  view='done';
+  S.xp+=R.xp;bumpStreak(S);save();setStreak();
+  const all=R.known===R.n;
+  app.innerHTML=`
+  <div style="text-align:center;padding-top:16px">
+    <div class="big">${R.known} / ${R.n}</div>
+    <p class="mut" style="margin:6px 0 0">${all?'You knew every symbol in this deck.':'symbols known on the first look. The rest come back today.'}</p>
+  </div>
+  <div class="kv"><div><b>${Math.round(mastery(S,'sym')*100)}%</b><span>Symbols mastery</span></div><div><b>+${R.xp}</b><span>XP</span></div><div><b>${S.streak}</b><span>Day streak</span></div></div>
+  ${R.missed.length?`<h3 class="sec">Symbols to look at again</h3><div class="miss">${R.missed.map(m=>`<div class="card">${m.svg}<p><b>${esc(m.q)}</b></p><p class="mut">${esc(m.opts[m.right])}</p></div>`).join('')}</div>`:''}
+  <div class="row" style="margin-top:14px"><button class="btn" id="home">Home</button><button class="btn hot" id="again" style="font-size:16px">Another deck</button></div>`;
+  R=null;
+  document.getElementById('home').onclick=home;
+  document.getElementById('again').onclick=startCards;
+  window.scrollTo(0,0);
+}
 function tick(){
   if(!R||R.mode!=='mock')return clearInterval(timerId);
   const left=Math.max(0,R.end-Date.now());const el=document.getElementById('tm');
@@ -141,7 +202,7 @@ function ask(){
 }
 function quit(){
   const o=document.createElement('div');o.className='overlay';
-  o.innerHTML=`<div class="card" role="dialog" aria-modal="true"><h2 style="font-size:28px">Leave this ${R.mode==='mock'?'mock exam':'run'}?</h2><p class="mut">Answers you've already given still count toward your reviews.</p><div class="row"><button class="btn" id="stay">Keep going</button><button class="btn hot" id="leave" style="font-size:16px">Leave</button></div></div>`;
+  o.innerHTML=`<div class="card" role="dialog" aria-modal="true"><h2 style="font-size:28px">Leave this ${R.mode==='mock'?'mock exam':R.mode==='cards'?'deck':'run'}?</h2><p class="mut">Answers you've already given still count toward your reviews.</p><div class="row"><button class="btn" id="stay">Keep going</button><button class="btn hot" id="leave" style="font-size:16px">Leave</button></div></div>`;
   document.body.appendChild(o);
   o.querySelector('#stay').onclick=()=>o.remove();
   o.querySelector('#leave').onclick=()=>{o.remove();R=null;save();home()};
@@ -244,6 +305,7 @@ function report(){
 }
 document.addEventListener('keydown',e=>{
   if(document.querySelector('.overlay'))return;
+  if(view==='card'&&(e.key==='1'||e.key==='2')){const b=document.getElementById(e.key==='1'?'no':'yes');if(b)b.click()}
   if(view==='q'&&/^[1-4]$/.test(e.key)){const b=app.querySelector(`.opt[data-i="${+e.key-1}"]`);if(b&&!b.disabled)b.click()}
 });
 home();
