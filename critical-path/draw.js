@@ -296,6 +296,7 @@ const CriticalPathDraw = (() => {
 
     let site = null;
     let skylineMaterials = [];
+    const windowSheets = {}; // the skyline's window pictures, by seed
     const truck = new THREE.Group();
     const visitor = new THREE.Group();
 
@@ -382,7 +383,10 @@ const CriticalPathDraw = (() => {
       // The city, the houses, the hills and the trees behind.
       const tints = ['#b8c2cc', '#c9b8a6', '#9aa7b5', '#d2cdc4'];
       const kinds = tints.map((tint, index) => {
-        const { map, lights } = Tex.windows(index * 13 + id.length);
+        // Painted once and kept: the site is rebuilt on every change of screen, and painting these afresh
+        // each time left the old ones behind in the phone's graphics memory.
+        const seed = index * 13 + id.length;
+        const { map, lights } = windowSheets[seed] || (windowSheets[seed] = Tex.windows(seed));
         const material = new THREE.MeshStandardMaterial({ map, color: tint, emissiveMap: lights, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.8 });
         skylineMaterials.push(material);
         return material;

@@ -29,10 +29,9 @@
 
   let progress = load();
   let game = null; // the game being played, or the quiet one behind the front page
-  let screen = 'menu'; // menu, playing, paused, won, over, yard, trailer
+  let screen = 'menu'; // menu, playing, paused, over, yard, trailer
   let last = { mode: 'job', job: 0 }; // what "try again" restarts
   let cardActions = {};
-  let pendingNews = null; // what the job's win unlocked, shown again on the punch list
   let stampTimer = 0;
   let bannerTimer = 0;
   let view = null;
@@ -72,6 +71,18 @@
   } catch (error) {
     cannotStart(`The building site could not be drawn on this device (${error && error.message ? error.message : 'unknown error'}).`);
     return;
+  }
+
+  // Drawing trouble must never stop a button from doing its job: the screens change whatever the 3D does.
+  function safely(work) {
+    try {
+      work();
+    } catch (error) {
+      if (!safely.failed) {
+        safely.failed = true;
+        console.error(error);
+      }
+    }
   }
 
   // ---------- Saved progress ----------
@@ -121,14 +132,18 @@
   function show(name) {
     screen = name;
     const playing = name === 'playing';
-    el.hud.hidden = !(playing || name === 'paused' || name === 'won');
+    el.hud.hidden = !(playing || name === 'paused');
     el.pause.hidden = !playing;
     el.drop.hidden = !playing;
     el.menu.hidden = name !== 'menu';
     el.trailer.hidden = name !== 'trailer';
     el.yard.hidden = name !== 'yard';
-    el.overlay.hidden = !['paused', 'won', 'over'].includes(name);
-    if (name !== 'yard') view.hideYard();
+    el.overlay.hidden = !['paused', 'over'].includes(name);
+    if (name !== 'yard') safely(() => view.hideYard());
+    // The button just pressed may have left the screen with the keyboard still on it; let go, so the next
+    // Space or Enter drops the floor instead of going to a button nobody can see.
+    const held = document.activeElement;
+    if (held && held !== document.body && held.blur && held.getClientRects && held.getClientRects().length === 0) held.blur();
   }
 
   // ---------- The front page ----------
@@ -142,7 +157,7 @@
 
   function openMenu() {
     game = quietGame();
-    view.startGame(game);
+    safely(() => view.startGame(game));
     const look = Progress.look(progress);
     el.hatsTotal.textContent = `${Progress.totalHats(progress)} hard hats earned`;
 
@@ -208,8 +223,10 @@
         button.addEventListener('click', () => {
           progress = Progress.choose(progress, kind, item.id);
           save();
-          view.setLook(Progress.look(progress));
-          view.startGame(game); // rebuild the site behind the page in the new colours
+          safely(() => {
+            view.setLook(Progress.look(progress));
+            view.startGame(game); // rebuild the site behind the page in the new colours
+          });
           sound.play('click');
           openTrailer();
         });
@@ -223,7 +240,7 @@
   el.low.addEventListener('change', () => {
     progress = Progress.setLow(progress, el.low.checked);
     save();
-    view.setLow(progress.settings.low);
+    safely(() => view.setLow(progress.settings.low));
   });
 
   // ---------- The yard ----------
@@ -233,7 +250,7 @@
     el.yardText.textContent = buildings.length
       ? `${buildings.length} ${buildings.length === 1 ? 'building' : 'buildings'} so far. Drag to walk around, pinch or scroll to zoom.`
       : 'An empty lot for now. Every building you top out is kept here.';
-    view.showYard(buildings);
+    safely(() => view.showYard(buildings));
     show('yard');
   }
 
@@ -242,10 +259,9 @@
   function start(mode, job) {
     sound.unlock();
     last = { mode, job };
-    pendingNews = null;
     const seed = mode === 'daily' ? Rules.dailySeed(today()) : Math.floor(Math.random() * 2147483647) + 1;
     game = Rules.createGame({ mode, job: job === null ? 0 : job, seed });
-    view.startGame(game);
+    safely(() => view.startGame(game));
     el.tags.hidden = !(game.has.inspector && game.failedInspection === 'redTag');
     el.timer.hidden = game.timeLeft === null || game.timeLeft === undefined;
     el.streak.hidden = true;
@@ -286,7 +302,7 @@
   // Everything the page does about what just happened in the game.
   function after(events) {
     if (!events.length) return;
-    view.handle(events, game);
+    safely(() => view.handle(events, game));
     for (const event of events) {
       if (event.type === 'landed') {
         sound.play('land', event);
@@ -446,26 +462,12 @@
     show('playing');
   }
 
-  // A job's target floor is reached: the win is banked at once, and building on is optional.
+  // A job's target floor is reached: the job is done, and the punch list comes up.
+  // There is nothing to gain by building past the target, so the game doesn't offer it.
   function won() {
-    const result = Progress.record(progress, game, today());
-    progress = result.progress;
-    save();
-    pendingNews = result.news;
-    const list = Rules.punchList(game);
+    game = Rules.finish(game);
     sound.play('won');
-    card({
-      kicker: game.setup.name,
-      title: 'Topped out',
-      hats: list.hardHats,
-      detail: list.hardHats === 3 ? 'Wide and clean: three hard hats.'
-        : list.hardHats === 2 ? 'Three hats need a streak of 5 as well.'
-          : 'Keep more than half the width for a second hat.',
-      news: newsLines(result.news, list),
-      main: { text: 'Finish the job', run: () => { game = Rules.finish(game); over(); } },
-      second: { text: 'Keep building', run: () => { game = Rules.keepBuilding(game); show('playing'); refresh(); } },
-    });
-    show('won');
+    over();
   }
 
   function over() {
@@ -475,9 +477,6 @@
     save();
     const list = Rules.punchList(game);
     const news = newsLines(result.news, list);
-    if (pendingNews) {
-      for (const line of newsLines({ ...pendingNews, newBest: false }, list)) if (!news.includes(line)) news.unshift(line);
-    }
     const cause = game.ending ? game.ending.cause : 'miss';
     const isJob = game.mode === 'job';
     const wonJob = isJob && Boolean(game.atTarget);
@@ -485,6 +484,11 @@
     let detail = cause === 'redTags' ? 'Three red tags end the job.'
       : cause === 'miss' && !wonJob ? 'The floor missed the building.' : '';
     if (isJob && !wonJob) detail += ` ${game.setup.target - list.floors} floors short of topping out.`;
+    if (wonJob) {
+      detail = list.hardHats === 3 ? 'Wide and clean: three hard hats.'
+        : list.hardHats === 2 ? 'Three hats need a streak of 5 as well.'
+          : 'Keep more than half the width for a second hat.';
+    }
     let share = '';
     if (game.mode === 'daily') {
       const counted = progress.daily && progress.daily.date === date ? progress.daily : list;
@@ -526,7 +530,6 @@
       second: share ? copy : nextJob !== null ? again : { text: 'Back to the jobs', run: openMenu },
       third: share || nextJob !== null ? { text: 'Back to the jobs', run: openMenu } : null,
     });
-    pendingNews = null;
     show('over');
     sound.setScene({ playing: false });
   }
@@ -557,8 +560,8 @@
     onFirstTouch: () => sound.unlock(),
     onDrop: drop,
     onPause: () => (screen === 'paused' ? resume() : pause()),
-    onTurn: (dx, dy) => screen === 'yard' && view.turnYard(dx, dy),
-    onZoom: (times) => screen === 'yard' && view.zoomYard(times),
+    onTurn: (dx, dy) => screen === 'yard' && safely(() => view.turnYard(dx, dy)),
+    onZoom: (times) => screen === 'yard' && safely(() => view.zoomYard(times)),
   });
 
   // Leaving the page or turning the phone pauses, so the crane never moves while you can't see it.
@@ -566,7 +569,7 @@
     if (document.hidden) pause();
   });
   window.addEventListener('resize', () => {
-    view.fit();
+    safely(() => view.fit());
     if (screen === 'playing' && game.floors.length > 0) pause();
   });
 
@@ -574,17 +577,25 @@
   function frame(time) {
     const seconds = Math.min(0.05, before ? (time - before) / 1000 : 0);
     before = time;
-    if (screen === 'playing') {
-      game = Rules.step(game, seconds);
-      after(game.events);
-      tick();
-      const load = game.hanging || {};
-      sound.setScene({
-        playing: screen === 'playing', height: game.floors.length, windy: load.wind > 0, rain: Boolean(load.rain),
-        sliding: game.phase === 'sliding', speed: game.crane.speed, storey: Math.floor(game.floors.length / Rules.storey),
-      });
-    } else if (screen === 'menu' || screen === 'trailer') {
-      game = Rules.step(game, seconds); // only the crane sliding, behind the page
+    // Whatever goes wrong in one frame, the next one is still asked for: a loop that stops is a frozen game.
+    try {
+      if (screen === 'playing') {
+        game = Rules.step(game, seconds);
+        after(game.events);
+        tick();
+        const load = game.hanging || {};
+        sound.setScene({
+          playing: screen === 'playing', height: game.floors.length, windy: load.wind > 0, rain: Boolean(load.rain),
+          sliding: game.phase === 'sliding', speed: game.crane.speed, storey: Math.floor(game.floors.length / Rules.storey),
+        });
+      } else if (screen === 'menu' || screen === 'trailer') {
+        game = Rules.step(game, seconds); // only the crane sliding, behind the page
+      }
+    } catch (error) {
+      if (!frame.stumbled) {
+        frame.stumbled = true;
+        console.error(error);
+      }
     }
     try {
       view.draw(game, seconds);
