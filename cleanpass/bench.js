@@ -45,8 +45,8 @@ function weld3D(host,sh,ready){
     r.setPixelRatio(Math.min(window.devicePixelRatio||1,2));r.setSize(w,h);
     const scene=new T.Scene(),cam=new T.PerspectiveCamera(30,w/h,.1,50),g=new T.Group(),made=[];
     const P=profile(sh),L=2.2,tee=sh.joint==='tee';
-    const plate=new T.MeshStandardMaterial({color:0x8f9aa6,metalness:.45,roughness:.42});
-    const weld=new T.MeshStandardMaterial({color:0xd8b088,metalness:.35,roughness:.55});
+    const plate=new T.MeshStandardMaterial({color:0x8f9aa6,metalness:.2,roughness:.5});
+    const weld=new T.MeshStandardMaterial({color:0xd8b088,metalness:.15,roughness:.6});
     const dark=new T.MeshStandardMaterial({color:0x0c0e10,metalness:0,roughness:1});
     const extrude=(pts,mat,len,z)=>{
       const geo=new T.ExtrudeGeometry(new T.Shape(pts.map(([x,y])=>new T.Vector2(x,y))),{depth:len,bevelEnabled:false,curveSegments:1});
@@ -60,7 +60,7 @@ function weld3D(host,sh,ready){
     scene.add(new T.HemisphereLight(0xffffff,0x2a3340,1.5));
     const sun=new T.DirectionalLight(0xfff1dd,2.2);sun.position.set(3,4,5);scene.add(sun);
     const rim=new T.DirectionalLight(0x9be0ff,1.1);rim.position.set(-4,2,-3);scene.add(rim);
-    cam.position.set(0,tee?0.9:0.7,tee?5.2:4.6);cam.lookAt(0,0,0);
+    cam.position.set(0,tee?0.9:0.7,tee?6:4.8);cam.lookAt(0,0,0);
     let yaw=-1.25,pitch=0.18,raf=0;
     const draw=()=>{pivot.rotation.set(pitch,yaw,0);r.render(scene,cam)};
     const still=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches;
