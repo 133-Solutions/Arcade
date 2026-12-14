@@ -10,7 +10,7 @@ The fourth is Clean Pass, a study game for the Certified Welding Inspector exam:
 
 The fifth is Grainworks, a sand puzzle: coloured sand sits in a hopper over a bench of hollow moulds. Slide a mould up under the hopper and it fills with sand of its own colour, then leaves the bench when it is full. Moulds block each other and posts don't move, sand at the bottom has to go first, spare sand fades away once its colour has no mould left to fill, and the fewer moves you take the more stars you earn. It has eight levels, sound with a mute button, and your best for each level kept on your device.
 
-It's plain HTML, CSS and JavaScript with no build step, so it will run by opening `index.html`. Each game lives in its own folder (`blockbreak/`, `ironway/`, `critical-path/`, `cleanpass/` and `grainworks/`). Critical Path draws its 3D scene with [Three.js](https://threejs.org/), kept in its folder as one file (`three.min.js`, version r159, MIT licence), so there is still nothing to install or build.
+It's plain HTML, CSS and JavaScript with no build step, so it will run by opening `index.html`. Each game lives in its own folder (`blockbreak/`, `ironway/`, `critical-path/`, `cleanpass/` and `grainworks/`). Critical Path draws its 3D scene with [Three.js](https://threejs.org/), kept in its folder as one file (`three.r159.min.js`, version r159, MIT licence; its name carries the version so phones can keep it for good instead of checking it on every visit), so there is still nothing to install or build.
 
 ## Play counts
 
