@@ -70,6 +70,29 @@ details li{margin:4px 0}
 .symwrap{background:#f4f1ea;color:#1a1d21;border-radius:12px;padding:6px;margin:0 0 12px}
 .symwrap svg{display:block;width:100%;height:auto;max-height:190px}
 .timer{font-variant-numeric:tabular-nums;font-weight:700}
+/* symbol flashcards */
+.deckbtn{justify-content:flex-start;text-align:left;gap:14px;border-color:#9be0ff55}
+.deckart{flex:none;width:64px;height:44px;border-radius:8px;background:#f4f1ea;color:#1a1d21;display:grid;place-items:center}
+.deckart svg{width:52px;height:auto}
+.dots{display:flex;gap:4px;margin:2px 0 12px}
+.dots i{flex:1;height:4px;border-radius:4px;background:var(--pan2)}
+.dots i.on{background:var(--arc)}
+.dots i.cur{background:var(--hot)}
+.fc{background:var(--pan);border:1px solid var(--line);border-radius:18px;padding:12px 14px 14px;animation:deal .22s ease-out}
+.fc .symwrap svg{max-height:230px}
+.fc .q{margin:4px 0 2px}
+.fc.flipped{border-color:#9be0ff66}
+.ans{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);animation:deal .2s ease-out}
+.ans h3{font-size:24px;color:var(--arc);margin:2px 0 6px}
+.ans p{margin:0;color:var(--ink)}
+.btn.yes{background:#5fd38d22;border-color:var(--ok)}
+.btn.no{background:#ff636322;border-color:var(--bad)}
+.btn .k{flex:none;width:24px;height:24px;border-radius:7px;background:var(--pan2);display:grid;place-items:center;font-size:12px;color:var(--mut)}
+.miss .card .symwrap{margin:0 0 8px}
+.miss .card .symwrap svg{max-height:110px}
+@keyframes deal{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (hover:none){.btn .k{display:none}}
+@media (prefers-reduced-motion:reduce){.fc,.ans{animation:none}}
 /* result */
 .stamp{display:inline-block;font-family:"Saira Condensed";font-weight:800;font-size:46px;letter-spacing:.06em;padding:4px 18px;border:5px solid;border-radius:10px;transform:rotate(-6deg);margin:10px 0 8px}
 .stamp.acc{color:var(--ok);border-color:var(--ok)}
