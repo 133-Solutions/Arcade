@@ -55,8 +55,8 @@
     onMovePaddle: (position) => {
       game = Rules.movePaddle(game, position);
     },
-    onNudgePaddle: (distance) => {
-      game = Rules.movePaddle(game, game.paddle.x + distance);
+    onNudgePaddle: (distance, rise) => {
+      game = Rules.movePaddle(game, game.paddle.x + distance, game.paddle.y - rise);
     },
     onLaunch: () => {
       game = Rules.launch(game);

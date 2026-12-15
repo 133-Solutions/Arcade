@@ -44,7 +44,7 @@ body {
     position: relative;
     width: calc(100% - 1.5rem);
     max-width: 28rem;
-    height: 4.5rem;
+    height: 6.75rem;
     margin: 0.5rem 0 calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
     border-radius: 1rem;
     background: rgba(255, 255, 255, 0.06);

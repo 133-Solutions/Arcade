@@ -9,6 +9,9 @@ const BlockBreakRules = (() => {
   const AREA = { width: 100, height: 200 }; // tall, to fill a phone held upright
   const PADDLE = { width: 20, height: 3, y: 188 };
   const WIDE_PADDLE = 30;
+  // The paddle can also be lifted: its top goes no higher than this, well short of the lowest
+  // bricks, and no lower than where it starts.
+  const PADDLE_HIGHEST = 152;
   const BALL_RADIUS = 2;
   const BALL_SPEED = 90; // on the first level, in play-area units per second
   const SPEED_PER_LEVEL = 8; // each level launches the ball this much faster
@@ -187,18 +190,39 @@ const BlockBreakRules = (() => {
   function fitPaddle(paddle) {
     const halfWidth = paddle.width / 2;
     const x = Math.min(AREA.width - halfWidth, Math.max(halfWidth, paddle.x));
-    return { ...paddle, x };
+    const y = Math.min(PADDLE.y, Math.max(PADDLE_HIGHEST, paddle.y));
+    return { ...paddle, x, y };
   }
 
   function carryStuckBalls(balls, paddle) {
     return balls.map((ball) => (ball.stuck === null ? ball : restingOn(paddle, ball.stuck)));
   }
 
-  // Moves the paddle's centre to `position` along its axis.
-  function movePaddle(game, position) {
+  // Moves the paddle's centre to `position` along its axis and, if `height` is given, its top
+  // to that height. A ball the paddle is lifted into bounces off it as if it had landed there.
+  function movePaddle(game, position, height = game.paddle.y) {
     if (game.phase !== 'waiting' && game.phase !== 'playing') return game;
-    const paddle = fitPaddle({ ...game.paddle, x: position });
-    return { ...game, paddle, balls: carryStuckBalls(game.balls, paddle) };
+    const paddle = fitPaddle({ ...game.paddle, x: position, y: height });
+    let balls = carryStuckBalls(game.balls, paddle);
+    if (paddle.y < game.paddle.y) {
+      balls = balls.map((ball) => liftedInto(ball, game.paddle, paddle, game));
+    }
+    return { ...game, paddle, balls };
+  }
+
+  // A ball in flight that was above the paddle's top and is now below it, because the paddle
+  // rose under it, leaves the paddle the way a ball that landed there would.
+  function liftedInto(ball, before, paddle, game) {
+    if (ball.stuck !== null) return ball;
+    const bottom = ball.y + ball.radius;
+    if (bottom > before.y || bottom <= paddle.y) return ball;
+    const offset = ball.x - paddle.x;
+    if (Math.abs(offset) > paddle.width / 2 + ball.radius) return ball;
+    if (game.effects.catch > 0) {
+      const half = paddle.width / 2;
+      return restingOn(paddle, Math.max(-half, Math.min(half, offset)));
+    }
+    return { ...ball, y: paddle.y - ball.radius, ...offPaddle(offset, paddle, game.speed, ball.vx) };
   }
 
   // The way the ball leaves the paddle when it meets it `offset` along from the middle,

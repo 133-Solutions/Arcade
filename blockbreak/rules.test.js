@@ -533,3 +533,48 @@ test('some ordinary bricks drop power-ups too, the same way every time from the 
   assert.ok(drops(7) > 0 && drops(7) < 20);
   assert.notEqual(drops(7), drops(8), 'a different start drops differently');
 });
+
+// ---- Lifting the paddle
+
+test('the paddle can be lifted, and comes back down', () => {
+  const start = createGame();
+  const lifted = movePaddle(start, 50, start.paddle.y - 20);
+  assert.equal(lifted.paddle.y, start.paddle.y - 20);
+  assert.equal(movePaddle(lifted, 50, start.paddle.y).paddle.y, start.paddle.y);
+});
+
+test('the paddle rises only so far, well short of the bricks, and never sinks below its start', () => {
+  const start = createGame();
+  const top = movePaddle(start, 50, -500).paddle;
+  const lowestBrick = Math.max(...start.bricks.map((brick) => brick.y + brick.height));
+  assert.ok(top.y < start.paddle.y);
+  assert.ok(top.y - lowestBrick > 60);
+  assert.equal(movePaddle(start, 50, 500).paddle.y, start.paddle.y);
+});
+
+test('moving the paddle sideways leaves its height alone', () => {
+  const lifted = movePaddle(createGame(), 50, 170);
+  assert.equal(movePaddle(lifted, 30).paddle.y, 170);
+});
+
+test('before launch, the ball rides up with the paddle', () => {
+  const { balls: [ball], paddle } = movePaddle(createGame(), 50, 170);
+  assert.equal(ball.y + ball.radius, paddle.y);
+});
+
+test('a ball the paddle is lifted into bounces up off it', () => {
+  const game = launch(createGame());
+  const [ball] = game.balls;
+  const falling = { ...game, balls: [{ ...ball, x: 50, y: 175, vx: 0, vy: 60 }] };
+  const { balls: [after], paddle } = movePaddle(falling, 50, 170);
+  assert.ok(after.vy < 0);
+  assert.equal(after.y + after.radius, paddle.y);
+});
+
+test('lifting the paddle beside a ball leaves the ball alone', () => {
+  const game = launch(createGame());
+  const [ball] = game.balls;
+  const falling = { ...game, balls: [{ ...ball, x: 90, y: 175, vx: 0, vy: 60 }] };
+  const { balls: [after] } = movePaddle(falling, 20, 170);
+  assert.equal(after.vy, 60);
+});
