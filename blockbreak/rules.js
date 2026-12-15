@@ -19,7 +19,7 @@ const BlockBreakRules = (() => {
   const SHAPES = {
     flat: { name: 'Flat', blurb: 'Even bounces', width: 20, widest: Math.PI / 3, curve: 0, punch: 1 },
     dome: { name: 'Dome', blurb: 'Sharp angles', width: 20, widest: Math.PI * 5 / 12, curve: 2, punch: 1 },
-    scoop: { name: 'Scoop', blurb: 'Wide, sends it back to the middle', width: 25, widest: -Math.PI / 6.5, curve: -2, punch: 1 },
+    scoop: { name: 'Scoop', blurb: 'Wide, aims for the middle', width: 25, widest: -Math.PI / 6.5, curve: -2, punch: 1 },
     hammer: { name: 'Hammer', blurb: 'Small, smashes hard', width: 14, widest: Math.PI / 3, curve: 0, punch: 1.5 },
   };
   // How the paddle's own movement changes a bounce.
