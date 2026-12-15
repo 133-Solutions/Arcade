@@ -1,5 +1,5 @@
-// Controls: turn a finger, the mouse and the keys into "move the paddle along its axis to here",
-// "move it this far along its axis", "launch" and "pause".
+// Controls: turn a finger, the mouse and the keys into "move the paddle to here",
+// "move it this far along its axis and this far up", "launch" and "pause".
 // They hold no rules: the rules decide where the paddle can go.
 
 const BlockBreakControls = (() => {
@@ -16,12 +16,15 @@ const BlockBreakControls = (() => {
   // A steering finger moves the paddle as far as it slides, and a fast swipe a little further,
   // so one quick stroke can cross the screen.
   const SWIPE = { slow: 100, fast: 400, mostExtra: 0.5 }; // speeds in play-area units per second
+  // Sliding up or down lifts or lowers the paddle half as far again as the finger moves,
+  // so the thumb pad's height covers the paddle's whole way up.
+  const LIFT_GAIN = 1.5;
 
   function attach(canvas, view, { onMovePaddle, onNudgePaddle, onLaunch, onPause }) {
     const held = new Set();
     const fingers = new Map(); // touch and pen pointers that are down, by pointerId
 
-    // The mouse sends the paddle straight to the pointer.
+    // The mouse sends the paddle straight to the pointer, sideways only: it doesn't lift it.
     canvas.addEventListener('pointerdown', (event) => {
       if (event.pointerType !== 'mouse') return;
       canvas.setPointerCapture(event.pointerId);
@@ -40,6 +43,7 @@ const BlockBreakControls = (() => {
       fingers.set(event.pointerId, {
         steering,
         position: view.toPaddleAxis(event),
+        depth: view.toDepth(event),
         time: event.timeStamp,
         startTime: event.timeStamp,
         travelled: 0,
@@ -56,13 +60,16 @@ const BlockBreakControls = (() => {
       if (!finger) return;
       const position = view.toPaddleAxis(event);
       const distance = position - finger.position;
+      const depth = view.toDepth(event);
+      const rise = depth - finger.depth;
+      finger.depth = depth;
       const seconds = (event.timeStamp - finger.time) / 1000;
       finger.position = position;
       finger.time = event.timeStamp;
-      finger.travelled += Math.abs(distance);
-      if (finger.steering && distance !== 0) {
+      finger.travelled += Math.abs(distance) + Math.abs(rise);
+      if (finger.steering && (distance !== 0 || rise !== 0)) {
         const speed = seconds > 0 ? Math.abs(distance) / seconds : 0;
-        onNudgePaddle(distance * swipeGain(speed));
+        onNudgePaddle(distance * swipeGain(speed), rise * LIFT_GAIN);
       }
     });
 
