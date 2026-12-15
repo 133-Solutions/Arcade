@@ -1,25 +1,27 @@
 // Drawing: reads the game state and paints it on the canvas. It holds no rules.
-// It keeps a few things of its own that only look nice, such as the bits that fly off a broken
+// It keeps a few things of its own that only look nice, such as the sparks that fly off a broken
 // brick, and makes them from the `events` the rules list for each step.
+//
+// How it stays fast: everything with a glow or a gradient (bricks, capsules, soft lights) is painted
+// once, at the screen's size, onto small hidden canvases, and each frame only stamps those pictures
+// where they belong. Nothing is blurred or shaded while the game runs.
 
 const BlockBreakDraw = (() => {
   const COLOURS = {
-    background: '#1d2030',
     paddle: '#4fc3f7',
     catchPaddle: '#ce93d8',
-    ball: '#f4f5fa',
+    ball: '#bfeaff',
     fireball: '#ff7043',
     text: '#f4f5fa',
-    dimText: 'rgba(244, 245, 250, 0.65)',
-    rows: ['#ef5350', '#ff8a65', '#ffca28', '#66bb6a', '#42a5f5', '#ab47bc', '#26c6da', '#ec407a'], // top row first
+    dimText: 'rgba(244, 245, 250, 0.7)',
+    rows: ['#ff4d6d', '#ff8a3d', '#ffd23f', '#4ade80', '#38bdf8', '#a78bfa', '#22d3ee', '#f472b6'], // top row first
     tough: ['#9fa8da', '#7986cb', '#5c6bc0'], // one, two and three hits left
     steel: '#78909c',
-    steelLight: '#b0bec5',
-    steelDark: '#455a64',
-    bomb: '#3e2723',
+    bomb: '#2a1512',
     fuse: '#ff7043',
     mystery: '#ffd54f',
     mysteryMark: '#4e342e',
+    spark: '#fff3c4',
   };
   // Each power-up's capsule: its letter, colour and name.
   const POWER_UPS = {
@@ -28,22 +30,273 @@ const BlockBreakDraw = (() => {
     slow: { letter: 'S', colour: '#81c784', name: 'Slow ball' },
     catch: { letter: 'C', colour: '#ce93d8', name: 'Catch' },
     fire: { letter: 'F', colour: '#ff7043', name: 'Fireball' },
-    life: { letter: '+', colour: '#e53935', name: 'Extra life' },
+    life: { letter: '+', colour: '#ef5350', name: 'Extra life' },
   };
   const TIMED = ['wide', 'slow', 'catch', 'fire']; // the power-ups that last a while, in the order their bars show
+  const MOST_SPARKS = 320;
+  const TRAIL_SECONDS = 0.22;
+  const ARRIVE_SECONDS = 0.5; // how long one brick takes to drop into the wall at the start of a level
+  const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+
+  // ---- Small helpers ----
+
+  function parts(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  // The colour `amount` of the way from `hex` towards white (above zero) or black (below).
+  function tint(hex, amount) {
+    const to = amount > 0 ? 255 : 0;
+    const share = Math.abs(amount);
+    const [r, g, b] = parts(hex).map((part) => Math.round(part + (to - part) * share));
+    return `rgb(${r}, ${g}, ${b})`;
+  }
+  function clear(hex, alpha) {
+    const [r, g, b] = parts(hex);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+  function rounded(c, x, y, width, height, radius) {
+    c.beginPath();
+    if (c.roundRect) {
+      c.roundRect(x, y, width, height, radius);
+    } else {
+      c.moveTo(x + radius, y);
+      c.arcTo(x + width, y, x + width, y + height, radius);
+      c.arcTo(x + width, y + height, x, y + height, radius);
+      c.arcTo(x, y + height, x, y, radius);
+      c.arcTo(x, y, x + width, y, radius);
+      c.closePath();
+    }
+  }
+  // Motion curves: both start fast and settle, and the second overshoots a little first.
+  const easeOut = (t) => 1 - (1 - t) * (1 - t) * (1 - t);
+  const easeOutBack = (t) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
+  const within = (x) => Math.min(1, Math.max(0, x));
 
   // Sizes the canvas to the biggest play area that fits the space the page gives it
   // (the screen, less the thumb pad on a phone), and paints the state at that size.
-  function createView(canvas, area) {
+  // `backdropCanvas` is the page-wide canvas behind everything, for the glowing clouds.
+  function createView(canvas, area, backdropCanvas) {
     const context = canvas.getContext('2d');
-    const space = canvas.parentElement;
-    let scale = 1;
-    let bits = []; // flying pieces of broken bricks
-    let flashes = []; // rings where bombs went off
+    const space = canvas.closest('.stage') || canvas.parentElement;
+    const backdrop = backdropCanvas && typeof BlockBreakBackdrop !== 'undefined'
+      ? BlockBreakBackdrop.create(backdropCanvas) : null;
+    const calm = typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches; // no shaking or dropping in
+
+    let scale = 1; // screen points for one play-area unit
+    let dots = 1; // canvas dots for one play-area unit
+    let box = { left: 0, top: 0 };
+    let stamps = new Map(); // pictures painted ahead of time, by name
+
+    let sparks = [];
+    let ghosts = []; // a broken brick's picture, swelling and fading for a moment
+    let glints = []; // a white flash on a brick that was hit but held
+    let rings = []; // where bombs went off
     let notes = []; // power-up names floating up from the paddle
+    let trail = [];
+    let wallHits = [];
+    let before = []; // each ball's speed last frame, to spot a bounce
     let shake = 0; // seconds of shaking left
+    let squash = 1; // seconds since the ball last hit the paddle
+    let scorePop = 1;
+    let shownScore = null;
+    let wallSize = -1;
+    let wallLevel = null;
+    let arriving = 99; // seconds since this level's wall started dropping in
+    let clock = 0;
+    const ripple = { x: 0.5, y: 0.5, age: 99 };
     let seenEvents = null;
     let lastTime = null;
+
+    // ---- Pictures painted ahead of time ----
+
+    // A hidden canvas `width` by `height` units with `edge` units of room around it for a glow.
+    function stamp(width, height, edge, paint) {
+      const picture = document.createElement('canvas');
+      picture.width = Math.ceil((width + edge * 2) * dots);
+      picture.height = Math.ceil((height + edge * 2) * dots);
+      const c = picture.getContext('2d');
+      c.scale(dots, dots);
+      c.translate(edge, edge);
+      paint(c);
+      return { picture, width: width + edge * 2, height: height + edge * 2, edge };
+    }
+
+    function place(made, x, y) {
+      context.drawImage(made.picture, x - made.edge, y - made.edge, made.width, made.height);
+    }
+
+    // A soft round light in one colour, to be added on top of whatever is under it.
+    function light(colour) {
+      const name = `light ${colour}`;
+      if (!stamps.has(name)) {
+        const picture = document.createElement('canvas');
+        picture.width = 64;
+        picture.height = 64;
+        const c = picture.getContext('2d');
+        const fade = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+        fade.addColorStop(0, clear(colour, 1));
+        fade.addColorStop(0.2, clear(colour, 0.55));
+        fade.addColorStop(0.5, clear(colour, 0.16));
+        fade.addColorStop(1, clear(colour, 0));
+        c.fillStyle = fade;
+        c.fillRect(0, 0, 64, 64);
+        stamps.set(name, picture);
+      }
+      return stamps.get(name);
+    }
+
+    // Stamps a light `width` by `height` units, centred. Call between addLight() and normal().
+    function glow(colour, x, y, width, height, alpha) {
+      context.globalAlpha = alpha;
+      context.drawImage(light(colour), x - width / 2, y - height / 2, width, height);
+    }
+    function addLight() {
+      context.globalCompositeOperation = 'lighter';
+    }
+    function normal() {
+      context.globalCompositeOperation = 'source-over';
+      context.globalAlpha = 1;
+    }
+
+    function brickName(brick) {
+      switch (brick.kind) {
+        case 'tough': return `tough ${Math.min(brick.hits, 3)}`;
+        case 'steel': return 'steel';
+        case 'bomb': return 'bomb';
+        case 'mystery': return 'mystery';
+        default: return `row ${brick.row % COLOURS.rows.length}`;
+      }
+    }
+
+    function brickColour(brick) {
+      switch (brick.kind) {
+        case 'tough': return COLOURS.tough[Math.min(brick.hits, 3) - 1];
+        case 'steel': return COLOURS.steel;
+        case 'bomb': return COLOURS.fuse;
+        case 'mystery': return COLOURS.mystery;
+        default: return COLOURS.rows[brick.row % COLOURS.rows.length];
+      }
+    }
+
+    // A glassy block: a halo of its own colour, light at the top, dark at the foot, a shine along the top.
+    function paintBlock(c, width, height, colour, halo) {
+      if (halo > 0) {
+        c.shadowColor = clear(colour, halo);
+        c.shadowBlur = 2.6 * dots;
+        c.fillStyle = colour;
+        rounded(c, 0, 0, width, height, 0.9);
+        c.fill();
+        c.shadowBlur = 0;
+        c.shadowColor = 'transparent';
+      }
+      const body = c.createLinearGradient(0, 0, 0, height);
+      body.addColorStop(0, tint(colour, 0.38));
+      body.addColorStop(0.45, colour);
+      body.addColorStop(1, tint(colour, -0.38));
+      c.fillStyle = body;
+      rounded(c, 0, 0, width, height, 0.9);
+      c.fill();
+      c.fillStyle = 'rgba(255, 255, 255, 0.3)';
+      rounded(c, 0.7, 0.45, width - 1.4, 1.1, 0.55);
+      c.fill();
+      c.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+      c.lineWidth = 0.22;
+      rounded(c, 0.11, 0.11, width - 0.22, height - 0.22, 0.8);
+      c.stroke();
+    }
+
+    function paintBrick(brick) {
+      const { width, height } = brick;
+      return stamp(width, height, 3, (c) => {
+        if (brick.kind === 'steel') {
+          const metal = c.createLinearGradient(0, 0, width, height);
+          metal.addColorStop(0, '#cfd8dc');
+          metal.addColorStop(0.35, '#78909c');
+          metal.addColorStop(0.55, '#b0bec5');
+          metal.addColorStop(1, '#455a64');
+          c.fillStyle = metal;
+          rounded(c, 0, 0, width, height, 0.6);
+          c.fill();
+          c.strokeStyle = 'rgba(20, 28, 34, 0.7)';
+          c.lineWidth = 0.3;
+          rounded(c, 0.15, 0.15, width - 0.3, height - 0.3, 0.5);
+          c.stroke();
+          c.fillStyle = '#37474f';
+          for (const rivetX of [1.5, width - 1.5]) {
+            c.beginPath();
+            c.arc(rivetX, height / 2, 0.5, 0, Math.PI * 2);
+            c.fill();
+          }
+        } else if (brick.kind === 'bomb') {
+          paintBlock(c, width, height, COLOURS.bomb, 0);
+          c.strokeStyle = COLOURS.fuse;
+          c.lineWidth = 0.5;
+          c.shadowColor = COLOURS.fuse;
+          c.shadowBlur = 1.6 * dots;
+          rounded(c, 0.3, 0.3, width - 0.6, height - 0.6, 0.7);
+          c.stroke();
+          c.fillStyle = '#ffd9a0';
+          c.beginPath();
+          c.arc(width / 2, height / 2, 1.1, 0, Math.PI * 2);
+          c.fill();
+        } else if (brick.kind === 'mystery') {
+          paintBlock(c, width, height, COLOURS.mystery, 0.75);
+          c.fillStyle = COLOURS.mysteryMark;
+          c.font = `bold 4.2px ${FONT}`;
+          c.textAlign = 'center';
+          c.textBaseline = 'middle';
+          c.fillText('?', width / 2, height / 2 + 0.3);
+        } else if (brick.kind === 'tough') {
+          paintBlock(c, width, height, brickColour(brick), 0.4);
+          // A bright stud for each hit it can still take.
+          c.fillStyle = 'rgba(255, 255, 255, 0.92)';
+          for (let i = 0; i < brick.hits; i += 1) {
+            c.beginPath();
+            c.arc(width / 2 + (i - (brick.hits - 1) / 2) * 2.2, height / 2 + 0.3, 0.6, 0, Math.PI * 2);
+            c.fill();
+          }
+        } else {
+          paintBlock(c, width, height, brickColour(brick), 0.6);
+        }
+      });
+    }
+
+    function brickStamp(brick) {
+      const name = brickName(brick);
+      if (!stamps.has(name)) stamps.set(name, paintBrick(brick));
+      return stamps.get(name);
+    }
+
+    function capsuleStamp(kind, size) {
+      const name = `capsule ${kind}`;
+      if (!stamps.has(name)) {
+        const look = POWER_UPS[kind];
+        stamps.set(name, stamp(size.width, size.height, 3, (c) => {
+          const r = size.height / 2;
+          c.shadowColor = clear(look.colour, 0.9);
+          c.shadowBlur = 2.6 * dots;
+          const body = c.createLinearGradient(0, 0, 0, size.height);
+          body.addColorStop(0, tint(look.colour, 0.45));
+          body.addColorStop(1, tint(look.colour, -0.25));
+          c.fillStyle = body;
+          rounded(c, 0, 0, size.width, size.height, r);
+          c.fill();
+          c.shadowBlur = 0;
+          c.shadowColor = 'transparent';
+          c.fillStyle = 'rgba(255, 255, 255, 0.4)';
+          rounded(c, r * 0.7, 0.4, size.width - r * 1.4, 0.9, 0.45);
+          c.fill();
+          c.fillStyle = '#10131c';
+          c.font = `bold 3.3px ${FONT}`;
+          c.textAlign = 'center';
+          c.textBaseline = 'middle';
+          c.fillText(look.letter, size.width / 2, r + 0.25);
+        }));
+      }
+      return stamps.get(name);
+    }
 
     function fit() {
       scale = Math.min(space.clientWidth / area.width, space.clientHeight / area.height);
@@ -53,7 +306,11 @@ const BlockBreakDraw = (() => {
       canvas.style.height = `${area.height * scale}px`;
       canvas.width = Math.round(area.width * scale * ratio);
       canvas.height = Math.round(area.height * scale * ratio);
-      context.setTransform(scale * ratio, 0, 0, scale * ratio, 0, 0);
+      dots = scale * ratio;
+      context.setTransform(dots, 0, 0, dots, 0, 0);
+      box = canvas.getBoundingClientRect();
+      stamps = new Map(); // the old pictures were painted for the old size
+      if (backdrop) backdrop.fit();
     }
 
     // Turns a point on the screen into a position along the paddle's axis, in play-area units.
@@ -68,14 +325,24 @@ const BlockBreakDraw = (() => {
       return (canvas.getBoundingClientRect().bottom - point.clientY) / scale;
     }
 
-    function brickColour(brick) {
-      switch (brick.kind) {
-        case 'tough': return COLOURS.tough[Math.min(brick.hits, 3) - 1];
-        case 'steel': return COLOURS.steel;
-        case 'bomb': return COLOURS.fuse;
-        case 'mystery': return COLOURS.mystery;
-        default: return COLOURS.rows[brick.row % COLOURS.rows.length];
+    // ---- Things that fly about for a moment ----
+
+    function burst(x, y, colour, count, speed) {
+      for (let i = 0; i < count && sparks.length < MOST_SPARKS; i += 1) {
+        const angle = Math.random() * Math.PI * 2;
+        const pace = speed * (0.3 + Math.random() * 0.7);
+        const life = 0.35 + Math.random() * 0.45;
+        sparks.push({
+          x, y, vx: Math.cos(angle) * pace, vy: Math.sin(angle) * pace - speed * 0.25,
+          size: 1.6 + Math.random() * 2.2, life, whole: life, colour,
+        });
       }
+    }
+
+    function startRipple(x, y) {
+      ripple.x = (box.left + x * scale) / window.innerWidth;
+      ripple.y = (box.top + y * scale) / window.innerHeight;
+      ripple.age = 0;
     }
 
     // Turns what happened in the last step into things that fly about for a moment.
@@ -83,110 +350,267 @@ const BlockBreakDraw = (() => {
       if (game.events === seenEvents) return;
       seenEvents = game.events;
       for (const event of game.events) {
-        if (event.type === 'broken' || event.type === 'cracked') {
+        if (event.type === 'broken') {
           const { brick } = event;
-          const count = event.type === 'broken' ? 7 : 3;
-          for (let i = 0; i < count; i += 1) {
-            bits.push({
-              x: brick.x + Math.random() * brick.width,
-              y: brick.y + Math.random() * brick.height,
-              vx: (Math.random() - 0.5) * 50,
-              vy: (Math.random() - 0.7) * 40,
-              size: 1 + Math.random() * 1.2,
-              life: 0.6,
-              colour: brickColour(event.type === 'cracked' ? { ...brick, hits: brick.hits - 1 } : brick),
-            });
-          }
+          const colour = brickColour(brick);
+          const x = brick.x + brick.width / 2;
+          const y = brick.y + brick.height / 2;
+          ghosts.push({ brick, age: 0 });
+          burst(x, y, colour, 9, 55);
+          burst(x, y, COLOURS.spark, 3, 35);
+          startRipple(x, y);
+        } else if (event.type === 'cracked' || event.type === 'clang') {
+          const { brick } = event;
+          glints.push({ brick, age: 0 });
+          burst(brick.x + brick.width / 2, brick.y + brick.height / 2, COLOURS.spark, 4, 40);
         } else if (event.type === 'explosion') {
-          flashes.push({ x: event.x, y: event.y, age: 0 });
-          shake = 0.25;
+          rings.push({ x: event.x, y: event.y, age: 0 });
+          burst(event.x, event.y, COLOURS.fuse, 22, 95);
+          burst(event.x, event.y, COLOURS.spark, 8, 60);
+          startRipple(event.x, event.y);
+          shake = 0.3;
         } else if (event.type === 'caught') {
           const { paddle } = game;
-          notes.push({ text: POWER_UPS[event.kind].name, colour: POWER_UPS[event.kind].colour,
-            x: paddle.x, y: paddle.y - 6, age: 0 });
+          const look = POWER_UPS[event.kind];
+          notes.push({ text: look.name, colour: look.colour, x: paddle.x, y: paddle.y - 6, age: 0 });
+          burst(paddle.x, paddle.y, look.colour, 10, 45);
         } else if (event.type === 'lifeLost') {
-          shake = 0.2;
+          shake = 0.25;
         }
       }
     }
 
-    function moveLooks(seconds) {
-      bits = bits.filter((bit) => {
-        bit.x += bit.vx * seconds;
-        bit.y += bit.vy * seconds;
-        bit.vy += 120 * seconds;
-        bit.life -= seconds;
-        return bit.life > 0;
-      });
-      flashes = flashes.filter((flash) => {
-        flash.age += seconds;
-        return flash.age < 0.35;
-      });
-      notes = notes.filter((note) => {
-        note.age += seconds;
-        return note.age < 1.2;
-      });
-      shake = Math.max(0, shake - seconds);
+    // Spots the ball turning back off the paddle, a side wall or the top, which the rules don't report.
+    function watchBounces(game) {
+      const { balls, paddle } = game;
+      if (before.length === balls.length) {
+        balls.forEach((ball, i) => {
+          const was = before[i];
+          if (was.vy > 0 && ball.vy < 0 && ball.y > paddle.y - 8 && Math.abs(ball.x - paddle.x) < paddle.width) {
+            squash = 0;
+            burst(ball.x, paddle.y, game.effects.catch > 0 ? COLOURS.catchPaddle : COLOURS.paddle, 4, 30);
+          }
+          if (was.vx * ball.vx < 0 && (ball.x < 5 || ball.x > area.width - 5)) {
+            wallHits.push({ x: ball.x < 5 ? 0 : area.width, y: ball.y, upright: true, age: 0 });
+          }
+          if (was.vy < 0 && ball.vy > 0 && ball.y < 5) {
+            wallHits.push({ x: ball.x, y: 0, upright: false, age: 0 });
+          }
+        });
+      }
+      before = balls.map((ball) => ({ vx: ball.vx, vy: ball.vy }));
     }
 
-    function drawBrick(brick) {
-      const { x, y, width, height } = brick;
-      context.fillStyle = brickColour(brick);
-      if (brick.kind === 'steel') {
-        context.fillRect(x, y, width, height);
-        context.fillStyle = COLOURS.steelLight;
-        context.fillRect(x, y, width, 0.8);
-        context.fillStyle = COLOURS.steelDark;
-        context.fillRect(x, y + height - 0.8, width, 0.8);
-        context.fillRect(x + 1.5, y + height / 2 - 0.4, 0.8, 0.8);
-        context.fillRect(x + width - 2.3, y + height / 2 - 0.4, 0.8, 0.8);
-      } else if (brick.kind === 'bomb') {
-        context.fillStyle = COLOURS.bomb;
-        context.fillRect(x, y, width, height);
-        context.strokeStyle = COLOURS.fuse;
-        context.lineWidth = 0.6;
-        context.strokeRect(x + 0.3, y + 0.3, width - 0.6, height - 0.6);
-        context.fillStyle = COLOURS.fuse;
-        context.beginPath();
-        context.arc(x + width / 2, y + height / 2, 1.5, 0, Math.PI * 2);
+    function age(list, seconds, longest) {
+      let kept = 0;
+      for (const item of list) {
+        item.age += seconds;
+        if (item.age < longest) list[kept++] = item;
+      }
+      list.length = kept;
+    }
+
+    function moveLooks(game, seconds) {
+      clock += seconds;
+      let kept = 0;
+      for (const spark of sparks) {
+        spark.x += spark.vx * seconds;
+        spark.y += spark.vy * seconds;
+        spark.vy += 130 * seconds;
+        spark.vx *= 1 - 1.5 * seconds;
+        spark.life -= seconds;
+        if (spark.life > 0) sparks[kept++] = spark;
+      }
+      sparks.length = kept;
+      age(ghosts, seconds, 0.22);
+      age(glints, seconds, 0.16);
+      age(rings, seconds, 0.45);
+      age(notes, seconds, 1.2);
+      age(trail, seconds, TRAIL_SECONDS);
+      age(wallHits, seconds, 0.25);
+      shake = Math.max(0, shake - seconds);
+      squash += seconds;
+      scorePop += seconds;
+      arriving += seconds;
+      ripple.age += seconds;
+
+      if (game.phase === 'playing') {
+        const fire = game.effects.fire > 0;
+        for (const ball of game.balls) trail.push({ x: ball.x, y: ball.y, r: ball.radius, fire, age: 0 });
+      }
+      if (shownScore !== null && game.score > shownScore) scorePop = 0;
+      shownScore = game.score;
+      // A new wall (the next level, or a new game) drops in.
+      if (game.level !== wallLevel || game.bricks.length > wallSize) arriving = calm ? 99 : 0;
+      wallLevel = game.level;
+      wallSize = game.bricks.length;
+    }
+
+    // ---- Each frame ----
+
+    function drawBackdrop(game, seconds) {
+      if (!backdrop) return;
+      const lead = game.balls[0] || { x: game.paddle.x, y: game.paddle.y };
+      backdrop.draw({
+        time: clock,
+        level: game.level,
+        ball: { x: (box.left + lead.x * scale) / window.innerWidth, y: (box.top + lead.y * scale) / window.innerHeight },
+        glow: game.effects.fire > 0 ? 0.5 : 0.3,
+        ripple,
+      }, seconds);
+    }
+
+    function drawWall(game) {
+      const settled = arriving > ARRIVE_SECONDS + 0.6;
+      for (const brick of game.bricks) {
+        let drop = 0;
+        if (!settled) {
+          const wait = (brick.y / 6) * 0.03 + (brick.x / 12) * 0.012;
+          const t = within((arriving - wait) / ARRIVE_SECONDS);
+          if (t <= 0) continue;
+          drop = (1 - easeOutBack(t)) * -70;
+          context.globalAlpha = within(t * 3);
+        }
+        place(brickStamp(brick), brick.x, brick.y + drop);
+      }
+      context.globalAlpha = 1;
+
+      // Bombs smoulder and mystery bricks shimmer.
+      addLight();
+      for (const brick of game.bricks) {
+        const x = brick.x + brick.width / 2;
+        const y = brick.y + brick.height / 2;
+        if (brick.kind === 'bomb' && settled) {
+          glow(COLOURS.fuse, x, y, 9, 9, 0.45 + 0.35 * Math.sin(clock * 7 + brick.x));
+        } else if (brick.kind === 'mystery' && settled) {
+          glow(COLOURS.mystery, x, y, 16, 10, 0.25 + 0.2 * Math.sin(clock * 3 + brick.x));
+        }
+      }
+      for (const glint of glints) {
+        const { brick } = glint;
+        context.globalAlpha = 0.7 * (1 - glint.age / 0.16);
+        context.fillStyle = '#ffffff';
+        rounded(context, brick.x, brick.y, brick.width, brick.height, 0.9);
         context.fill();
-      } else if (brick.kind === 'mystery') {
-        context.fillRect(x, y, width, height);
-        context.fillStyle = COLOURS.mysteryMark;
-        context.font = 'bold 4.4px system-ui, sans-serif';
-        context.textAlign = 'center';
-        context.textBaseline = 'middle';
-        context.fillText('?', x + width / 2, y + height / 2 + 0.3);
-      } else if (brick.kind === 'tough') {
-        context.fillRect(x, y, width, height);
-        // A dot for each hit it can still take.
-        context.fillStyle = 'rgba(255, 255, 255, 0.85)';
-        for (let i = 0; i < brick.hits; i += 1) {
-          const dotX = x + width / 2 + (i - (brick.hits - 1) / 2) * 2.2;
+      }
+      for (const ghost of ghosts) {
+        const { brick } = ghost;
+        const t = ghost.age / 0.22;
+        const grown = 1 + easeOut(t) * 0.5;
+        const made = brickStamp(brick);
+        context.globalAlpha = 1 - t;
+        context.drawImage(made.picture,
+          brick.x + brick.width / 2 - (made.width * grown) / 2,
+          brick.y + brick.height / 2 - (made.height * grown) / 2,
+          made.width * grown, made.height * grown);
+      }
+      normal();
+    }
+
+    function drawRings() {
+      addLight();
+      for (const ring of rings) {
+        const t = ring.age / 0.45;
+        const reach = 5 + easeOut(t) * 22;
+        glow(COLOURS.fuse, ring.x, ring.y, reach * 3.2, reach * 3.2, (1 - t) * 0.9);
+        context.globalAlpha = 1 - t;
+        context.strokeStyle = COLOURS.spark;
+        context.lineWidth = 1.6 * (1 - t) + 0.2;
+        context.beginPath();
+        context.arc(ring.x, ring.y, reach, 0, Math.PI * 2);
+        context.stroke();
+      }
+      for (const hit of wallHits) {
+        const fade = 1 - hit.age / 0.25;
+        const colour = COLOURS.ball;
+        if (hit.upright) glow(colour, hit.x, hit.y, 7, 34, fade * 0.8);
+        else glow(colour, hit.x, hit.y, 34, 7, fade * 0.8);
+      }
+      normal();
+    }
+
+    function drawSparks() {
+      addLight();
+      for (const spark of sparks) {
+        const left = spark.life / spark.whole;
+        const size = spark.size * (0.5 + left);
+        glow(spark.colour, spark.x, spark.y, size, size, Math.min(1, left * 1.6));
+      }
+      normal();
+    }
+
+    function drawPaddle(game) {
+      const { paddle } = game;
+      const colour = game.effects.catch > 0 ? COLOURS.catchPaddle : COLOURS.paddle;
+      // It dips and spreads for a moment when the ball lands on it.
+      const give = squash < 0.2 ? (1 - squash / 0.2) ** 2 : 0;
+      const width = paddle.width * (1 + 0.06 * give);
+      const height = paddle.height * (1 - 0.22 * give);
+      const x = paddle.x - width / 2;
+      const y = paddle.y + paddle.height - height + give * 0.8;
+
+      addLight();
+      glow(colour, paddle.x, paddle.y + paddle.height / 2, width * 1.5, 13, 0.55 + give * 0.4);
+      normal();
+
+      const body = context.createLinearGradient(0, y, 0, y + height);
+      body.addColorStop(0, tint(colour, 0.6));
+      body.addColorStop(0.5, colour);
+      body.addColorStop(1, tint(colour, -0.4));
+      context.fillStyle = body;
+      rounded(context, x, y, width, height, height / 2);
+      context.fill();
+      context.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      rounded(context, x + 1.4, y + 0.4, width - 2.8, 0.6, 0.3);
+      context.fill();
+    }
+
+    function drawBalls(game) {
+      const fire = game.effects.fire > 0;
+      addLight();
+      for (const point of trail) {
+        const left = 1 - point.age / TRAIL_SECONDS;
+        const size = point.r * (point.fire ? 5 : 3.6) * (0.35 + 0.65 * left);
+        glow(point.fire ? COLOURS.fireball : COLOURS.ball, point.x, point.y, size, size, left * 0.65);
+      }
+      for (const ball of game.balls) {
+        const size = ball.radius * (fire ? 9 : 7);
+        glow(fire ? COLOURS.fireball : COLOURS.ball, ball.x, ball.y, size, size, 0.9);
+      }
+      normal();
+      for (const ball of game.balls) {
+        context.fillStyle = fire ? '#ffe0b2' : '#ffffff';
+        context.beginPath();
+        context.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+        context.fill();
+        if (fire) {
+          context.fillStyle = COLOURS.fireball;
           context.beginPath();
-          context.arc(dotX, y + height / 2, 0.6, 0, Math.PI * 2);
+          context.arc(ball.x, ball.y, ball.radius * 0.6, 0, Math.PI * 2);
           context.fill();
         }
-      } else {
-        context.fillRect(x, y, width, height);
       }
     }
 
-    function drawCapsule(powerUp, size) {
-      const look = POWER_UPS[powerUp.kind];
-      const { x, y } = powerUp;
-      const r = size.height / 2;
-      context.fillStyle = look.colour;
-      context.beginPath();
-      context.arc(x - size.width / 2 + r, y + r, r, Math.PI / 2, Math.PI * 1.5);
-      context.arc(x + size.width / 2 - r, y + r, r, Math.PI * 1.5, Math.PI / 2);
-      context.closePath();
-      context.fill();
-      context.fillStyle = '#1d2030';
-      context.font = 'bold 3.4px system-ui, sans-serif';
-      context.textAlign = 'center';
-      context.textBaseline = 'middle';
-      context.fillText(look.letter, x, y + r + 0.2);
+    function drawCapsules(game, size) {
+      for (const powerUp of game.powerUps) {
+        const sway = Math.sin(clock * 6 + powerUp.y * 0.1) * 0.6;
+        place(capsuleStamp(powerUp.kind, size), powerUp.x - size.width / 2 + sway, powerUp.y);
+      }
+    }
+
+    function drawNotes(game) {
+      for (const note of notes) {
+        const t = note.age / 1.2;
+        context.globalAlpha = within((1 - t) * 2);
+        context.fillStyle = note.colour;
+        context.font = `bold 4.4px ${FONT}`;
+        context.textAlign = 'center';
+        context.textBaseline = 'bottom';
+        const x = Math.min(game.area.width - 14, Math.max(14, note.x));
+        context.fillText(note.text, x, note.y - easeOut(t) * 14);
+      }
+      context.globalAlpha = 1;
     }
 
     // Along the bottom, under the paddle: a bar for each power-up still running, shrinking as it runs out.
@@ -199,34 +623,46 @@ const BlockBreakDraw = (() => {
         const x = startX + i * slot + 1;
         const y = 195;
         context.fillStyle = look.colour;
-        context.font = 'bold 3.4px system-ui, sans-serif';
+        context.font = `bold 3.4px ${FONT}`;
         context.textAlign = 'left';
         context.textBaseline = 'middle';
         context.fillText(look.letter, x, y + 0.8);
-        context.fillStyle = 'rgba(255, 255, 255, 0.15)';
-        context.fillRect(x + 3.5, y, 17, 1.6);
+        context.fillStyle = 'rgba(255, 255, 255, 0.16)';
+        rounded(context, x + 3.5, y, 17, 1.6, 0.8);
+        context.fill();
         context.fillStyle = look.colour;
-        context.fillRect(x + 3.5, y, 17 * (game.effects[kind] / effectSeconds[kind]), 1.6);
+        rounded(context, x + 3.5, y, Math.max(1.6, 17 * (game.effects[kind] / effectSeconds[kind])), 1.6, 0.8);
+        context.fill();
       });
     }
 
     // Along the top, in the middle (the link back to the Arcade sits top left, the pause button
-    // top right): the score, and under it the level and a dot for each life.
+    // top right): the score, and under it the level and a light for each life.
     function drawTopStrip(game) {
+      const middle = game.area.width / 2;
+      const pop = scorePop < 0.22 ? 1 + 0.28 * (1 - scorePop / 0.22) ** 2 : 1; // the score jumps when it grows
+      context.save();
+      context.translate(middle, 6);
+      context.scale(pop, pop);
       context.fillStyle = COLOURS.text;
-      context.font = 'bold 7px system-ui, sans-serif';
+      context.font = `800 7.4px ${FONT}`;
       context.textAlign = 'center';
-      context.textBaseline = 'top';
-      context.fillText(String(game.score), game.area.width / 2, 2.5);
+      context.textBaseline = 'middle';
+      context.fillText(String(game.score), 0, 0);
+      context.restore();
 
       context.fillStyle = COLOURS.dimText;
-      context.font = '3.6px system-ui, sans-serif';
+      context.font = `3.6px ${FONT}`;
       context.textAlign = 'right';
-      context.fillText(`Level ${game.level}`, game.area.width / 2 - 1.5, 11.5);
-      context.fillStyle = COLOURS.ball;
+      context.textBaseline = 'top';
+      context.fillText(`Level ${game.level}`, middle - 1.5, 11.5);
+      addLight();
+      for (let i = 0; i < game.lives; i += 1) glow(COLOURS.ball, middle + 3 + i * 3.6, 13.3, 6, 6, 0.7);
+      normal();
+      context.fillStyle = '#ffffff';
       for (let i = 0; i < game.lives; i += 1) {
         context.beginPath();
-        context.arc(game.area.width / 2 + 3 + i * 3.4, 13.3, 1.1, 0, Math.PI * 2);
+        context.arc(middle + 3 + i * 3.6, 13.3, 1.05, 0, Math.PI * 2);
         context.fill();
       }
     }
@@ -234,16 +670,38 @@ const BlockBreakDraw = (() => {
     // While the ball waits on the paddle: which level this is, and how to start.
     function drawWaiting(game) {
       const middle = game.area.width / 2;
+      const t = calm ? 1 : within((arriving - 0.25) / 0.5);
+      if (t <= 0) return;
+      const rise = (1 - easeOutBack(t)) * 8;
       context.textAlign = 'center';
       context.textBaseline = 'middle';
+      context.globalAlpha = within(t * 2);
       context.fillStyle = COLOURS.text;
-      context.font = 'bold 8px system-ui, sans-serif';
-      context.fillText(`Level ${game.level}`, middle, 120);
-      context.font = '5px system-ui, sans-serif';
-      context.fillText(game.levelName, middle, 129);
+      context.font = `800 10px ${FONT}`;
+      context.fillText(`Level ${game.level}`, middle, 118 + rise);
+      context.font = `600 5px ${FONT}`;
       context.fillStyle = COLOURS.dimText;
-      context.font = '3.8px system-ui, sans-serif';
+      context.fillText(game.levelName, middle, 128 + rise);
+      context.globalAlpha = within(t * 2) * (0.55 + 0.35 * Math.sin(clock * 3.2));
+      context.fillStyle = COLOURS.text;
+      context.font = `3.9px ${FONT}`;
       context.fillText('Tap to launch', middle, 145);
+      context.globalAlpha = 1;
+    }
+
+    // The play area sits on the backdrop as a sheet of dark glass with a faint lit rim.
+    function drawGlass(game) {
+      const { width, height } = game.area;
+      context.fillStyle = 'rgba(6, 8, 18, 0.3)';
+      context.fillRect(0, 0, width, height);
+      const rim = context.createLinearGradient(0, 0, 0, height);
+      rim.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+      rim.addColorStop(1, 'rgba(255, 255, 255, 0.03)');
+      context.fillStyle = rim;
+      context.fillRect(0, 0, 0.35, height);
+      context.fillRect(width - 0.35, 0, 0.35, height);
+      context.fillStyle = 'rgba(255, 255, 255, 0.22)';
+      context.fillRect(0, 0, width, 0.35);
     }
 
     function draw(game, effectSeconds, powerUpSize) {
@@ -251,64 +709,24 @@ const BlockBreakDraw = (() => {
       const seconds = lastTime === null ? 0 : Math.min(now - lastTime, 0.1);
       lastTime = now;
       takeEvents(game);
-      moveLooks(seconds);
+      watchBounces(game);
+      moveLooks(game, seconds);
+      drawBackdrop(game, seconds);
 
+      context.clearRect(0, 0, game.area.width, game.area.height);
+      drawGlass(game);
       context.save();
-      context.fillStyle = COLOURS.background;
-      context.fillRect(0, 0, game.area.width, game.area.height);
-      if (shake > 0) {
-        const amount = shake * 5;
+      if (shake > 0 && !calm) {
+        const amount = shake * 6;
         context.translate((Math.random() - 0.5) * amount, (Math.random() - 0.5) * amount);
       }
-
-      for (const brick of game.bricks) drawBrick(brick);
-
-      for (const flash of flashes) {
-        const grown = flash.age / 0.35;
-        context.strokeStyle = `rgba(255, 171, 64, ${1 - grown})`;
-        context.lineWidth = 2;
-        context.beginPath();
-        context.arc(flash.x, flash.y, 4 + grown * 14, 0, Math.PI * 2);
-        context.stroke();
-      }
-
-      for (const bit of bits) {
-        context.globalAlpha = Math.max(0, bit.life / 0.6);
-        context.fillStyle = bit.colour;
-        context.fillRect(bit.x, bit.y, bit.size, bit.size);
-      }
-      context.globalAlpha = 1;
-
-      for (const powerUp of game.powerUps) drawCapsule(powerUp, powerUpSize);
-
-      const { paddle } = game;
-      context.fillStyle = game.effects.catch > 0 ? COLOURS.catchPaddle : COLOURS.paddle;
-      context.fillRect(paddle.x - paddle.width / 2, paddle.y, paddle.width, paddle.height);
-
-      const fire = game.effects.fire > 0;
-      for (const ball of game.balls) {
-        if (fire) {
-          context.fillStyle = 'rgba(255, 112, 67, 0.35)';
-          context.beginPath();
-          context.arc(ball.x - ball.vx * 0.03, ball.y - ball.vy * 0.03, ball.radius * 1.4, 0, Math.PI * 2);
-          context.fill();
-        }
-        context.fillStyle = fire ? COLOURS.fireball : COLOURS.ball;
-        context.beginPath();
-        context.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
-        context.fill();
-      }
-
-      for (const note of notes) {
-        context.globalAlpha = Math.max(0, 1 - note.age / 1.2);
-        context.fillStyle = note.colour;
-        context.font = 'bold 4.2px system-ui, sans-serif';
-        context.textAlign = 'center';
-        context.textBaseline = 'bottom';
-        const x = Math.min(game.area.width - 14, Math.max(14, note.x));
-        context.fillText(note.text, x, note.y - note.age * 12);
-      }
-      context.globalAlpha = 1;
+      drawWall(game);
+      drawRings();
+      drawCapsules(game, powerUpSize);
+      drawPaddle(game);
+      drawBalls(game);
+      drawSparks();
+      drawNotes(game);
       context.restore();
 
       drawEffectBars(game, effectSeconds);
