@@ -13,6 +13,10 @@
   const bestLine = document.getElementById('overlay-best');
   const mainButton = document.getElementById('overlay-button');
   const otherButton = document.getElementById('overlay-other');
+  const shapeButton = document.getElementById('shape');
+  const shapeName = document.getElementById('shape-name');
+  const shapeBlurb = document.getElementById('shape-blurb');
+  const SHAPE_KEY = 'blockbreak.shape';
 
   // The best score lives on this device. If the browser won't keep it, the game plays without it.
   function readBest() {
@@ -32,13 +36,30 @@
     }
   }
 
+  // The paddle shape picked last time is kept on this device too.
+  function readShape() {
+    try {
+      return window.localStorage.getItem(SHAPE_KEY) || 'flat';
+    } catch (error) {
+      return 'flat';
+    }
+  }
+
+  function saveShape(shape) {
+    try {
+      window.localStorage.setItem(SHAPE_KEY, shape);
+    } catch (error) {
+      // No storage: the shape lasts until the page closes.
+    }
+  }
+
   function newSeed() {
     return Math.floor(Math.random() * 2 ** 31);
   }
 
   let best = readBest();
   let beatBest = false;
-  let game = Rules.createGame({ seed: newSeed() });
+  let game = Rules.createGame({ seed: newSeed(), shape: readShape() });
   let shownPhase = null;
   const view = BlockBreakDraw.createView(canvas, game.area, document.getElementById('backdrop'));
 
@@ -47,9 +68,31 @@
   }
 
   function playAgain() {
-    game = Rules.createGame({ seed: newSeed() });
+    game = Rules.createGame({ seed: newSeed(), shape: game.paddle.shape });
     beatBest = false;
   }
+
+  // The paddle-shape button, shown while the ball waits: each press picks the next shape.
+  function showShape() {
+    const shape = Rules.shapes.find(({ id }) => id === game.paddle.shape);
+    shapeName.textContent = `Paddle: ${shape.name}`;
+    shapeBlurb.textContent = `${shape.blurb}. Tap to change.`;
+  }
+
+  // It sits over the play area, between "Tap to launch" and the paddle, whatever the screen's size.
+  function placeShapeButton() {
+    const box = canvas.getBoundingClientRect();
+    shapeButton.style.top = `${box.top + box.height * 0.775}px`;
+  }
+
+  shapeButton.addEventListener('click', () => {
+    const at = Rules.shapes.findIndex(({ id }) => id === game.paddle.shape);
+    const next = Rules.shapes[(at + 1) % Rules.shapes.length].id;
+    game = Rules.setShape(game, next);
+    saveShape(game.paddle.shape);
+    showShape();
+    shapeButton.blur(); // so Space launches the ball rather than pressing this button again
+  });
 
   const controls = BlockBreakControls.attach(canvas, view, {
     onMovePaddle: (position) => {
@@ -80,7 +123,8 @@
   window.addEventListener('resize', () => {
     game = Rules.pause(game);
     view.fit();
-    view.draw(game, Rules.effectSeconds, Rules.powerUpSize);
+    placeShapeButton();
+    view.draw(game, Rules.effectSeconds, Rules.powerUpSize, Rules.paddleTop);
   });
   // So does leaving the page, such as switching to another app.
   document.addEventListener('visibilitychange', () => {
@@ -92,6 +136,11 @@
     if (game.phase === shownPhase) return;
     shownPhase = game.phase;
     pauseButton.hidden = game.phase !== 'playing' && game.phase !== 'waiting';
+    shapeButton.hidden = game.phase !== 'waiting';
+    if (!shapeButton.hidden) {
+      showShape();
+      placeShapeButton();
+    }
     otherButton.hidden = true;
     bestLine.textContent = '';
 
@@ -142,7 +191,7 @@
     }
     game = Rules.step(game, seconds);
 
-    view.draw(game, Rules.effectSeconds, Rules.powerUpSize);
+    view.draw(game, Rules.effectSeconds, Rules.powerUpSize, Rules.paddleTop);
     showScreen();
     requestAnimationFrame(frame);
   }
