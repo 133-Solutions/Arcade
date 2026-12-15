@@ -16,6 +16,9 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* On an iPhone the page runs up under the clock and the notch. The play area starts below
+     them, so the score isn't hidden and the bricks don't sit under the Arcade and pause buttons. */
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
 /* The play area fills what's left above the thumb pad, sitting on its bottom edge
