@@ -123,6 +123,46 @@ canvas {
   display: none;
 }
 
+/* Picks the paddle's shape. It shows over the play area while the ball waits;
+   the page sets how far down it sits, to match the play area's size. */
+.shape {
+  position: fixed;
+  z-index: 2;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  min-width: 11rem;
+  min-height: 2.75rem;
+  padding: 0.4rem 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 0.9rem;
+  background: rgba(16, 18, 32, 0.6);
+  color: #f4f5fa;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.shape[hidden] {
+  display: none;
+}
+
+.shape-name,
+.shape-blurb {
+  display: block;
+}
+
+.shape-name {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.shape-blurb {
+  margin-top: 0.1rem;
+  font-size: 0.75rem;
+  color: rgba(244, 245, 250, 0.7);
+  white-space: nowrap;
+}
+
 /* The screens between turns: paused, level cleared, game over and won. */
 .overlay {
   position: fixed;

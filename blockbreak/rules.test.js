@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   createGame, movePaddle, launch, step, nextLevel, pause, resume, bestScore, levelCount,
+  setShape, shapes, paddleTop,
 } = require('./rules.js');
 
 // The same game with its one ball placed and moving as given.
@@ -577,4 +578,288 @@ test('lifting the paddle beside a ball leaves the ball alone', () => {
   const falling = { ...game, balls: [{ ...ball, x: 90, y: 175, vx: 0, vy: 60 }] };
   const { balls: [after] } = movePaddle(falling, 20, 170);
   assert.equal(after.vy, 60);
+});
+
+// ---- Paddle shapes
+
+// A ball dropped straight down onto the paddle, `offset` along from its middle, and the ball as it
+// leaves. The paddle is lifted a little first so nothing else on the field is in the way.
+function dropOnto(game, offset) {
+  const { paddle } = game;
+  const ball = { x: paddle.x + offset, y: paddleTop(paddle, paddle.x + offset) - 3, vx: 0, vy: 60 };
+  return step(withBall(game, ball), 0.05).balls[0];
+}
+
+function playingShape(shape, options = {}) {
+  return launch(createGame({ shape, ...options }));
+}
+
+test('there are four paddle shapes, and a new game starts with the flat one', () => {
+  assert.deepEqual(shapes.map((shape) => shape.id), ['flat', 'dome', 'scoop', 'hammer']);
+  assert.equal(createGame().paddle.shape, 'flat');
+  assert.equal(createGame({ shape: 'no such shape' }).paddle.shape, 'flat');
+});
+
+test('the shape can be changed while the ball waits, and the ball stays sitting on the paddle', () => {
+  const game = setShape(createGame(), 'dome');
+
+  assert.equal(game.paddle.shape, 'dome');
+  assert.equal(game.balls[0].y + game.balls[0].radius, paddleTop(game.paddle, game.balls[0].x));
+});
+
+test('the shape cannot be changed once the ball is in play', () => {
+  const game = launch(createGame());
+
+  assert.equal(setShape(game, 'dome'), game);
+});
+
+test('the shape is kept from one level to the next and after a lost life', () => {
+  const lost = run(withBall(playingShape('hammer'), { x: 5, y: 196, vx: 0, vy: 80 }), 0.5);
+
+  assert.equal(lost.lives, 2);
+  assert.equal(lost.paddle.shape, 'hammer');
+  assert.equal(lost.paddle.width, 14);
+});
+
+test('the hammer is narrower than the flat paddle and the scoop is wider', () => {
+  const width = (shape) => createGame({ shape }).paddle.width;
+
+  assert.ok(width('hammer') < width('flat'));
+  assert.ok(width('scoop') > width('flat'));
+});
+
+test('a Wide paddle is half as wide again as its shape', () => {
+  const game = playingShape('hammer');
+  const wide = step({
+    ...withBall(game, QUIET_BALL),
+    powerUps: [{ kind: 'wide', x: game.paddle.x, y: game.paddle.y - 4 }],
+  }, 0.05);
+
+  assert.equal(wide.paddle.width, 21);
+});
+
+test("the dome's end sends the ball off at a wider angle than the flat paddle's end", () => {
+  const flat = dropOnto(playingShape('flat'), 9);
+  const dome = dropOnto(playingShape('dome'), 9);
+
+  assert.ok(flat.vx > 0 && dome.vx > flat.vx);
+  assert.ok(dome.vy < 0);
+});
+
+test("the dome's ends sit lower than its middle, and the ball lands where the top is", () => {
+  const game = playingShape('dome');
+  const { paddle } = game;
+
+  assert.ok(paddleTop(paddle, paddle.x + 9) > paddleTop(paddle, paddle.x));
+  const ball = dropOnto(game, 9);
+  assert.ok(ball.y > paddle.y - ball.radius, 'it sank past the height of the middle before bouncing');
+});
+
+test("the scoop's ends send the ball back in towards the middle", () => {
+  const right = dropOnto(playingShape('scoop'), 10);
+  const left = dropOnto(playingShape('scoop'), -10);
+
+  assert.ok(right.vx < 0 && right.vy < 0);
+  assert.ok(left.vx > 0 && left.vy < 0);
+});
+
+// ---- The paddle's own movement
+
+// A game in play whose paddle has been moving at a steady speed for a while.
+function movingPaddle(game, vx, vy, seconds = 0.3) {
+  let later = withBall(game, QUIET_BALL);
+  for (let t = 0; t < seconds; t += 0.02) {
+    later = movePaddle(later, later.paddle.x + vx * 0.02, later.paddle.y + vy * 0.02);
+    later = step(later, 0.02);
+  }
+  return later;
+}
+
+// The ball as it leaves a paddle that is still moving at that speed when the ball lands on its middle.
+function metWhileMoving(game, vx, vy, fall = 60) {
+  const moved = movePaddle(game, game.paddle.x + vx * 0.02, game.paddle.y + vy * 0.02);
+  const ball = { x: moved.paddle.x, y: moved.paddle.y - 2.5, vx: 0, vy: fall };
+  return step(withBall(moved, ball), 0.02);
+}
+
+test('a paddle moving sideways drags the bounce the way it is going', () => {
+  const start = movePaddle(playingShape('flat'), 30);
+  const stillBounce = dropOnto(start, 0);
+  const moving = dropOnto(movingPaddle(start, 120, 0), 0);
+
+  assert.ok(moving.vx > stillBounce.vx + 10);
+});
+
+test('however the paddle moves, the ball always leaves going up', () => {
+  for (const speed of [-400, 400]) {
+    const ball = dropOnto(movingPaddle(movePaddle(playingShape('dome'), 50), speed, 0, 0.06), speed > 0 ? 9 : -9);
+    assert.ok(ball.vy < -15, `at ${speed}`);
+  }
+});
+
+test('a paddle on its way up smashes the ball, which flies faster for a while and then settles', () => {
+  const game = movingPaddle(movePaddle(playingShape('flat'), 50, 188), 0, -150, 0.1);
+  const after = metWhileMoving(game, 0, -150);
+  const ball = after.balls[0];
+
+  assert.ok(ball.power > 1.2);
+  assert.equal(ball.smash, true);
+  const flown = step(after, 0.1).balls[0];
+  assert.ok(ball.y - flown.y > 0.1 * game.speed * 1.1, 'it covers more ground than the level speed alone');
+  const settled = run({ ...after, bumpers: [], bricks: [brickAt('plain', 0, 20)] }, 1.5).balls[0];
+  assert.equal(settled.power, 1);
+});
+
+test('a smashed ball breaks a two-hit brick in one go, but only the first it meets', () => {
+  const tough = brickAt('tough', 44, 100);
+  const second = brickAt('tough', 44, 60);
+  const game = { ...launch(createGame()), bumpers: [], bricks: [tough, second, brickAt('plain', 0, 20)] };
+  const smashed = withBall(game, { ...ballBelow(tough), power: 1.4, smash: true });
+  const later = step(smashed, 0.1);
+
+  assert.ok(!later.bricks.some((brick) => brick.y === 100), 'the first is gone');
+  assert.equal(later.balls[0].smash, false);
+  assert.equal(later.bricks.find((brick) => brick.y === 60).hits, 2);
+});
+
+test('the hammer smashes harder than the flat paddle', () => {
+  const smash = (shape) => {
+    const game = movingPaddle(movePaddle(playingShape(shape), 50, 188), 0, -150, 0.1);
+    return metWhileMoving(game, 0, -150).balls[0].power;
+  };
+
+  assert.ok(smash('hammer') > smash('flat'));
+});
+
+test('a paddle dropping away cushions the ball, which leaves slower', () => {
+  const game = movingPaddle(movePaddle(playingShape('flat'), 50, 160), 0, 100, 0.1);
+  const ball = metWhileMoving(game, 0, 100, 250).balls[0];
+
+  assert.ok(ball.vy < 0);
+  assert.ok(ball.power < 1);
+});
+
+test('lifting the paddle into the ball smashes it', () => {
+  const game = movePaddle(withBall(launch(createGame()), QUIET_BALL), 50, 188);
+  const under = withBall(game, { x: 50, y: 180, vx: 0, vy: 20 });
+  const ball = movePaddle(under, 50, 176).balls[0];
+
+  assert.ok(ball.vy < 0);
+  assert.ok(ball.power > 1.2);
+  assert.equal(ball.smash, true);
+});
+
+test('a ball that reaches the end of the paddle a little late is still saved', () => {
+  const game = movePaddle(launch(createGame()), 50, 170);
+  // Beside the paddle's right end, already below its top, heading down and in towards it.
+  const late = withBall(game, { x: 61.5, y: 171, vx: -20, vy: 60 });
+  const ball = step(late, 0.02).balls[0];
+
+  assert.ok(ball.vy < 0);
+  assert.ok(ball.vx > 0, 'it leaves off that end');
+});
+
+test('a ball already under the paddle is not saved', () => {
+  const game = movePaddle(launch(createGame()), 50, 170);
+  const ball = step(withBall(game, { x: 50, y: 176, vx: 0, vy: 60 }), 0.02).balls[0];
+
+  assert.ok(ball.vy > 0);
+});
+
+// ---- Things that move on the field
+
+test('every level has something moving on its field', () => {
+  for (let level = 1; level <= levelCount; level += 1) {
+    const game = createGame({ level });
+    const moving = game.bumpers.length + game.portals.length + game.bricks.filter((brick) => brick.slide).length;
+    assert.ok(moving > 0, `level ${level}`);
+  }
+});
+
+test('a bumper kicks the ball away, a little faster, and scores', () => {
+  const game = { ...launch(createGame()), bumpers: [{ x: 50, y: 110, radius: 4, from: 50, to: 50, speed: 0 }] };
+  const before = withBall(game, { x: 50, y: 117, vx: 0, vy: -60 });
+  const after = step(before, 0.05);
+
+  assert.ok(after.balls[0].vy > 0);
+  assert.ok(after.balls[0].power > 1);
+  assert.equal(after.score, before.score + 5);
+  assert.ok(after.events.some((event) => event.type === 'bumped'));
+});
+
+test('a ball that grazes the side of a bumper is turned aside, not straight back', () => {
+  const game = { ...launch(createGame()), bumpers: [{ x: 50, y: 110, radius: 4, from: 50, to: 50, speed: 0 }] };
+  const after = step(withBall(game, { x: 54, y: 117, vx: 0, vy: -60 }), 0.05).balls[0];
+
+  assert.ok(after.vx > 0);
+});
+
+test('a gliding bumper goes back and forth between its two ends', () => {
+  let game = withBall(launch(createGame()), QUIET_BALL);
+  const [{ from, to }] = game.bumpers;
+  const seen = [];
+  for (let t = 0; t < 10; t += 0.05) {
+    game = step({ ...game, balls: [{ ...game.balls[0], ...QUIET_BALL }] }, 0.05);
+    seen.push(game.bumpers[0].x);
+  }
+
+  assert.ok(Math.min(...seen) >= from && Math.max(...seen) <= to);
+  assert.ok(Math.max(...seen) - Math.min(...seen) > (to - from) * 0.9);
+});
+
+test('a ball that flies into a portal comes out of its twin, going the same way', () => {
+  const game = withBall(launch(createGame({ level: 4 })), QUIET_BALL);
+  const [first, twin] = game.portals;
+  const after = step(withBall(game, { x: first.x, y: first.y + 5, vx: 0, vy: -60 }), 0.05);
+  const ball = after.balls[0];
+
+  assert.ok(Math.hypot(ball.x - twin.x, ball.y - twin.y) < twin.radius + 1);
+  assert.equal(ball.vy, -60);
+  assert.ok(after.events.some((event) => event.type === 'warped'));
+});
+
+test('a ball leaving a portal is not sent straight back through it', () => {
+  const game = launch(createGame({ level: 4 }));
+  const [first, twin] = game.portals;
+  const later = run(withBall(game, { x: first.x, y: first.y + 5, vx: 0, vy: -60 }), 0.3).balls[0];
+
+  assert.ok(later.y < twin.y - twin.radius, 'it has flown on up past the twin');
+});
+
+test('sliding rows glide from side to side and never leave the play area', () => {
+  let game = withBall(launch(createGame({ level: 2 })), QUIET_BALL);
+  const start = game.bricks.filter((brick) => brick.slide).map((brick) => brick.x);
+  assert.ok(start.length > 0);
+  let moved = false;
+  for (let t = 0; t < 20; t += 0.05) {
+    game = step({ ...game, bumpers: [], balls: [{ ...game.balls[0], ...QUIET_BALL }] }, 0.05);
+    for (const brick of game.bricks) {
+      assert.ok(brick.x >= 0 && brick.x + brick.width <= game.area.width);
+    }
+    moved = moved || game.bricks.filter((brick) => brick.slide).some((brick, i) => Math.abs(brick.x - start[i]) > 5);
+  }
+
+  assert.ok(moved);
+});
+
+test('rows that slide together keep their shape', () => {
+  let game = withBall(launch(createGame({ level: 5 })), QUIET_BALL);
+  const sliding = (state) => state.bricks.filter((brick) => brick.slide);
+  const gaps = (state) => sliding(state).map((brick) => brick.x - sliding(state)[0].x);
+  const start = gaps(game);
+  for (let t = 0; t < 20; t += 0.05) {
+    game = step({ ...game, bumpers: [], balls: [{ ...game.balls[0], ...QUIET_BALL }] }, 0.05);
+  }
+
+  gaps(game).forEach((gap, i) => assert.ok(Math.abs(gap - start[i]) < 1e-6));
+  assert.notEqual(sliding(game)[0].x, sliding(createGame({ level: 5 }))[0].x);
+});
+
+test('a sliding brick still breaks when the ball reaches it', () => {
+  const game = launch(createGame({ level: 2 }));
+  const target = game.bricks.find((brick) => brick.slide && brick.row === 1);
+  const alone = { ...game, bumpers: [], bricks: [target, brickAt('plain', 0, 60)] };
+  const later = run(withBall(alone, ballBelow(target)), 0.3);
+
+  assert.ok(later.score > alone.score);
 });

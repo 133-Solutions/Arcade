@@ -22,6 +22,9 @@ const BlockBreakDraw = (() => {
     mystery: '#ffd54f',
     mysteryMark: '#4e342e',
     spark: '#fff3c4',
+    smash: '#ffd166',
+    bumper: '#ffb02e',
+    portals: ['#7c5cff', '#2dd4bf'], // one colour for each pair
   };
   // Each power-up's capsule: its letter, colour and name.
   const POWER_UPS = {
@@ -96,6 +99,8 @@ const BlockBreakDraw = (() => {
     let notes = []; // power-up names floating up from the paddle
     let trail = [];
     let wallHits = [];
+    let bumps = []; // a bumper flashing where it was hit
+    let warps = []; // rings closing on a portal the ball went into, and opening from the one it left
     let before = []; // each ball's speed last frame, to spot a bounce
     let shake = 0; // seconds of shaking left
     let squash = 1; // seconds since the ball last hit the paddle
@@ -374,6 +379,14 @@ const BlockBreakDraw = (() => {
           const look = POWER_UPS[event.kind];
           notes.push({ text: look.name, colour: look.colour, x: paddle.x, y: paddle.y - 6, age: 0 });
           burst(paddle.x, paddle.y, look.colour, 10, 45);
+        } else if (event.type === 'bumped') {
+          bumps.push({ x: event.x, y: event.y, age: 0 });
+          burst(event.x, event.y, COLOURS.bumper, 6, 50);
+        } else if (event.type === 'warped') {
+          const colour = COLOURS.portals[event.from.pair % COLOURS.portals.length];
+          warps.push({ x: event.from.x, y: event.from.y, colour, closing: true, age: 0 });
+          warps.push({ x: event.to.x, y: event.to.y, colour, closing: false, age: 0 });
+          burst(event.to.x, event.to.y, colour, 8, 45);
         } else if (event.type === 'lifeLost') {
           shake = 0.25;
         }
@@ -390,6 +403,12 @@ const BlockBreakDraw = (() => {
             squash = 0;
             burst(ball.x, paddle.y, game.effects.catch > 0 ? COLOURS.catchPaddle : COLOURS.paddle, 4, 30);
           }
+          // A smash off the paddle: a ring, a shower of sparks and a small jolt.
+          if (ball.smash && !was.smash) {
+            rings.push({ x: ball.x, y: ball.y, age: 0.12, colour: COLOURS.smash });
+            burst(ball.x, ball.y, COLOURS.smash, 14, 80);
+            shake = Math.max(shake, 0.12);
+          }
           if (was.vx * ball.vx < 0 && (ball.x < 5 || ball.x > area.width - 5)) {
             wallHits.push({ x: ball.x < 5 ? 0 : area.width, y: ball.y, upright: true, age: 0 });
           }
@@ -398,7 +417,7 @@ const BlockBreakDraw = (() => {
           }
         });
       }
-      before = balls.map((ball) => ({ vx: ball.vx, vy: ball.vy }));
+      before = balls.map((ball) => ({ vx: ball.vx, vy: ball.vy, smash: ball.smash }));
     }
 
     function age(list, seconds, longest) {
@@ -428,6 +447,8 @@ const BlockBreakDraw = (() => {
       age(notes, seconds, 1.2);
       age(trail, seconds, TRAIL_SECONDS);
       age(wallHits, seconds, 0.25);
+      age(bumps, seconds, 0.25);
+      age(warps, seconds, 0.35);
       shake = Math.max(0, shake - seconds);
       squash += seconds;
       scorePop += seconds;
@@ -436,7 +457,9 @@ const BlockBreakDraw = (() => {
 
       if (game.phase === 'playing') {
         const fire = game.effects.fire > 0;
-        for (const ball of game.balls) trail.push({ x: ball.x, y: ball.y, r: ball.radius, fire, age: 0 });
+        for (const ball of game.balls) {
+          trail.push({ x: ball.x, y: ball.y, r: ball.radius, fire, hot: ball.power > 1.1, age: 0 });
+        }
       }
       if (shownScore !== null && game.score > shownScore) scorePop = 0;
       shownScore = game.score;
@@ -512,7 +535,7 @@ const BlockBreakDraw = (() => {
       for (const ring of rings) {
         const t = ring.age / 0.45;
         const reach = 5 + easeOut(t) * 22;
-        glow(COLOURS.fuse, ring.x, ring.y, reach * 3.2, reach * 3.2, (1 - t) * 0.9);
+        glow(ring.colour || COLOURS.fuse, ring.x, ring.y, reach * 3.2, reach * 3.2, (1 - t) * 0.9);
         context.globalAlpha = 1 - t;
         context.strokeStyle = COLOURS.spark;
         context.lineWidth = 1.6 * (1 - t) + 0.2;
@@ -539,30 +562,140 @@ const BlockBreakDraw = (() => {
       normal();
     }
 
-    function drawPaddle(game) {
+    // Traces the paddle's outline: its top follows its shape (`paddleTop` says how high it is at
+    // each place along it), and the whole thing is `width` wide and sunk by `sink`.
+    // Gives back how high its highest and lowest edges are.
+    function paddleOutline(paddle, width, sink, paddleTop) {
+      const steps = 16;
+      const left = paddle.x - paddle.width / 2;
+      const tops = [];
+      for (let i = 0; i <= steps; i += 1) tops.push(paddleTop(paddle, left + (paddle.width * i) / steps) + sink);
+      const bottom = Math.max(...tops) + 1.4;
+      const floor = Math.max(bottom, paddle.y + paddle.height + sink);
+      context.beginPath();
+      tops.forEach((top, i) => {
+        // The corners are rounded off, so the outline starts and finishes a little lower.
+        const fromEnd = Math.min(i, steps - i);
+        const round = fromEnd === 0 ? 1.1 : fromEnd === 1 ? 0.3 : 0;
+        const x = paddle.x - width / 2 + (width * i) / steps;
+        const y = Math.min(top + round, floor - 0.3);
+        if (i === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      });
+      context.lineTo(paddle.x + width / 2 - 0.9, floor);
+      context.lineTo(paddle.x - width / 2 + 0.9, floor);
+      context.closePath();
+      return { top: Math.min(...tops), bottom: floor };
+    }
+
+    function drawPaddle(game, paddleTop) {
       const { paddle } = game;
       const colour = game.effects.catch > 0 ? COLOURS.catchPaddle : COLOURS.paddle;
       // It dips and spreads for a moment when the ball lands on it.
       const give = squash < 0.2 ? (1 - squash / 0.2) ** 2 : 0;
       const width = paddle.width * (1 + 0.06 * give);
-      const height = paddle.height * (1 - 0.22 * give);
-      const x = paddle.x - width / 2;
-      const y = paddle.y + paddle.height - height + give * 0.8;
+      const sink = give * 0.8;
+      // A paddle on its way up, fast enough to smash, glows hot.
+      const swing = within(-(paddle.vy || 0) / 200);
 
       addLight();
       glow(colour, paddle.x, paddle.y + paddle.height / 2, width * 1.5, 13, 0.55 + give * 0.4);
+      if (swing > 0.2) glow(COLOURS.smash, paddle.x, paddle.y, width * 1.3, 9, swing * 0.8);
       normal();
 
-      const body = context.createLinearGradient(0, y, 0, y + height);
+      const edges = paddleOutline(paddle, width, sink, paddleTop);
+      const body = context.createLinearGradient(0, edges.top, 0, edges.bottom);
       body.addColorStop(0, tint(colour, 0.6));
       body.addColorStop(0.5, colour);
       body.addColorStop(1, tint(colour, -0.4));
       context.fillStyle = body;
-      rounded(context, x, y, width, height, height / 2);
       context.fill();
-      context.fillStyle = 'rgba(255, 255, 255, 0.55)';
-      rounded(context, x + 1.4, y + 0.4, width - 2.8, 0.6, 0.3);
-      context.fill();
+      // A bright line along the top edge, following the shape.
+      context.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+      context.lineWidth = 0.5;
+      context.beginPath();
+      for (let i = 1; i <= 11; i += 1) {
+        const x = paddle.x - width / 2 + (width * i) / 12;
+        const y = paddleTop(paddle, paddle.x - paddle.width / 2 + (paddle.width * i) / 12) + sink + 0.55;
+        if (i === 1) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      }
+      context.stroke();
+      if (paddle.shape === 'hammer') {
+        // The hammer's heavy head: a gold block in its middle.
+        context.fillStyle = COLOURS.smash;
+        rounded(context, paddle.x - width * 0.22, edges.top + 1, width * 0.44, Math.max(0.6, edges.bottom - edges.top - 1.6), 0.5);
+        context.fill();
+      }
+    }
+
+    // Bumpers: round posts that pulse, and flash when the ball hits them.
+    function drawBumpers(game) {
+      if (game.bumpers.length === 0) return;
+      addLight();
+      for (const bumper of game.bumpers) {
+        const size = bumper.radius * (4.2 + 0.5 * Math.sin(clock * 4 + bumper.y));
+        glow(COLOURS.bumper, bumper.x, bumper.y, size, size, 0.55);
+      }
+      for (const bump of bumps) {
+        const t = bump.age / 0.25;
+        glow('#ffffff', bump.x, bump.y, 14 + 16 * t, 14 + 16 * t, (1 - t) * 0.9);
+      }
+      normal();
+      for (const bumper of game.bumpers) {
+        const hit = bumps.find((bump) => Math.abs(bump.x - bumper.x) < 6 && bump.y === bumper.y);
+        const r = bumper.radius * (hit ? 1 + 0.25 * (1 - hit.age / 0.25) : 1);
+        const body = context.createRadialGradient(bumper.x - r * 0.3, bumper.y - r * 0.35, r * 0.1, bumper.x, bumper.y, r);
+        body.addColorStop(0, tint(COLOURS.bumper, 0.7));
+        body.addColorStop(0.6, COLOURS.bumper);
+        body.addColorStop(1, tint(COLOURS.bumper, -0.45));
+        context.fillStyle = body;
+        context.beginPath();
+        context.arc(bumper.x, bumper.y, r, 0, Math.PI * 2);
+        context.fill();
+        context.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+        context.lineWidth = 0.5;
+        context.beginPath();
+        context.arc(bumper.x, bumper.y, r * 0.55, 0, Math.PI * 2);
+        context.stroke();
+      }
+    }
+
+    // Portals: a pair of turning rings in one colour.
+    function drawPortals(game) {
+      if (game.portals.length === 0) return;
+      addLight();
+      for (const portal of game.portals) {
+        const colour = COLOURS.portals[portal.pair % COLOURS.portals.length];
+        glow(colour, portal.x, portal.y, portal.radius * 5, portal.radius * 5, 0.5 + 0.15 * Math.sin(clock * 3 + portal.x));
+      }
+      for (const warp of warps) {
+        const t = warp.age / 0.35;
+        const reach = warp.closing ? 16 * (1 - t) + 4 : 4 + 16 * easeOut(t);
+        glow(warp.colour, warp.x, warp.y, reach * 2, reach * 2, (1 - t) * 0.9);
+      }
+      normal();
+      for (const portal of game.portals) {
+        const colour = COLOURS.portals[portal.pair % COLOURS.portals.length];
+        context.fillStyle = 'rgba(4, 5, 14, 0.75)';
+        context.beginPath();
+        context.arc(portal.x, portal.y, portal.radius, 0, Math.PI * 2);
+        context.fill();
+        context.strokeStyle = tint(colour, 0.35);
+        context.lineWidth = 0.9;
+        const turn = calm ? 0 : clock * 2.2;
+        for (let i = 0; i < 3; i += 1) {
+          const from = turn + (i * Math.PI * 2) / 3;
+          context.beginPath();
+          context.arc(portal.x, portal.y, portal.radius, from, from + 1.5);
+          context.stroke();
+        }
+        context.strokeStyle = clear('#ffffff', 0.5);
+        context.lineWidth = 0.35;
+        context.beginPath();
+        context.arc(portal.x, portal.y, portal.radius * 0.5, -turn, -turn + 4);
+        context.stroke();
+      }
     }
 
     function drawBalls(game) {
@@ -571,11 +704,12 @@ const BlockBreakDraw = (() => {
       for (const point of trail) {
         const left = 1 - point.age / TRAIL_SECONDS;
         const size = point.r * (point.fire ? 5 : 3.6) * (0.35 + 0.65 * left);
-        glow(point.fire ? COLOURS.fireball : COLOURS.ball, point.x, point.y, size, size, left * 0.65);
+        const colour = point.fire ? COLOURS.fireball : point.hot ? COLOURS.smash : COLOURS.ball;
+        glow(colour, point.x, point.y, size * (point.hot ? 1.25 : 1), size * (point.hot ? 1.25 : 1), left * 0.65);
       }
       for (const ball of game.balls) {
         const size = ball.radius * (fire ? 9 : 7);
-        glow(fire ? COLOURS.fireball : COLOURS.ball, ball.x, ball.y, size, size, 0.9);
+        glow(fire ? COLOURS.fireball : ball.smash ? COLOURS.smash : COLOURS.ball, ball.x, ball.y, size, size, 0.9);
       }
       normal();
       for (const ball of game.balls) {
@@ -704,7 +838,7 @@ const BlockBreakDraw = (() => {
       context.fillRect(0, 0, width, 0.35);
     }
 
-    function draw(game, effectSeconds, powerUpSize) {
+    function draw(game, effectSeconds, powerUpSize, paddleTop) {
       const now = performance.now() / 1000;
       const seconds = lastTime === null ? 0 : Math.min(now - lastTime, 0.1);
       lastTime = now;
@@ -721,9 +855,11 @@ const BlockBreakDraw = (() => {
         context.translate((Math.random() - 0.5) * amount, (Math.random() - 0.5) * amount);
       }
       drawWall(game);
+      drawPortals(game);
+      drawBumpers(game);
       drawRings();
       drawCapsules(game, powerUpSize);
-      drawPaddle(game);
+      drawPaddle(game, paddleTop);
       drawBalls(game);
       drawSparks();
       drawNotes(game);
