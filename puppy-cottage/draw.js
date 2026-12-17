@@ -42,7 +42,9 @@ const PuppyCottageDraw = (() => {
 
   // ---- Small helpers ----
 
+  // Takes '#rrggbb', or the 'rgb(r,g,b)' that mix() hands back, so mixes can be mixed again.
   function hexToRgb(hex) {
+    if (hex[0] !== '#') return hex.slice(4, -1).split(',').map(Number);
     const n = parseInt(hex.slice(1), 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
