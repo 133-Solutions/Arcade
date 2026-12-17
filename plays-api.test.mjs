@@ -68,7 +68,7 @@ test('no answer sets a cookie', async () => {
 test('unreadable or odd saved counts start again from zero', async () => {
   assert.equal((await counts({ PLAYS: store({ plays: 'not json' }) })).ironway, 0);
   const plays = await counts({ PLAYS: store({ plays: JSON.stringify({ ironway: -4, blockbreak: 'lots', cleanpass: 6, extra: 1 }) }) });
-  assert.deepEqual(plays, { blockbreak: 0, ironway: 0, 'critical-path': 0, cleanpass: 6, grainworks: 0 });
+  assert.deepEqual(plays, { blockbreak: 0, ironway: 0, 'critical-path': 0, cleanpass: 6, grainworks: 0, 'puppy-cottage': 0 });
 });
 
 test('without the store set up, both requests say so and nothing breaks', async () => {

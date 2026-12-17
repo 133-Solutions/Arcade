@@ -109,3 +109,19 @@ h1 {
     linear-gradient(#9b7bff, #9b7bff) 84% 90% / 34% 18% no-repeat,
     #232839;
 }
+
+/* Puppy Cottage's picture: a puppy's face with floppy ears and a pink bow, in a pink room over a wooden floor. */
+.tile-art-puppy-cottage {
+  background:
+    radial-gradient(ellipse, #ff5f95 0 60%, transparent 64%) 66% 20% / 16% 14% no-repeat,
+    radial-gradient(circle, #3a2630 0 55%, transparent 60%) 42% 46% / 6% 8% no-repeat,
+    radial-gradient(circle, #3a2630 0 55%, transparent 60%) 58% 46% / 6% 8% no-repeat,
+    radial-gradient(ellipse, #3a2630 0 55%, transparent 60%) 50% 57% / 7% 6% no-repeat,
+    radial-gradient(ellipse, #fff2d9 0 62%, transparent 66%) 50% 60% / 20% 18% no-repeat,
+    radial-gradient(ellipse, #c98a4b 0 62%, transparent 66%) 27% 52% / 14% 40% no-repeat,
+    radial-gradient(ellipse, #c98a4b 0 62%, transparent 66%) 73% 52% / 14% 40% no-repeat,
+    radial-gradient(ellipse, #f4c57f 0 66%, transparent 69%) 50% 46% / 46% 58% no-repeat,
+    linear-gradient(#e3b47e, #c9935c) center 100% / 100% 22% no-repeat,
+    linear-gradient(#fff, #fff) center 78% / 100% 3% no-repeat,
+    #ffd0e0;
+}
