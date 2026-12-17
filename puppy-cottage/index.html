@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#ffd9e8">
+  <title>Puppy Cottage</title>
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+  <!-- The game has no words to read: the scene on top, and a tray of big picture buttons under it. -->
+  <div class="play" id="play">
+    <div class="stage" id="stage">
+      <canvas id="back" aria-hidden="true"></canvas>
+      <canvas id="game" aria-label="Puppy Cottage"></canvas>
+      <canvas id="fx" aria-hidden="true"></canvas>
+
+      <div class="corner corner-left">
+        <a class="round quiet" id="to-arcade" href="../index.html" aria-label="Back to the Arcade">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z" fill="currentColor"/>
+          </svg>
+        </a>
+        <button class="round quiet mute" id="mute" type="button" aria-label="Sound">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>
+            <path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <path class="slash" d="M16 9l5 6M21 9l-5 6" fill="none" stroke="#ff5f7e" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+      <div class="corner corner-right">
+        <button class="round sign-button" id="back-house" type="button" aria-label="Back to the house" hidden>
+          <canvas class="sign"></canvas>
+        </button>
+        <button class="go" id="go" type="button">
+          <canvas class="sign"></canvas>
+          <svg class="arrow" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <circle cx="12" cy="12" r="12" fill="#ff5f95"/>
+            <path d="M9.5 6.5l5.5 5.5-5.5 5.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="tray" id="tray">
+      <div class="tabs" id="tabs"></div>
+      <div class="picks" id="picks"></div>
+      <div class="bin" id="bin" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="56" height="56">
+          <path d="M12 16h24l-2 24a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3z" fill="#ff8fb0"/>
+          <path d="M9 12h30M19 12V8h10v4" fill="none" stroke="#ff5f95" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M20 22v14M28 22v14" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+      </div>
+    </div>
+
+    <div class="curtain" id="curtain" aria-hidden="true"></div>
+  </div>
+
+  <script src="rules.js?v=1"></script>
+  <script src="draw.js?v=1"></script>
+  <script src="shade.js?v=1"></script>
+  <script src="controls.js?v=1"></script>
+  <script src="sound.js?v=1"></script>
+  <script src="main.js?v=1"></script>
+  <script src="../count.js" data-game="puppy-cottage"></script>
+</body>
+</html>

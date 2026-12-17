@@ -1,0 +1,196 @@
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  background: #ffd9e8;
+  color: #5a4a6a;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  overscroll-behavior: none;
+}
+
+[hidden] { display: none !important; }
+
+button { font: inherit; color: inherit; cursor: pointer; border: 0; padding: 0; }
+
+/* Nothing scrolls, zooms or selects, so a small finger only ever plays. */
+.play {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  max-width: 35rem;
+  margin: 0 auto;
+  background: #fff3f8;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
+}
+
+/* The scene: the shader backdrop, the drawn things on it, and the floating effects on top. */
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.stage > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#fx { pointer-events: none; }
+
+/* The round buttons in the scene's top corners, clear of the iPhone's clock and notch. */
+.corner {
+  position: absolute;
+  top: max(0.6rem, env(safe-area-inset-top));
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  z-index: 2;
+}
+.corner-left { left: 0.6rem; }
+.corner-right { right: 0.6rem; }
+
+.round {
+  width: 3.4rem;
+  height: 3.4rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0.2rem 0.6rem rgba(120, 60, 100, 0.25);
+  color: #8a6fa8;
+  text-decoration: none;
+}
+.round.quiet {
+  width: 2.5rem;
+  height: 2.5rem;
+  background: rgba(255, 255, 255, 0.6);
+  box-shadow: none;
+}
+.round:active, .go:active, .pick:active, .tab:active { transform: scale(0.92); }
+
+.mute .slash { display: none; }
+.mute.off .waves { display: none; }
+.mute.off .slash { display: inline; }
+
+.sign { width: 74%; height: 74%; display: block; pointer-events: none; }
+.sign-button .sign { width: 70%; height: 70%; }
+
+/* The big button that goes on to the next level. It breathes so a child's eye finds it. */
+.go {
+  position: relative;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #ffffff;
+  box-shadow: 0 0 0 0.3rem #ffb3cd, 0 0.3rem 0.8rem rgba(120, 60, 100, 0.3);
+  animation: breathe 2.4s ease-in-out infinite;
+}
+.go .arrow { position: absolute; right: -0.35rem; bottom: -0.25rem; }
+.go.ready { animation: call 0.9s ease-in-out infinite; box-shadow: 0 0 0 0.3rem #ffd45e, 0 0 1.4rem #ffd45e; }
+
+@keyframes breathe { 50% { transform: scale(1.06); } }
+@keyframes call { 50% { transform: scale(1.14) rotate(4deg); } }
+
+/* The tray: a row of tabs and a row of things to pick. */
+.tray {
+  position: relative;
+  flex: none;
+  padding: 0.5rem 0.5rem calc(env(safe-area-inset-bottom, 0px) + 0.6rem);
+  background: linear-gradient(#fff9fc, #ffe6f0);
+  border-radius: 1.4rem 1.4rem 0 0;
+  box-shadow: 0 -0.3rem 1rem rgba(120, 60, 100, 0.18);
+  margin-top: -1rem;
+  z-index: 3;
+}
+
+.tabs, .picks {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.45rem;
+}
+
+.tabs { margin-bottom: 0.5rem; }
+
+.tab {
+  height: 3.2rem;
+  border-radius: 1.6rem;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.55);
+}
+.tab canvas { width: 2.6rem; height: 2.6rem; display: block; pointer-events: none; }
+.tab.on { background: #ffffff; box-shadow: 0 0 0 0.2rem #ff8fb5, 0 0.2rem 0.5rem rgba(120, 60, 100, 0.2); }
+
+.pick {
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  max-width: 5.6rem;
+  justify-self: center;
+  border-radius: 1.3rem;
+  display: grid;
+  place-items: center;
+  background: #ffffff;
+  box-shadow: 0 0.2rem 0.5rem rgba(120, 60, 100, 0.2);
+}
+.pick canvas { width: 84%; height: 84%; display: block; pointer-events: none; }
+.pick.on { box-shadow: 0 0 0 0.25rem #ff8fb5, 0 0.2rem 0.5rem rgba(120, 60, 100, 0.2); }
+.pick.next { animation: call 0.9s ease-in-out infinite; }
+
+/* The party's tray: three round buttons. */
+.picks.ends { grid-template-columns: repeat(3, auto); justify-content: center; gap: 1.2rem; align-items: center; padding: 0.6rem 0; }
+.picks.ends .pick { width: 5rem; height: 5rem; border-radius: 50%; }
+.picks.ends .pick.small { width: 3rem; height: 3rem; background: rgba(255, 255, 255, 0.7); color: #b09ac4; overflow: hidden; }
+.picks.ends .pick.small::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #ffb3cd;
+  transform: translateY(100%);
+}
+.picks.ends .pick.small.holding::before { transform: translateY(0); transition: transform 1.2s linear; }
+.picks.ends .pick.small svg { position: relative; }
+
+/* While a thing is being carried, the tray turns into a bin to drop it in. */
+.bin {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+  border-radius: 1.4rem 1.4rem 0 0;
+  background: rgba(255, 243, 248, 0.94);
+  border: 0.25rem dashed #ffb3cd;
+}
+.tray.binning .bin { display: grid; }
+.tray.binning.over .bin { background: #ffd0e0; border-color: #ff5f95; }
+.tray.binning.over .bin svg { transform: scale(1.3); }
+
+/* The curtain that closes and opens between levels. */
+.curtain {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: radial-gradient(circle at 50% 45%, #fff3f8, #ffb3cd);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+.curtain.closed { opacity: 1; pointer-events: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  .go, .go.ready, .pick.next { animation: none; }
+}
