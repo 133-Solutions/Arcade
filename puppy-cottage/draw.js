@@ -896,7 +896,9 @@ const PuppyCottageDraw = (() => {
       c.save();
       pup(c, side * 0.5, side * 1.62, side * 1.5, { fur: spec.fur, mud: 0, suds: 0, wet: 0, shine: 0, wear: { head: null, neck: null, eyes: null } }, 0.5, { inTub: true, wag: 0 });
     } else if (spec.slot) {
-      const view = { head: [0.04, -0.27, 0.5], eyes: [0, -0.045, 0.46], neck: [0, -0.4, 0.46] }[spec.slot];
+      // Each hat sits somewhere different on the head, so each gets its own middle and width.
+      const hats = { bow: [0.15, -0.23, 0.42], crown: [0, -0.3, 0.46], flower: [0.16, -0.22, 0.3], party: [0.05, -0.38, 0.48], beanie: [0, -0.22, 0.68] };
+      const view = { head: hats[spec.piece], eyes: [0, -0.045, 0.46], neck: [0, -0.4, 0.46] }[spec.slot];
       c.translate(0.5, 0.5);
       c.scale(1 / view[2], 1 / view[2]);
       c.translate(-view[0], -view[1]);
