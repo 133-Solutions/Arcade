@@ -1,5 +1,5 @@
-/* Deep Field's page: a score display on top, the table under it, and on a wide screen a panel
-   either side. The main file measures the screen and sets --u to one hundredth of the table's
+/* Deep Field's page: a score display on top (22 units tall), the table under it (100 by 200),
+   and on a wide screen a panel either side. The main file measures the screen and sets --u to one hundredth of the table's
    width, so everything in the middle column scales with the table. */
 
 :root {
@@ -61,7 +61,7 @@ html, body {
   display: flex;
   align-items: center;
   gap: calc(var(--u) * 1.6);
-  height: calc(var(--u) * 19);
+  height: calc(var(--u) * 22);
   padding: calc(var(--u) * 1.4) calc(var(--u) * 1.2);
 }
 
@@ -109,7 +109,7 @@ html, body {
   display: flex;
   justify-content: space-between;
   gap: calc(var(--u) * 2);
-  font-size: calc(var(--u) * 2.6);
+  font-size: calc(var(--u) * 3);
   line-height: 1.15;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -120,7 +120,7 @@ html, body {
 #hud-rank { color: var(--amber); overflow: hidden; text-overflow: ellipsis; }
 
 .display-score {
-  font-size: calc(var(--u) * 6.4);
+  font-size: calc(var(--u) * 7.2);
   line-height: 1;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
@@ -131,7 +131,7 @@ html, body {
 }
 
 .display-line {
-  font-size: calc(var(--u) * 2.9);
+  font-size: calc(var(--u) * 3.5);
   line-height: 1.2;
   font-weight: 600;
   text-align: center;

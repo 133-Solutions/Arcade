@@ -52,14 +52,14 @@
 
   // ---- Fitting the screen ---------------------------------------------------------------
 
-  // The middle column is the display (19 units tall) over the table (100 by 200 units).
+  // The middle column is the display (22 units tall) over the table (100 by 200 units).
   function layout() {
     const style = window.getComputedStyle(play);
     const pad = (side) => parseFloat(style[`padding${side}`]) || 0;
     const sides = window.getComputedStyle($('side-left')).display !== 'none';
     const width = play.clientWidth - pad('Left') - pad('Right') - (sides ? 2 * 212 : 0);
     const height = play.clientHeight - pad('Top') - pad('Bottom');
-    const unit = Math.max(1.6, Math.min(width / 100, height / 219));
+    const unit = Math.max(1.6, Math.min(width / 100, height / 222));
     play.style.setProperty('--u', `${unit}px`);
     const sharp = Math.min(window.devicePixelRatio || 1, 2);
     const pixels = Math.round(unit * 100 * sharp);

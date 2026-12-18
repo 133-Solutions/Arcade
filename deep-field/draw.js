@@ -340,8 +340,29 @@ const DeepFieldDraw = (() => {
       c.rect(0, 0, table.width, table.height);
       table.outline.forEach((point, i) => (i ? c.lineTo(point[0], point[1]) : c.moveTo(point[0], point[1])));
       c.closePath();
-      c.fillStyle = '#05060d';
+      const cabinet = c.createLinearGradient(0, 0, table.width, table.height);
+      cabinet.addColorStop(0, '#0b0f26');
+      cabinet.addColorStop(1, '#04050c');
+      c.fillStyle = cabinet;
       c.fill('evenodd');
+      // A brass dial engraved in the cabinet beside the comet loop.
+      c.save();
+      c.strokeStyle = rgba(WALLS.rail.body, 0.55);
+      c.lineWidth = 0.7;
+      for (const radius of [15, 21]) {
+        c.beginPath();
+        c.arc(26, 330, radius, 0, TAU);
+        c.stroke();
+      }
+      for (let i = 0; i < 24; i += 1) {
+        const a = (i / 24) * TAU;
+        c.beginPath();
+        c.moveTo(26 + Math.cos(a) * (i % 6 === 0 ? 11 : 17), 330 + Math.sin(a) * (i % 6 === 0 ? 11 : 17));
+        c.lineTo(26 + Math.cos(a) * 21, 330 + Math.sin(a) * 21);
+        c.stroke();
+      }
+      c.restore();
+      star(c, 26, 330, 7, WALLS.rail.light, 0.7);
 
       // The plunger lane is a dark channel beside the playfield.
       c.fillStyle = 'rgba(3,4,12,0.62)';
