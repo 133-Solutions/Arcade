@@ -315,10 +315,10 @@ html, body {
   .ranks li.now { color: var(--cyan); font-weight: 800; }
   .ranks li span:last-child { font-variant-numeric: tabular-nums; }
   .notes { margin-top: 0; color: var(--dim); line-height: 1.35; }
-  .keys { margin: 0; display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.9rem; }
-  .keys div { display: flex; gap: 0.7rem; align-items: baseline; }
-  .keys dt { flex: 0 0 4.6rem; font-weight: 800; color: var(--brass-light); white-space: nowrap; }
-  .keys dd { margin: 0; color: var(--text); }
+  .key-list { margin: 0; display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.9rem; }
+  .key-list div { display: flex; gap: 0.7rem; align-items: baseline; }
+  .key-list dt { flex: 0 0 4.6rem; font-weight: 800; color: var(--brass-light); white-space: nowrap; }
+  .key-list dd { margin: 0; color: var(--text); }
 }
 
 @media (prefers-reduced-motion: reduce) {
