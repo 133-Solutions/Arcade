@@ -1,0 +1,313 @@
+// Deep Field's page: it sizes the table to the screen, runs the game clock, passes the
+// controls to the rules, and turns what the rules say happened into sounds, sparks and the
+// words on the display. The rules are in rules.js; nothing here decides what scores.
+
+(() => {
+  const Rules = DeepFieldRules;
+  const BEST_KEY = 'deepfield.best';
+  const NEWS_TIME = 2.3; // seconds a piece of news stays on the display's bottom line
+
+  const $ = (id) => document.getElementById(id);
+  const play = $('play');
+  const table = $('table');
+  const card = $('card');
+  const banner = $('banner');
+  const hud = {
+    ball: $('hud-ball'), rank: $('hud-rank'), bonus: $('hud-bonus'), score: $('hud-score'), line: $('hud-line'),
+  };
+
+  const view = DeepFieldDraw.create($('game'), Rules);
+  const sky = DeepFieldSky.create($('sky'), Rules.table);
+  const sound = DeepFieldSound.create();
+
+  let game = Rules.createGame({ seed: 1 });
+  game.events.length = 0;
+  let started = false; // a game is being played
+  let paused = false;
+  let overShown = false;
+  let lastFrame = 0;
+  let news = []; // lines waiting for the display
+  let newsLeft = 0;
+  let shown = {}; // what the display last showed, so it is only touched when something changes
+  let best = { score: 0, rank: 0 };
+
+  try {
+    const kept = JSON.parse(window.localStorage.getItem(BEST_KEY));
+    if (kept && Number.isFinite(kept.score) && Number.isInteger(kept.rank)) {
+      best = { score: Math.max(0, kept.score), rank: Math.max(0, Math.min(Rules.ranks.length - 1, kept.rank)) };
+    }
+  } catch (error) {
+    // No best score kept: start from nothing.
+  }
+
+  const number = (value) => value.toLocaleString('en-US');
+
+  function put(key, element, text) {
+    if (shown[key] === text) return;
+    shown[key] = text;
+    element.textContent = text;
+  }
+
+  // ---- Fitting the screen ---------------------------------------------------------------
+
+  // The middle column is the display (19 units tall) over the table (100 by 200 units).
+  function layout() {
+    const style = window.getComputedStyle(play);
+    const pad = (side) => parseFloat(style[`padding${side}`]) || 0;
+    const sides = window.getComputedStyle($('side-left')).display !== 'none';
+    const width = play.clientWidth - pad('Left') - pad('Right') - (sides ? 2 * 212 : 0);
+    const height = play.clientHeight - pad('Top') - pad('Bottom');
+    const unit = Math.max(1.6, Math.min(width / 100, height / 219));
+    play.style.setProperty('--u', `${unit}px`);
+    const sharp = Math.min(window.devicePixelRatio || 1, 2);
+    const pixels = Math.round(unit * 100 * sharp);
+    view.resize(pixels, pixels * 2);
+    sky.resize(pixels, pixels * 2);
+  }
+
+  // ---- The display ----------------------------------------------------------------------
+
+  function standingLine() {
+    if (!started) return game.phase === 'over' ? 'Game over' : 'Deep Field';
+    if (game.tilt.tilted) return 'Tilt';
+    if (game.phase === 'bonus' && game.bonusCount) {
+      const count = game.bonusCount;
+      return count.lost ? 'Bonus lost' : `Bonus ${count.units} x ${count.multiplier} = ${number(count.total)}`;
+    }
+    if (game.phase === 'ready') {
+      return play.classList.contains('keys') ? 'Hold Space, then let go to launch' : 'Hold the right side, then let go';
+    }
+    const report = Rules.report(game);
+    if (report.mission) {
+      const step = report.mission.steps.find((each) => each.count < each.need) || report.mission.steps[0];
+      return `${report.mission.name}: ${step.label} ${step.count}/${step.need}`;
+    }
+    if (game.observatoryLit) return `Shoot the observatory: ${report.nextMission}`;
+    return 'Knock down the meteors to open the observatory';
+  }
+
+  function showBanner(text, sub) {
+    $('banner-text').textContent = text;
+    $('banner-sub').textContent = sub || '';
+    banner.classList.remove('show');
+    void banner.offsetWidth; // start the animation again
+    banner.classList.add('show');
+  }
+
+  function updateSides() {
+    const report = Rules.report(game);
+    const key = JSON.stringify([report.mission, report.nextMission, game.rank, game.stars, game.observatoryLit, best]);
+    if (shown.sides === key) return;
+    shown.sides = key;
+    const mission = report.mission;
+    $('side-mission').textContent = mission ? mission.name : report.nextMission;
+    $('side-brief').textContent = mission
+      ? mission.brief
+      : game.observatoryLit ? 'Ready: shoot the observatory to begin.' : 'Next. Knock down the meteors to open the observatory.';
+    const steps = $('side-steps');
+    steps.textContent = '';
+    for (const step of mission ? mission.steps : []) {
+      const item = document.createElement('li');
+      if (step.count >= step.need) item.className = 'done';
+      const label = document.createElement('span');
+      label.textContent = step.label;
+      const count = document.createElement('span');
+      count.textContent = `${step.count}/${step.need}`;
+      item.append(label, count);
+      steps.append(item);
+    }
+    const ranks = $('side-ranks');
+    ranks.textContent = '';
+    Rules.ranks.forEach((name, i) => {
+      const item = document.createElement('li');
+      item.className = i === game.rank ? 'now' : i < game.rank ? 'held' : '';
+      const label = document.createElement('span');
+      label.textContent = name;
+      const stars = document.createElement('span');
+      stars.textContent = i === game.rank + 1 ? `${report.starsToNext} to go` : i <= game.rank ? '★' : '';
+      item.append(label, stars);
+      ranks.append(item);
+    });
+    $('side-best').textContent = number(best.score);
+    $('side-best-rank').textContent = Rules.ranks[best.rank];
+  }
+
+  function updateDisplay(dt) {
+    put('score', hud.score, number(game.score));
+    put('ball', hud.ball, game.phase === 'over' ? 'Game over' : `Ball ${Math.min(game.ball, Rules.ballsPerGame)}${game.extraBalls > 0 ? ' +' + game.extraBalls : ''}`);
+    put('rank', hud.rank, Rules.ranks[game.rank]);
+    put('bonus', hud.bonus, `Bonus x${game.multiplier}`);
+    if (newsLeft > 0) newsLeft -= dt;
+    if (newsLeft <= 0 && news.length > 0) {
+      const next = news.shift();
+      newsLeft = NEWS_TIME;
+      put('line', hud.line, next);
+      hud.line.classList.add('news');
+    } else if (newsLeft <= 0) {
+      put('line', hud.line, standingLine());
+      hud.line.classList.remove('news');
+    }
+    updateSides();
+  }
+
+  // ---- What happened --------------------------------------------------------------------
+
+  const BIG_NEWS = new Set(['missionStart', 'missionDone', 'rankUp', 'extraBall', 'tilt', 'multiball', 'skill']);
+
+  function hear(events) {
+    let big = false;
+    for (const event of events) {
+      sound.play(event);
+      view.happen(event);
+      if (BIG_NEWS.has(event.type)) big = true;
+    }
+    for (const event of events) {
+      if (event.type !== 'message') continue;
+      const line = event.sub ? `${event.text}: ${event.sub}` : event.text;
+      if (news.length >= 3) news.shift();
+      news.push(line);
+      // News that arrives with a big moment also goes up on the table itself.
+      if (big) {
+        showBanner(event.text, event.sub);
+        big = false;
+        newsLeft = 0;
+      }
+    }
+  }
+
+  function keepBest() {
+    if (game.score <= best.score && game.rank <= best.rank) return;
+    best = { score: Math.max(best.score, game.score), rank: Math.max(best.rank, game.rank) };
+    try {
+      window.localStorage.setItem(BEST_KEY, JSON.stringify(best));
+    } catch (error) {
+      // Storage is switched off: the best lasts until the page closes.
+    }
+  }
+
+  // ---- The card over the table ------------------------------------------------------------
+
+  function showCard(kind) {
+    const over = kind === 'over';
+    $('card-title').textContent = kind === 'paused' ? 'Paused' : over ? 'Game over' : 'Deep Field';
+    $('card-lead').hidden = kind !== 'start';
+    $('card-score').hidden = !over;
+    $('card-how').hidden = over;
+    $('card-points').textContent = number(game.score);
+    $('card-rank').textContent = Rules.ranks[game.rank];
+    $('card-best').textContent = number(best.score);
+    $('go').textContent = kind === 'paused' ? 'Resume' : over ? 'Play again' : 'Play';
+    card.hidden = false;
+    $('go').focus({ preventScroll: true });
+  }
+
+  function newGame() {
+    game = Rules.createGame({ seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) | 0 });
+    game.events.length = 0;
+    started = true;
+    paused = false;
+    overShown = false;
+    news = [];
+    newsLeft = 0;
+    card.hidden = true;
+    sound.startHum();
+    controls.release();
+  }
+
+  function setPaused(now) {
+    if (!started || game.phase === 'over' || paused === now) return;
+    paused = now;
+    controls.release();
+    if (paused) {
+      sound.stopHum();
+      showCard('paused');
+    } else {
+      sound.startHum();
+      card.hidden = true;
+    }
+  }
+
+  // A button that keeps the keyboard's attention would swallow Space, which is the plunger.
+  for (const id of ['go', 'pause', 'mute']) $(id).addEventListener('click', (event) => event.currentTarget.blur());
+
+  $('go').addEventListener('click', () => {
+    sound.unlock();
+    if (paused) setPaused(false);
+    else newGame();
+  });
+  $('pause').addEventListener('click', () => {
+    sound.unlock();
+    setPaused(!paused);
+  });
+  const mute = $('mute');
+  mute.classList.toggle('muted', sound.isMuted());
+  mute.addEventListener('click', () => {
+    sound.unlock();
+    mute.classList.toggle('muted', sound.toggle());
+  });
+
+  // ---- Controls -------------------------------------------------------------------------
+
+  const live = () => started && !paused && game.phase !== 'over';
+  const controls = DeepFieldControls.attach(play, {
+    flipper(side, down) {
+      if (live() || !down) Rules.setFlipper(game, side, down);
+    },
+    plunger(down) {
+      if (live() || !down) Rules.setPlunger(game, down);
+    },
+    shove(direction) {
+      if (live()) Rules.nudge(game, direction);
+    },
+    pause() {
+      if (!started || game.phase === 'over') return;
+      setPaused(!paused);
+    },
+    used(kind) {
+      sound.unlock();
+      play.classList.toggle('keys', kind === 'keys');
+    },
+  });
+  // A mouse and keyboard is the likelier way to play where there is no touch screen.
+  if (window.matchMedia && !window.matchMedia('(pointer: coarse)').matches) play.classList.add('keys');
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) setPaused(true);
+  });
+
+  // ---- The clock ------------------------------------------------------------------------
+
+  function frame(now) {
+    window.requestAnimationFrame(frame);
+    const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
+    lastFrame = now;
+    // A fault in one frame must never freeze the table: skip the frame and carry on.
+    try {
+      if (live()) {
+        Rules.step(game, dt);
+        hear(game.events);
+        game.events.length = 0;
+      } else if (started && game.phase === 'over' && !overShown) {
+        overShown = true;
+        keepBest();
+        sound.stopHum();
+        window.setTimeout(() => showCard('over'), 900);
+      }
+      const idle = !started || game.phase === 'over';
+      view.draw(game, paused ? 0 : dt, idle);
+      sky.draw(view.light(game));
+      updateDisplay(dt);
+    } catch (error) {
+      if (window.console) window.console.error(error);
+    }
+  }
+
+  window.addEventListener('resize', layout);
+  window.addEventListener('orientationchange', layout);
+  layout();
+  showCard('start');
+  window.requestAnimationFrame((now) => {
+    lastFrame = now;
+    frame(now);
+  });
+})();

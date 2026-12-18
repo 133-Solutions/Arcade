@@ -184,7 +184,7 @@ const DeepFieldRules = (() => {
   const RAMP = {
     x: 262.6, y: 354, ux: 0.2924, uy: -0.9563, // the mouth, and the way in
     entrySpeed: 380, // slower than this and the ball rolls back out
-    climb: 800, // what the climb takes off the ball each second
+    climb: 1100, // what the climb takes off the ball each second
     fall: 170, // what the way down gives back
     drag: 0.55,
     path: [], // points along it, each { x, y, s } with s the distance from the mouth
@@ -197,7 +197,7 @@ const DeepFieldRules = (() => {
   ];
   const SURVEY = { from: rampAt(50, 15), to: [340, 331] }; // the bank the survey targets stand on
   wall([rampAt(0, -20), rampAt(50, -15), [MOON.x + MOON.r * Math.cos(3.72), MOON.y + MOON.r * Math.sin(3.72)]], { kind: 'guide' });
-  wall([rampAt(0, 20), SURVEY.from, SURVEY.to], { kind: 'guide' });
+  wall([rampAt(20, 18.5), SURVEY.from, SURVEY.to], { kind: 'guide' }); // shorter on this side, to leave the survey targets open
   wall([SURVEY.from, [MOON.x + MOON.r * Math.cos(2.36), MOON.y + MOON.r * Math.sin(2.36)]], { kind: 'guide' });
   {
     const turn = 32; // how far out from the moon's middle the ramp swings
@@ -229,7 +229,7 @@ const DeepFieldRules = (() => {
   }
 
   // The survey targets: three standups on the bank beside the ramp, facing the left flipper.
-  const standups = [0.2, 0.5, 0.8].map((along, i) => {
+  const standups = [0.3, 0.57, 0.84].map((along, i) => {
     const dx = SURVEY.to[0] - SURVEY.from[0];
     const dy = SURVEY.to[1] - SURVEY.from[1];
     const length = Math.hypot(dx, dy);
@@ -796,6 +796,16 @@ const DeepFieldRules = (() => {
     return closing;
   }
 
+  // A kick from a pulsar or a slingshot never throws the ball quite the same way twice.
+  function swerve(game, ball, most) {
+    const turn = (chance(game) - 0.5) * 2 * most;
+    const cos = Math.cos(turn);
+    const sin = Math.sin(turn);
+    const vx = ball.vx * cos - ball.vy * sin;
+    ball.vy = ball.vx * sin + ball.vy * cos;
+    ball.vx = vx;
+  }
+
   function hitSegment(ball, segment) {
     const reach = BALL + segment.t;
     if (ball.x < segment.minX - BALL || ball.x > segment.maxX + BALL || ball.y < segment.minY - BALL || ball.y > segment.maxY + BALL) return -1;
@@ -1009,6 +1019,7 @@ const DeepFieldRules = (() => {
           ball.vx += ball.nx * (want - out);
           ball.vy += ball.ny * (want - out);
         }
+        swerve(game, ball, 0.14);
         hitBumper(game, i, ball);
       }
     }
@@ -1035,6 +1046,7 @@ const DeepFieldRules = (() => {
             ball.vx += ball.nx * (SLING_KICK - out);
             ball.vy += ball.ny * (SLING_KICK - out);
           }
+          swerve(game, ball, 0.1);
           hitSling(game, segment.index, ball);
         }
       } else if (hit > 200) {
@@ -1310,8 +1322,13 @@ const DeepFieldRules = (() => {
 
   // ---- For the page and the tests ---------------------------------------------------------
 
-  // Puts a ball on the table, moving. For trying out a shot.
-  function placeBall(game, x, y, vx = 0, vy = 0) {
+  // Puts a ball on the table, moving. For trying out a shot. With `alone`, every other ball
+  // is taken off the table first.
+  function placeBall(game, x, y, vx = 0, vy = 0, alone = false) {
+    if (alone) {
+      game.balls = [];
+      game.waiting = 0;
+    }
     const ball = addBall(game, false);
     Object.assign(ball, { x, y, px: x, py: y, vx, vy, inLane: false, auto: -1 });
     if (game.phase === 'ready') {

@@ -125,3 +125,20 @@ h1 {
     linear-gradient(#fff, #fff) center 78% / 100% 3% no-repeat,
     #ffd0e0;
 }
+
+/* Deep Field's picture: a pinball table under a night sky, with a pink pulsar, a ringed planet, the ball and two flippers. */
+.tile-art-deep-field {
+  background:
+    radial-gradient(circle, #f4f7ff 0 45%, #7f8aa0 60%, transparent 66%) 58% 62% / 9% 12% no-repeat,
+    linear-gradient(28deg, transparent 44%, #f2ead6 44% 56%, transparent 56%) 30% 92% / 30% 22% no-repeat,
+    linear-gradient(-28deg, transparent 44%, #f2ead6 44% 56%, transparent 56%) 70% 92% / 30% 22% no-repeat,
+    radial-gradient(circle, #fff 0 18%, #ff6ad5 30% 60%, transparent 66%) 30% 26% / 20% 26% no-repeat,
+    radial-gradient(ellipse, transparent 0 46%, #ffe1a6 50% 58%, transparent 62%) 76% 30% / 40% 12% no-repeat,
+    radial-gradient(circle, #ffd9a0 0 30%, #c9743a 58%, transparent 64%) 76% 30% / 18% 24% no-repeat,
+    radial-gradient(circle, #fff 0 40%, transparent 50%) 14% 60% / 3% 4% no-repeat,
+    radial-gradient(circle, #fff 0 40%, transparent 50%) 48% 12% / 3% 4% no-repeat,
+    radial-gradient(circle, #fff 0 40%, transparent 50%) 90% 66% / 2% 3% no-repeat,
+    radial-gradient(ellipse at 30% 20%, #3a2a78, transparent 60%),
+    radial-gradient(ellipse at 80% 80%, #0f5a66, transparent 60%),
+    #070a1c;
+}

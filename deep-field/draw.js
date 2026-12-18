@@ -357,12 +357,12 @@ const DeepFieldDraw = (() => {
       letters(c, 'MOON RAMP', 232, 398, 5, rgba(AMBER, 0.85), { angle: 0.3 });
       letters(c, 'SURVEY', 330, 356, 5, rgba(GREEN, 0.8), { angle: 0.39 });
       letters(c, 'TETHER', 20, 585, 4.2, rgba(GREEN, 0.8), { angle: -Math.PI / 2 });
-      letters(c, 'DISH', table.spinner.x + 34, table.spinner.y + 6, 4.5, rgba(AMBER, 0.7), { angle: -0.33 });
+      letters(c, 'DISH', table.spinner.x + 30, table.spinner.y - 5, 4.5, rgba(AMBER, 0.7), { angle: 0.35 });
 
       // The ramp's plate: a lit wedge between the walls of its mouth, with arrows up it.
       const at = table.rampAt;
       c.save();
-      trace(c, [at(0, -18), at(50, -13), at(50, 13), at(0, 18)], true);
+      trace(c, [at(0, -18), at(50, -13), at(50, 13), at(20, 16.5)], true);
       const plate = c.createLinearGradient(...at(0, 0), ...at(50, 0));
       plate.addColorStop(0, 'rgba(255,190,90,0.10)');
       plate.addColorStop(1, 'rgba(255,205,120,0.55)');
