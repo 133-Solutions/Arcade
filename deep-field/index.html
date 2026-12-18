@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#05060d">
+  <title>Deep Field</title>
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+  <div class="play" id="play">
+    <!-- On a wide screen the mission and the ranks sit to the left of the table. -->
+    <aside class="side" id="side-left">
+      <section class="panel">
+        <h2>Mission</h2>
+        <p class="panel-name" id="side-mission">First Light</p>
+        <p class="panel-note" id="side-brief"></p>
+        <ul class="steps" id="side-steps"></ul>
+      </section>
+      <section class="panel">
+        <h2>Rank</h2>
+        <ol class="ranks" id="side-ranks"></ol>
+      </section>
+    </aside>
+
+    <div class="column" id="column">
+      <header class="hud" id="hud">
+        <a class="round" id="to-arcade" href="../index.html" aria-label="Back to the Arcade">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z" fill="currentColor"/>
+          </svg>
+        </a>
+        <div class="display">
+          <div class="display-top">
+            <span id="hud-ball">Ball 1</span>
+            <span id="hud-rank">Stargazer</span>
+            <span id="hud-bonus">Bonus x1</span>
+          </div>
+          <div class="display-score" id="hud-score">0</div>
+          <div class="display-line" id="hud-line">Deep Field</div>
+        </div>
+        <div class="hud-buttons">
+          <button class="round" id="mute" type="button" aria-label="Sound">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>
+              <path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <path class="slash" d="M16 9l5 6M21 9l-5 6" fill="none" stroke="#ff6a5a" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </button>
+          <button class="round" id="pause" type="button" aria-label="Pause">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="stage" id="stage">
+        <div class="table" id="table">
+          <canvas id="sky" aria-hidden="true"></canvas>
+          <canvas id="game" aria-label="Deep Field pinball table"></canvas>
+
+          <!-- Big news on the table: a mission starting, a rank, a tilt. -->
+          <div class="banner" id="banner" aria-live="polite">
+            <strong id="banner-text"></strong>
+            <span id="banner-sub"></span>
+          </div>
+
+          <!-- The card over the table before a game, when paused and after the last ball. -->
+          <div class="card" id="card">
+            <h1 id="card-title">Deep Field</h1>
+            <p class="card-lead" id="card-lead">Pinball at the edge of the sky. Finish missions to rise from Stargazer to Luminary.</p>
+            <dl class="card-score" id="card-score" hidden>
+              <div><dt>Score</dt><dd id="card-points">0</dd></div>
+              <div><dt>Rank</dt><dd id="card-rank">Stargazer</dd></div>
+              <div><dt>Best</dt><dd id="card-best">0</dd></div>
+            </dl>
+            <ul class="card-how" id="card-how">
+              <li class="for-touch"><b>Flippers</b> Press the left or right side of the screen</li>
+              <li class="for-touch"><b>Launch</b> Hold the right side, then let go</li>
+              <li class="for-touch"><b>Shove the table</b> Flick left, right or up</li>
+              <li class="for-keys"><b>Flippers</b> Z and / or the left and right arrows</li>
+              <li class="for-keys"><b>Launch</b> Hold Space, then let go</li>
+              <li class="for-keys"><b>Shove the table</b> X, . and the up arrow</li>
+              <li><b>Missions</b> Shoot the cup in the middle to start one</li>
+            </ul>
+            <button class="go" id="go" type="button">Play</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- And the controls and the best score sit to the right. -->
+    <aside class="side" id="side-right">
+      <section class="panel">
+        <h2>Controls</h2>
+        <dl class="key-list">
+          <div><dt>Z &nbsp; /</dt><dd>Flippers (or the arrows)</dd></div>
+          <div><dt>Space</dt><dd>Hold and let go to launch</dd></div>
+          <div><dt>X &nbsp; . &nbsp; ↑</dt><dd>Shove left, right, up</dd></div>
+          <div><dt>P</dt><dd>Pause</dd></div>
+        </dl>
+      </section>
+      <section class="panel">
+        <h2>Best</h2>
+        <p class="panel-name" id="side-best">0</p>
+        <p class="panel-note" id="side-best-rank">Stargazer</p>
+      </section>
+      <section class="panel">
+        <h2>On the table</h2>
+        <ul class="notes">
+          <li>Knock down the three meteors to open the observatory.</li>
+          <li>Light all three zenith lanes to raise the bonus.</li>
+          <li>The tether saves one ball from the left outlane.</li>
+        </ul>
+      </section>
+    </aside>
+  </div>
+
+  <script src="rules.js?v=1"></script>
+  <script src="sky.js?v=1"></script>
+  <script src="draw.js?v=1"></script>
+  <script src="controls.js?v=1"></script>
+  <script src="sound.js?v=1"></script>
+  <script src="main.js?v=1"></script>
+  <script src="../count.js" data-game="deep-field"></script>
+</body>
+</html>
