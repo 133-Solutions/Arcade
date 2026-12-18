@@ -53,16 +53,27 @@
   // ---- Fitting the screen ---------------------------------------------------------------
 
   // The middle column is the display (22 units tall) over the table (100 by 200 units).
+  // The room for it is the screen less the phone's own edges (the clock and notch at the top,
+  // the home bar at the bottom). A phone can report those edges a moment after the page opens,
+  // and without any "resize" to say so, so the fit is worked out again whenever the room changes.
+  let fitted = '';
   function layout() {
     const style = window.getComputedStyle(play);
     const pad = (side) => parseFloat(style[`padding${side}`]) || 0;
     const sides = window.getComputedStyle($('side-left')).display !== 'none';
     const width = play.clientWidth - pad('Left') - pad('Right') - (sides ? 2 * 212 : 0);
-    const height = play.clientHeight - pad('Top') - pad('Bottom');
-    const unit = Math.max(1.6, Math.min(width / 100, height / 222));
-    play.style.setProperty('--u', `${unit}px`);
+    // The shortest of the ways a browser gives the screen's height is the one that is all in view.
+    const heights = [play.clientHeight, window.innerHeight, document.documentElement.clientHeight];
+    if (window.visualViewport) heights.push(window.visualViewport.height);
+    const tall = Math.min(...heights.filter((each) => each > 0));
+    const height = tall - pad('Top') - pad('Bottom');
+    const unit = Math.max(1.6, Math.floor(Math.min(width / 100, height / 222) * 100) / 100);
     const sharp = Math.min(window.devicePixelRatio || 1, 2);
     const pixels = Math.round(unit * 100 * sharp);
+    const fit = `${unit}:${pixels}`;
+    if (fit === fitted) return;
+    fitted = fit;
+    play.style.setProperty('--u', `${unit}px`);
     view.resize(pixels, pixels * 2);
     sky.resize(pixels, pixels * 2);
   }
@@ -311,6 +322,10 @@
 
   window.addEventListener('resize', layout);
   window.addEventListener('orientationchange', layout);
+  window.addEventListener('pageshow', layout);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', layout);
+  if (window.ResizeObserver) new window.ResizeObserver(layout).observe(play);
+  for (const wait of [200, 800, 2000]) window.setTimeout(layout, wait);
   layout();
   showCard('start');
   window.requestAnimationFrame((now) => {

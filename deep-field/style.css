@@ -51,7 +51,8 @@ html, body {
   flex: 0 0 auto;
   width: calc(var(--u) * 100);
   height: 100%;
-  justify-content: center;
+  /* From the top, so that if the fit is ever out the display is the last thing to be cut off. */
+  justify-content: flex-start;
 }
 
 /* ---- The score display ---- */
