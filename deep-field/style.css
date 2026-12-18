@@ -132,8 +132,8 @@ html, body {
   pointer-events: none;
   background:
     linear-gradient(168deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.03) 38%, transparent 39%),
-    repeating-linear-gradient(0deg, rgba(8, 3, 0, 0.5) 0 calc(var(--u) * 0.2), transparent calc(var(--u) * 0.2) calc(var(--u) * 0.72)),
-    repeating-linear-gradient(90deg, rgba(8, 3, 0, 0.5) 0 calc(var(--u) * 0.2), transparent calc(var(--u) * 0.2) calc(var(--u) * 0.72));
+    repeating-linear-gradient(0deg, rgba(8, 3, 0, 0.36) 0 calc(var(--u) * 0.2), transparent calc(var(--u) * 0.2) calc(var(--u) * 0.72)),
+    repeating-linear-gradient(90deg, rgba(8, 3, 0, 0.36) 0 calc(var(--u) * 0.2), transparent calc(var(--u) * 0.2) calc(var(--u) * 0.72));
 }
 
 .display-top {
