@@ -7,7 +7,7 @@ const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 const scripts = [...page.matchAll(/<script src="([^"?]+)(?:\?v=\w+)?"/g)].map((match) => match[1]);
 
 test('the page loads the rules before the files that use them, and counts a play', () => {
-  assert.deepEqual(scripts, ['rules.js', 'sky.js', 'draw.js', 'controls.js', 'sound.js', 'main.js', '../count.js']);
+  assert.deepEqual(scripts, ['rules.js', 'light.js', 'art.js', 'draw.js', 'controls.js', 'sound.js', 'main.js', '../count.js']);
   assert.match(page, /<script src="\.\.\/count\.js" data-game="deep-field"><\/script>/);
   for (const name of scripts) assert.ok(fs.existsSync(path.join(__dirname, name)), `${name} is there`);
 });
@@ -21,6 +21,6 @@ test('every part of the page the main file asks for is on the page', () => {
 
 test('the page and its files carry the same version mark, so a phone never mixes old and new', () => {
   const marks = [...page.matchAll(/(?:src|href)="[\w.-]+\?v=(\w+)"/g)].map((match) => match[1]);
-  assert.equal(marks.length, 7);
+  assert.equal(marks.length, 8);
   assert.equal(new Set(marks).size, 1);
 });

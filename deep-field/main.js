@@ -17,7 +17,6 @@
   };
 
   const view = DeepFieldDraw.create($('game'), Rules);
-  const sky = DeepFieldSky.create($('sky'), Rules.table);
   const sound = DeepFieldSound.create();
 
   let game = Rules.createGame({ seed: 1 });
@@ -75,7 +74,6 @@
     fitted = fit;
     play.style.setProperty('--u', `${unit}px`);
     view.resize(pixels, pixels * 2);
-    sky.resize(pixels, pixels * 2);
   }
 
   // ---- The display ----------------------------------------------------------------------
@@ -313,7 +311,6 @@
       }
       const idle = !started || game.phase === 'over';
       view.draw(game, paused ? 0 : dt, idle);
-      sky.draw(view.light(game));
       updateDisplay(dt);
     } catch (error) {
       if (window.console) window.console.error(error);

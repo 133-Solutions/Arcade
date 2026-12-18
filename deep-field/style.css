@@ -3,7 +3,7 @@
    width, so everything in the middle column scales with the table. */
 
 :root {
-  --night: #03040a;
+  --night: #07060a;
   --glass: rgba(10, 14, 34, 0.86);
   --brass: #a67c36;
   --brass-light: #ffe2a2;
@@ -34,9 +34,10 @@ html, body {
   align-items: stretch;
   gap: 1.25rem;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  /* A dark room, with the light of the table spilling a little way into it. */
   background:
-    radial-gradient(ellipse at 20% 10%, rgba(60, 40, 120, 0.35), transparent 55%),
-    radial-gradient(ellipse at 85% 80%, rgba(20, 90, 110, 0.3), transparent 55%),
+    radial-gradient(ellipse 60% 70% at 50% 45%, rgba(70, 60, 150, 0.28), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 50% 100%, rgba(20, 110, 120, 0.2), transparent 70%),
     var(--night);
   touch-action: none;
   user-select: none;
@@ -55,7 +56,9 @@ html, body {
   justify-content: flex-start;
 }
 
-/* ---- The score display ---- */
+/* ---- The score display ----
+   The head of the cabinet: a wooden rail, brass buttons, and a display set behind glass in a
+   brass frame. The display's dots are drawn over its words, so they read as lit dots. */
 
 .hud {
   flex: 0 0 auto;
@@ -63,7 +66,13 @@ html, body {
   align-items: center;
   gap: calc(var(--u) * 1.6);
   height: calc(var(--u) * 22);
-  padding: calc(var(--u) * 1.4) calc(var(--u) * 1.2);
+  padding: calc(var(--u) * 1.5) calc(var(--u) * 1.6) calc(var(--u) * 1.7);
+  border-radius: calc(var(--u) * 2.4) calc(var(--u) * 2.4) 0 0;
+  background:
+    linear-gradient(rgba(255, 226, 162, 0.16), transparent 12%, transparent 86%, rgba(0, 0, 0, 0.55)),
+    repeating-linear-gradient(88deg, rgba(110, 70, 38, 0.2) 0 2px, transparent 2px 7px, rgba(12, 6, 3, 0.25) 7px 8px, transparent 8px 13px),
+    linear-gradient(90deg, #3b2314, #2a180d 50%, #3b2314);
+  box-shadow: inset 0 calc(var(--u) * -0.5) 0 #8f6722, inset 0 calc(var(--u) * -0.7) 0 #ffe2a2;
 }
 
 .round {
@@ -75,35 +84,56 @@ html, body {
   min-width: 30px;
   min-height: 30px;
   padding: 0;
-  border: 1px solid rgba(166, 124, 54, 0.7);
+  border: 0;
   border-radius: 50%;
-  background: var(--glass);
-  color: var(--brass-light);
+  background: radial-gradient(circle at 34% 28%, #fff4cf, #e2b959 34%, #9a6f25 72%, #4a3310);
+  box-shadow:
+    0 calc(var(--u) * 0.5) calc(var(--u) * 1.2) rgba(0, 0, 0, 0.7),
+    inset 0 0 0 calc(var(--u) * 0.35) rgba(60, 40, 10, 0.55),
+    inset 0 calc(var(--u) * -0.6) calc(var(--u) * 1) rgba(40, 24, 4, 0.6);
+  color: #2a1a05;
   cursor: pointer;
 }
-.round svg { width: 58%; height: 58%; }
+.round:active { transform: translateY(1px); filter: brightness(0.9); }
+.round svg { width: 54%; height: 54%; }
 .round:focus-visible, .go:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 #mute .slash { display: none; }
 #mute.muted .waves { display: none; }
 #mute.muted .slash { display: inline; }
 
-.hud-buttons { display: flex; flex-direction: column; gap: calc(var(--u) * 0.8); }
+.hud-buttons { display: flex; flex-direction: column; gap: calc(var(--u) * 0.9); }
 .hud-buttons .round { width: calc(var(--u) * 7.6); height: calc(var(--u) * 7.6); min-width: 26px; min-height: 26px; }
 
 .display {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: calc(var(--u) * 0.9) calc(var(--u) * 2.4) calc(var(--u) * 1.1);
-  border: 1px solid var(--brass);
+  padding: calc(var(--u) * 0.7) calc(var(--u) * 2.2) calc(var(--u) * 0.9);
+  border: calc(var(--u) * 0.9) solid transparent;
   border-radius: calc(var(--u) * 2);
   background:
-    linear-gradient(rgba(95, 242, 255, 0.06), transparent 40%),
-    var(--glass);
-  box-shadow: inset 0 0 calc(var(--u) * 4) rgba(0, 0, 0, 0.8), 0 0 calc(var(--u) * 3) rgba(95, 242, 255, 0.12);
+    radial-gradient(ellipse 80% 90% at 50% 40%, #241106, #0d0603 75%) padding-box,
+    linear-gradient(150deg, #fff0be, #c1933f 22%, #6c4c18 50%, #e3bd66 78%, #8f6722) border-box;
+  box-shadow:
+    inset 0 calc(var(--u) * 0.6) calc(var(--u) * 2.2) #000,
+    inset 0 0 calc(var(--u) * 1) #000,
+    0 calc(var(--u) * 0.5) calc(var(--u) * 1.4) rgba(0, 0, 0, 0.7);
+  overflow: hidden;
+}
+/* The dots, and the glass over them. */
+.display::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(168deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.03) 38%, transparent 39%),
+    repeating-linear-gradient(0deg, rgba(8, 3, 0, 0.36) 0 calc(var(--u) * 0.2), transparent calc(var(--u) * 0.2) calc(var(--u) * 0.72)),
+    repeating-linear-gradient(90deg, rgba(8, 3, 0, 0.36) 0 calc(var(--u) * 0.2), transparent calc(var(--u) * 0.2) calc(var(--u) * 0.72));
 }
 
 .display-top {
@@ -112,36 +142,37 @@ html, body {
   gap: calc(var(--u) * 2);
   font-size: calc(var(--u) * 3);
   line-height: 1.15;
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--dim);
+  color: #c9742a;
   white-space: nowrap;
 }
-#hud-rank { color: var(--amber); overflow: hidden; text-overflow: ellipsis; }
+#hud-rank { color: #ffb13b; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 calc(var(--u) * 1.4) rgba(255, 140, 30, 0.6); }
 
 .display-score {
-  font-size: calc(var(--u) * 7.2);
+  font-size: calc(var(--u) * 7.4);
   line-height: 1;
-  font-weight: 800;
+  font-weight: 900;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   text-align: center;
-  color: var(--cyan);
-  text-shadow: 0 0 calc(var(--u) * 2.4) rgba(95, 242, 255, 0.65);
+  color: #ffb648;
+  text-shadow: 0 0 calc(var(--u) * 1) rgba(255, 170, 60, 0.9), 0 0 calc(var(--u) * 3.4) rgba(255, 110, 20, 0.75);
 }
 
 .display-line {
   font-size: calc(var(--u) * 3.5);
   line-height: 1.2;
-  font-weight: 600;
+  font-weight: 700;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--text);
+  color: #f0a04a;
+  text-shadow: 0 0 calc(var(--u) * 1.6) rgba(255, 120, 20, 0.5);
 }
-.display-line.news { color: var(--amber); }
+.display-line.news { color: #ffe2a6; text-shadow: 0 0 calc(var(--u) * 1.8) rgba(255, 170, 60, 0.9); }
 
 /* ---- The table ---- */
 
@@ -155,9 +186,10 @@ html, body {
   position: relative;
   width: calc(var(--u) * 100);
   height: calc(var(--u) * 200);
-  border-radius: calc(var(--u) * 2);
+  border-radius: 0 0 calc(var(--u) * 2.4) calc(var(--u) * 2.4);
   overflow: hidden;
-  box-shadow: 0 0 calc(var(--u) * 6) rgba(60, 80, 200, 0.25);
+  background: #2a180d;
+  box-shadow: 0 calc(var(--u) * 2) calc(var(--u) * 8) rgba(0, 0, 0, 0.8), 0 0 calc(var(--u) * 7) rgba(70, 90, 220, 0.22);
 }
 
 .table canvas {
@@ -212,9 +244,11 @@ html, body {
   align-items: center;
   gap: calc(var(--u) * 2.6);
   padding: calc(var(--u) * 5) calc(var(--u) * 4.5);
-  border: 1px solid var(--brass);
+  border: calc(var(--u) * 0.7) solid transparent;
   border-radius: calc(var(--u) * 3.5);
-  background: rgba(6, 9, 26, 0.9);
+  background:
+    linear-gradient(rgba(10, 14, 40, 0.93), rgba(5, 7, 22, 0.95)) padding-box,
+    linear-gradient(150deg, #fff0be, #c1933f 22%, #6c4c18 50%, #e3bd66 78%, #8f6722) border-box;
   box-shadow: 0 calc(var(--u) * 2) calc(var(--u) * 8) rgba(0, 0, 0, 0.7), inset 0 0 calc(var(--u) * 6) rgba(95, 242, 255, 0.07);
   text-align: center;
   backdrop-filter: blur(6px);
@@ -262,7 +296,7 @@ html, body {
   padding: calc(var(--u) * 3) calc(var(--u) * 6);
   border: 0;
   border-radius: 999px;
-  background: linear-gradient(#ffd77a, #e29a2c);
+  background: linear-gradient(#fff0be, #ffc24a 35%, #d98a22 80%, #a8641a);
   color: #1b1204;
   font: inherit;
   font-size: calc(var(--u) * 4.6);
@@ -270,7 +304,7 @@ html, body {
   letter-spacing: 0.1em;
   text-transform: uppercase;
   cursor: pointer;
-  box-shadow: 0 0 calc(var(--u) * 5) rgba(255, 194, 74, 0.45);
+  box-shadow: 0 0 calc(var(--u) * 5) rgba(255, 194, 74, 0.45), inset 0 calc(var(--u) * 0.5) 0 rgba(255, 255, 255, 0.55), inset 0 calc(var(--u) * -0.6) 0 rgba(90, 50, 8, 0.5);
 }
 
 /* ---- The side panels, on a wide screen only ---- */
