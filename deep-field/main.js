@@ -28,6 +28,8 @@
   let lastFrame = 0;
   let news = []; // lines waiting for the display
   let newsLeft = 0;
+  let banners = []; // big news waiting to go up on the table, one at a time
+  let bannerLeft = 0;
   let shown = {}; // what the display last showed, so it is only touched when something changes
   let best = { score: 0, rank: 0 };
 
@@ -138,6 +140,11 @@
     put('rank', hud.rank, Rules.ranks[game.rank]);
     put('bonus', hud.bonus, `Bonus x${game.multiplier}`);
     if (newsLeft > 0) newsLeft -= dt;
+    if (bannerLeft > 0) bannerLeft -= dt;
+    if (bannerLeft <= 0 && banners.length > 0) {
+      showBanner(...banners.shift());
+      bannerLeft = 1.5;
+    }
     if (newsLeft <= 0 && news.length > 0) {
       const next = news.shift();
       newsLeft = NEWS_TIME;
@@ -160,15 +167,13 @@
       sound.play(event);
       view.happen(event);
       if (BIG_NEWS.has(event.type)) big = true;
-    }
-    for (const event of events) {
       if (event.type !== 'message') continue;
       const line = event.sub ? `${event.text}: ${event.sub}` : event.text;
       if (news.length >= 3) news.shift();
       news.push(line);
-      // News that arrives with a big moment also goes up on the table itself.
+      // The news that comes with a big moment also goes up on the table itself.
       if (big) {
-        showBanner(event.text, event.sub);
+        if (banners.length < 4) banners.push([event.text, event.sub]);
         big = false;
         newsLeft = 0;
       }
@@ -209,6 +214,8 @@
     overShown = false;
     news = [];
     newsLeft = 0;
+    banners = [];
+    bannerLeft = 0;
     card.hidden = true;
     sound.startHum();
     controls.release();
