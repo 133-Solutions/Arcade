@@ -96,7 +96,7 @@ html, body {
 }
 .round:active { transform: translateY(1px); filter: brightness(0.9); }
 .round svg { width: 54%; height: 54%; }
-.round:focus-visible, .go:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.round:focus-visible, .go:focus-visible, .pick-table:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 #mute .slash { display: none; }
 #mute.muted .waves { display: none; }
 #mute.muted .slash { display: inline; }
@@ -257,14 +257,37 @@ html, body {
 .card[hidden] { display: none; }
 .card h1 {
   margin: 0;
-  font-size: calc(var(--u) * 9);
+  font-size: calc(var(--u) * 8);
   font-weight: 800;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--amber);
   text-shadow: 0 0 calc(var(--u) * 4) rgba(255, 194, 74, 0.5);
 }
 .card-lead { margin: 0; font-size: calc(var(--u) * 3.7); line-height: 1.35; color: var(--text); }
+
+/* The tables to choose from, two by two. */
+.pick { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 1.5); }
+.pick[hidden] { display: none; }
+.pick-table {
+  padding: calc(var(--u) * 2) calc(var(--u) * 1);
+  border: calc(var(--u) * 0.4) solid rgba(227, 189, 102, 0.45);
+  border-radius: calc(var(--u) * 2);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font: inherit;
+  font-size: calc(var(--u) * 3.3);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.pick-table[aria-pressed="true"] {
+  border-color: var(--amber);
+  background: rgba(255, 194, 74, 0.16);
+  color: var(--amber);
+  box-shadow: 0 0 calc(var(--u) * 3) rgba(255, 194, 74, 0.3);
+}
 
 .card-score { display: flex; gap: calc(var(--u) * 5); margin: 0; }
 .card-score[hidden] { display: none; }

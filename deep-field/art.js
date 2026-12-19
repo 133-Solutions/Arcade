@@ -1,16 +1,11 @@
-// The table's fixed artwork. Everything that never moves is painted here three times over, in
+// The tables' fixed artwork. Everything that never moves is painted here three times over, in
 // colour, in heights and in gloss, and light.js turns the three into one lit picture with depth:
-// brass rails that catch the lamp, a domed moon, raised plastics, shadows under everything.
-// The playfield itself is a painted board: a night sky with a nebula, a planet's horizon behind
-// the flippers, a sunburst under the pulsars, constellations, and the names of the shots.
-// It is all drawn by this code. There are no picture files.
+// rails that catch the lamp, domed posts, raised plastics, shadows under everything.
+// What is painted where comes from the table (tables.js) and its look (themes.js); this file
+// holds the tools and the parts every table has. There are no picture files.
 
 const DeepFieldArt = (() => {
   const TAU = Math.PI * 2;
-  const CYAN = '#5ff2ff';
-  const AMBER = '#ffc24a';
-  const ROSE = '#ff6ad5';
-  const GREEN = '#7dffa0';
   const WHITE = '#ffffff';
   const FONT = '"Avenir Next Condensed", "Arial Narrow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
@@ -77,38 +72,61 @@ const DeepFieldArt = (() => {
     return t * t * (3 - 2 * t);
   };
 
+  // A picture worked out point by point and laid over the whole board. It is worked out small
+  // and stretched, since what it is used for (cloud, water, rock) is soft anyway.
+  function wash(c, table, makeCanvas, pixel, columns = 100, rows = 200) {
+    const small = makeCanvas(columns, rows);
+    const context = small.getContext('2d');
+    const image = context.createImageData(columns, rows);
+    const out = [0, 0, 0, 255];
+    for (let row = 0; row < rows; row += 1) {
+      for (let column = 0; column < columns; column += 1) {
+        pixel(((column + 0.5) / columns) * table.width, ((row + 0.5) / rows) * table.height, out);
+        const i = (row * columns + column) * 4;
+        image.data[i] = out[0];
+        image.data[i + 1] = out[1];
+        image.data[i + 2] = out[2];
+        image.data[i + 3] = out[3];
+      }
+    }
+    context.putImageData(image, 0, 0);
+    c.save();
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(small, 0, 0, table.width, table.height);
+    c.restore();
+  }
+
   // ---- Where the lamps are (the moving pictures light them) --------------------------------
+
+  const turned = (degrees) => (degrees * Math.PI) / 180;
 
   function lamps(rules) {
     const table = rules.table;
-    const saucer = table.saucer;
+    const tones = theme(rules).tones;
+    const spec = table.lamps;
     const rankArc = { x: 187, y: 655, r: 78 };
+    const arrow = (place, colour) => ({ x: place.x, y: place.y, angle: turned(place.angle), size: 7.5, colour });
     return {
       rankArc,
       missions: rules.missions.map((mission, i) => {
-        const a = ((140 - (100 * i) / (rules.missions.length - 1)) * Math.PI) / 180;
-        return { x: saucer.x + 54 * Math.cos(a), y: saucer.y + 24 + 54 * Math.sin(a), r: 4.8, colour: AMBER };
+        const a = turned(spec.missions.from + ((spec.missions.to - spec.missions.from) * i) / (rules.missions.length - 1));
+        return { x: spec.missions.x + spec.missions.r * Math.cos(a), y: spec.missions.y + spec.missions.r * Math.sin(a), r: 4.8, colour: tones.warm };
       }),
       ranks: rules.ranks.map((rank, i) => {
-        const a = ((205 + (130 * i) / (rules.ranks.length - 1)) * Math.PI) / 180;
-        return { x: rankArc.x + rankArc.r * Math.cos(a), y: rankArc.y + rankArc.r * Math.sin(a), r: 4.6, colour: AMBER };
+        const a = turned(205 + (130 * i) / (rules.ranks.length - 1));
+        return { x: rankArc.x + rankArc.r * Math.cos(a), y: rankArc.y + rankArc.r * Math.sin(a), r: 4.6, colour: tones.warm };
       }),
-      multipliers: [2, 3, 4, 5].map((times, i) => ({ times, x: 160 + i * 18, y: 612, r: 4.6, colour: CYAN })),
-      lanes: table.lanes.map((lane) => ({ x: lane.x, y: 84, r: 5.6, colour: CYAN })),
-      drops: table.drops.map((drop) => ({ x: drop.x + drop.nx * 12, y: drop.y + drop.ny * 12, r: 3.8, colour: AMBER })),
-      standups: table.standups.map((each) => ({ x: each.x + each.nx * 13, y: each.y + each.ny * 13, r: 3.6, colour: GREEN })),
-      save: { x: 187, y: 692, r: 6.2, colour: CYAN },
-      tether: { x: 20, y: 612, r: 5.2, colour: GREEN },
-      extra: { x: saucer.x, y: saucer.y + 116, r: 4.2, colour: ROSE },
-      observatory: { x: saucer.x, y: saucer.y + 98, angle: -Math.PI / 2, size: 7.5, colour: CYAN },
-      loop: {
-        x: table.loop.x - table.loop.ux * 30, y: table.loop.y - table.loop.uy * 30,
-        angle: Math.atan2(table.loop.uy, table.loop.ux), size: 7.5, colour: CYAN,
-      },
-      ramp: {
-        x: table.ramp.x - table.ramp.ux * 24, y: table.ramp.y - table.ramp.uy * 24,
-        angle: Math.atan2(table.ramp.uy, table.ramp.ux), size: 7.5, colour: AMBER,
-      },
+      multipliers: [2, 3, 4, 5].map((times, i) => ({ times, x: 160 + i * 18, y: 612, r: 4.6, colour: tones.cool })),
+      lanes: table.lanes.map((lane) => ({ x: lane.x, y: 84, r: 5.6, colour: tones.cool })),
+      drops: table.drops.map((drop) => ({ x: drop.x + drop.nx * 12, y: drop.y + drop.ny * 12, r: 3.8, colour: tones.warm })),
+      standups: table.standups.map((each) => ({ x: each.x + each.nx * 13, y: each.y + each.ny * 13, r: 3.6, colour: tones.go })),
+      save: { x: 187, y: 692, r: 6.2, colour: tones.cool },
+      kickback: { x: 20, y: 612, r: 5.2, colour: tones.go },
+      extra: { x: spec.extra.x, y: spec.extra.y, r: 4.2, colour: tones.accent },
+      cup: arrow(spec.cupArrow, tones.cool),
+      loop: arrow(spec.loopArrow, tones.cool),
+      ramp: arrow(spec.rampArrow, tones.warm),
     };
   }
 
@@ -138,7 +156,7 @@ const DeepFieldArt = (() => {
     c.save();
     c.translate(x, y);
     if (options.angle) c.rotate(options.angle);
-    c.font = `${options.weight || 800} ${size}px ${FONT}`;
+    c.font = `${options.weight || 800} ${size}px ${options.font || FONT}`;
     c.textBaseline = 'middle';
     c.textAlign = 'left';
     c.lineJoin = 'round';
@@ -230,7 +248,7 @@ const DeepFieldArt = (() => {
     const body = a.createRadialGradient(lamp.x - lamp.r * 0.3, lamp.y - lamp.r * 0.3, 0, lamp.x, lamp.y, lamp.r);
     body.addColorStop(0, rgba(lamp.colour, 0.55));
     body.addColorStop(1, rgba(lamp.colour, 0.22));
-    a.fillStyle = '#060a1c';
+    a.fillStyle = paper.ink;
     a.beginPath();
     a.arc(lamp.x, lamp.y, lamp.r, 0, TAU);
     a.fill();
@@ -246,7 +264,7 @@ const DeepFieldArt = (() => {
       a.lineTo(lamp.x + Math.cos(angle) * lamp.r, lamp.y + Math.sin(angle) * lamp.r);
       a.stroke();
     }
-    a.strokeStyle = '#d9c38a';
+    a.strokeStyle = paper.rim;
     a.lineWidth = 0.9;
     a.beginPath();
     a.arc(lamp.x, lamp.y, lamp.r, 0, TAU);
@@ -279,11 +297,11 @@ const DeepFieldArt = (() => {
   function arrowInsert(paper, place) {
     const { a, g } = paper;
     arrowPath(a, place);
-    a.fillStyle = '#060a1c';
+    a.fillStyle = paper.ink;
     a.fill();
     a.fillStyle = rgba(place.colour, 0.3);
     a.fill();
-    a.strokeStyle = '#d9c38a';
+    a.strokeStyle = paper.rim;
     a.lineWidth = 0.9;
     a.lineJoin = 'round';
     a.stroke();
@@ -292,319 +310,97 @@ const DeepFieldArt = (() => {
     g.fill();
   }
 
+  // Whether a point is inside a closed shape.
+  function inside(points, x, y) {
+    let within = false;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
+      const [ax, ay] = points[i];
+      const [bx, by] = points[j];
+      if ((ay > y) !== (by > y) && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) within = !within;
+    }
+    return within;
+  }
+
   // ---- The painted playfield ------------------------------------------------------------------
 
-  function paintSky(c, table, makeCanvas) {
-    const wash = c.createLinearGradient(0, 0, 0, table.height);
-    wash.addColorStop(0, '#101a52');
-    wash.addColorStop(0.45, '#0c1440');
-    wash.addColorStop(1, '#070b26');
-    c.fillStyle = wash;
-    c.fillRect(0, 0, table.width, table.height);
-
-    // The nebula, worked out small and stretched, since clouds are soft anyway.
-    const columns = 100;
-    const rows = 200;
-    const small = makeCanvas(columns, rows);
-    const smallContext = small.getContext('2d');
-    const image = smallContext.createImageData(columns, rows);
-    for (let row = 0; row < rows; row += 1) {
-      for (let column = 0; column < columns; column += 1) {
-        const x = (column + 0.5) / columns;
-        const y = ((row + 0.5) / rows) * 2;
-        const warpX = clouds(x * 1.6, y * 1.6);
-        const warpY = clouds(x * 1.6 + 5.2, y * 1.6 + 5.2);
-        const cloud = clouds(x * 2.2 + warpX * 1.3, y * 2.2 + warpY * 1.3);
-        const veil = clouds(x * 4.5 - warpX * 0.8 + 11, y * 4.5 - warpY * 0.8 + 11);
-        const teal = smooth(0.36, 0.78, cloud);
-        const violet = smooth(0.4, 0.82, warpX);
-        const rose = smooth(0.5, 0.92, cloud * warpY * 2);
-        const gold = smooth(0.58, 0.92, veil * cloud * 1.9);
-        const r = 0.1 * teal + 0.46 * violet + 0.95 * rose + 1.0 * gold;
-        const g = 0.66 * teal + 0.22 * violet + 0.26 * rose + 0.66 * gold;
-        const b = 0.78 * teal + 0.86 * violet + 0.6 * rose + 0.26 * gold;
-        const most = Math.max(r, g, b, 0.001);
-        const strength = Math.min(1, (teal * 0.55 + violet * 0.5 + rose * 0.6 + gold * 0.5) * (0.5 + 0.5 * smooth(0.2, 0.7, veil)));
-        const i = (row * columns + column) * 4;
-        image.data[i] = Math.min(255, (r / most) * 205);
-        image.data[i + 1] = Math.min(255, (g / most) * 205);
-        image.data[i + 2] = Math.min(255, (b / most) * 205);
-        image.data[i + 3] = Math.min(255, strength * 180);
-      }
-    }
-    smallContext.putImageData(image, 0, 0);
-    c.save();
-    c.imageSmoothingEnabled = true;
-    c.imageSmoothingQuality = 'high';
-    c.drawImage(small, 0, 0, table.width, table.height);
-    c.restore();
-
-    const random = dice(77);
-    for (let i = 0; i < 420; i += 1) {
-      const x = random() * table.width;
-      const y = random() * 640;
-      const bright = random();
-      c.globalAlpha = 0.3 + bright * 0.7;
-      c.fillStyle = random() > 0.8 ? '#ffe6b8' : '#eaf2ff';
-      c.beginPath();
-      c.arc(x, y, 0.25 + bright * bright * 0.75, 0, TAU);
-      c.fill();
-    }
-    c.globalAlpha = 1;
-    for (let i = 0; i < 26; i += 1) star(c, random() * table.width, random() * 600, 1.6 + random() * 2.2, '#ffffff', 0.5 + random() * 0.4);
-  }
-
-  // The planet whose horizon fills the foot of the table, with a sun coming up behind it.
-  function paintPlanet(c) {
-    const planet = { x: 187, y: 1100, r: 520 };
-    const sun = { x: 262, y: 588 };
-    const glow = c.createRadialGradient(sun.x, sun.y, 0, sun.x, sun.y, 150);
-    glow.addColorStop(0, 'rgba(255,244,214,0.95)');
-    glow.addColorStop(0.08, 'rgba(255,214,140,0.75)');
-    glow.addColorStop(0.3, 'rgba(255,150,90,0.28)');
-    glow.addColorStop(1, 'rgba(255,120,90,0)');
-    c.fillStyle = glow;
-    c.fillRect(sun.x - 150, sun.y - 150, 300, 300);
-    // Rays from the sun.
-    c.save();
-    c.translate(sun.x, sun.y);
-    for (let i = 0; i < 14; i += 1) {
-      const angle = Math.PI + (i / 13) * Math.PI;
-      const ray = c.createLinearGradient(0, 0, Math.cos(angle) * 120, Math.sin(angle) * 120);
-      ray.addColorStop(0, 'rgba(255,226,160,0.3)');
-      ray.addColorStop(1, 'rgba(255,226,160,0)');
-      c.fillStyle = ray;
-      c.beginPath();
-      c.moveTo(0, 0);
-      c.lineTo(Math.cos(angle - 0.035) * 120, Math.sin(angle - 0.035) * 120);
-      c.lineTo(Math.cos(angle + 0.035) * 120, Math.sin(angle + 0.035) * 120);
-      c.closePath();
-      c.fill();
-    }
-    c.restore();
-
-    // The air: a band of light just above the horizon.
-    const air = c.createRadialGradient(planet.x, planet.y, planet.r - 2, planet.x, planet.y, planet.r + 34);
-    air.addColorStop(0, 'rgba(150,250,255,0.85)');
-    air.addColorStop(0.2, 'rgba(70,200,255,0.42)');
-    air.addColorStop(1, 'rgba(40,120,255,0)');
-    c.fillStyle = air;
-    c.beginPath();
-    c.arc(planet.x, planet.y, planet.r + 34, 0, TAU);
-    c.fill();
-
-    c.save();
-    c.beginPath();
-    c.arc(planet.x, planet.y, planet.r, 0, TAU);
-    c.clip();
-    const body = c.createRadialGradient(sun.x, planet.y - planet.r, 0, planet.x, planet.y - planet.r + 60, 330);
-    body.addColorStop(0, '#39c9b4');
-    body.addColorStop(0.25, '#168f97');
-    body.addColorStop(0.6, '#0c4f74');
-    body.addColorStop(1, '#071f43');
-    c.fillStyle = body;
-    c.fillRect(0, planet.y - planet.r, 400, 300);
-    // Bands of cloud following the curve of the world.
-    const random = dice(5);
-    for (let i = 0; i < 26; i += 1) {
-      const depth = 6 + i * 7 + random() * 5;
-      const from = Math.PI * (1.36 + random() * 0.1);
-      const to = from + Math.PI * (0.05 + random() * 0.16);
-      c.strokeStyle = `rgba(${random() > 0.5 ? '210,255,245' : '120,225,230'},${0.1 + random() * 0.16})`;
-      c.lineWidth = 1.5 + random() * 4.5;
-      c.lineCap = 'round';
-      c.beginPath();
-      c.arc(planet.x, planet.y, planet.r - depth, from, to);
-      c.stroke();
-    }
-    // A few storms turning in the cloud.
-    for (const [x, y, rx, ry, turn] of [[78, 668, 30, 7, 0.1], [296, 690, 34, 8, -0.08], [150, 742, 40, 9, 0.04], [330, 760, 30, 7, 0.1]]) {
-      for (let ring = 0; ring < 3; ring += 1) {
-        c.strokeStyle = `rgba(210,255,246,${0.2 - ring * 0.05})`;
-        c.lineWidth = 1.6;
-        c.beginPath();
-        c.ellipse(x, y, rx * (1 - ring * 0.28), ry * (1 - ring * 0.28), turn, 0.3 + ring, 5.2 + ring);
-        c.stroke();
-      }
-    }
-    c.restore();
-    c.strokeStyle = 'rgba(215,255,255,0.9)';
-    c.lineWidth = 1.1;
-    c.beginPath();
-    c.arc(planet.x, planet.y, planet.r, Math.PI * 1.25, Math.PI * 1.75);
-    c.stroke();
-  }
-
-  function paintField(paper, rules, where, makeCanvas) {
+  function paintField(paper, rules, where, makeCanvas, look) {
     const table = rules.table;
     const c = paper.a;
-    const saucer = table.saucer;
-    paintSky(c, table, makeCanvas);
-    paintPlanet(c);
+    look.field(c, table, makeCanvas);
+    c.globalAlpha = 1;
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
 
-    // A sunburst under the pulsars.
-    const heart = { x: 190, y: 203 };
+    // The mission dial: rings and ticks printed round the mission lamps.
+    const ring = table.lamps.missions;
     c.save();
-    c.translate(heart.x, heart.y);
-    for (let i = 0; i < 24; i += 1) {
-      const angle = (i / 24) * TAU;
-      const ray = c.createRadialGradient(0, 0, 20, 0, 0, 112);
-      ray.addColorStop(0, i % 2 ? 'rgba(255,110,210,0.42)' : 'rgba(255,170,90,0.34)');
-      ray.addColorStop(1, 'rgba(255,110,210,0)');
-      c.fillStyle = ray;
-      c.beginPath();
-      c.moveTo(0, 0);
-      c.arc(0, 0, 112, angle, angle + TAU / 48);
-      c.closePath();
-      c.fill();
-    }
-    c.restore();
-    for (const bumper of table.bumpers) {
-      const ring = c.createRadialGradient(bumper.x, bumper.y, bumper.r, bumper.x, bumper.y, bumper.r + 14);
-      ring.addColorStop(0, 'rgba(255,120,215,0.55)');
-      ring.addColorStop(1, 'rgba(255,120,215,0)');
-      c.fillStyle = ring;
-      c.beginPath();
-      c.arc(bumper.x, bumper.y, bumper.r + 14, 0, TAU);
-      c.fill();
-      c.strokeStyle = 'rgba(255,225,245,0.6)';
-      c.lineWidth = 0.7;
-      c.beginPath();
-      c.arc(bumper.x, bumper.y, bumper.r + 7, 0, TAU);
-      c.stroke();
-    }
-
-    // Orbits drawn across the field in dashes of gold.
-    c.save();
-    c.strokeStyle = rgba('#f2cf7c', 0.4);
-    c.lineWidth = 0.8;
-    c.setLineDash([5, 4]);
-    for (const [x, y, rx, ry, turn] of [[190, 470, 150, 54, -0.25], [200, 500, 104, 30, 0.3]]) {
-      c.beginPath();
-      c.ellipse(x, y, rx, ry, turn, 0, TAU);
-      c.stroke();
-    }
-    c.restore();
-
-    // Constellations of the table's own.
-    const figures = [
-      { name: 'THE LANTERN', at: [232, 548], points: [[128, 452], [158, 432], [204, 458], [242, 440], [262, 474], [216, 508], [172, 496]], lines: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 0], [2, 5]] },
-      { name: 'THE HERON', at: [72, 546], points: [[50, 430], [66, 452], [60, 482], [86, 502], [112, 494], [72, 530]], lines: [[0, 1], [1, 2], [2, 3], [3, 4], [2, 5]] },
-      { name: 'THE KEY', at: [312, 470], points: [[296, 392], [322, 410], [312, 440], [336, 452]], lines: [[0, 1], [1, 2], [2, 3]] },
-    ];
-    for (const figure of figures) {
-      c.strokeStyle = rgba('#cfe4ff', 0.5);
-      c.lineWidth = 0.7;
-      for (const [from, to] of figure.lines) {
-        c.beginPath();
-        c.moveTo(figure.points[from][0], figure.points[from][1]);
-        c.lineTo(figure.points[to][0], figure.points[to][1]);
-        c.stroke();
-      }
-      figure.points.forEach((point, i) => {
-        const halo = c.createRadialGradient(point[0], point[1], 0, point[0], point[1], 7);
-        halo.addColorStop(0, 'rgba(200,225,255,0.55)');
-        halo.addColorStop(1, 'rgba(200,225,255,0)');
-        c.fillStyle = halo;
-        c.fillRect(point[0] - 7, point[1] - 7, 14, 14);
-        star(c, point[0], point[1], i % 3 === 0 ? 4.2 : 3, '#ffffff', 0.95);
-      });
-      letters(c, figure.name, figure.at[0], figure.at[1], 4.6, rgba('#cfe4ff', 0.75), { weight: 700 });
-    }
-
-    // The observatory's dial: brass rings and ticks printed round the cup.
-    c.save();
-    const dial = c.createRadialGradient(saucer.x, saucer.y + 24, 20, saucer.x, saucer.y + 24, 72);
-    dial.addColorStop(0, 'rgba(10,16,50,0.6)');
-    dial.addColorStop(1, 'rgba(10,16,50,0)');
+    const dial = c.createRadialGradient(ring.x, ring.y, ring.r - 34, ring.x, ring.y, ring.r + 18);
+    dial.addColorStop(0, rgba(look.ink, 0));
+    dial.addColorStop(0.55, rgba(look.ink, 0.5));
+    dial.addColorStop(1, rgba(look.ink, 0));
     c.fillStyle = dial;
     c.beginPath();
-    c.arc(saucer.x, saucer.y + 24, 72, 0, TAU);
+    c.arc(ring.x, ring.y, ring.r + 18, 0.05 * Math.PI, 0.95 * Math.PI);
+    c.arc(ring.x, ring.y, ring.r - 34, 0.95 * Math.PI, 0.05 * Math.PI, true);
+    c.closePath();
     c.fill();
-    c.strokeStyle = rgba('#f2cf7c', 0.75);
+    c.strokeStyle = rgba(look.trim, 0.75);
     c.lineWidth = 0.9;
-    for (const radius of [43, 66]) {
+    for (const radius of [ring.r - 11, ring.r + 12]) {
       c.beginPath();
-      c.arc(saucer.x, saucer.y + 24, radius, 0.1 * Math.PI, 0.9 * Math.PI);
+      c.arc(ring.x, ring.y, radius, 0.1 * Math.PI, 0.9 * Math.PI);
       c.stroke();
     }
     c.lineWidth = 0.6;
     for (let i = 0; i <= 48; i += 1) {
       const angle = (0.1 + (0.8 * i) / 48) * Math.PI;
-      const inner = i % 6 === 0 ? 60 : 63.5;
+      const inner = ring.r + (i % 6 === 0 ? 6 : 9.5);
       c.beginPath();
-      c.moveTo(saucer.x + inner * Math.cos(angle), saucer.y + 24 + inner * Math.sin(angle));
-      c.lineTo(saucer.x + 66 * Math.cos(angle), saucer.y + 24 + 66 * Math.sin(angle));
+      c.moveTo(ring.x + inner * Math.cos(angle), ring.y + inner * Math.sin(angle));
+      c.lineTo(ring.x + (ring.r + 12) * Math.cos(angle), ring.y + (ring.r + 12) * Math.sin(angle));
       c.stroke();
     }
     c.restore();
 
-    // The rank dial across the planet's horizon.
+    // The rank dial across the foot of the table.
     const arc = where.rankArc;
     c.save();
-    c.strokeStyle = 'rgba(4,10,34,0.55)';
+    c.strokeStyle = rgba(look.ink, 0.6);
     c.lineWidth = 17;
     c.lineCap = 'round';
     c.beginPath();
-    c.arc(arc.x, arc.y, arc.r, (203 * Math.PI) / 180, (337 * Math.PI) / 180);
+    c.arc(arc.x, arc.y, arc.r, turned(203), turned(337));
     c.stroke();
-    c.strokeStyle = rgba('#f2cf7c', 0.8);
+    c.strokeStyle = rgba(look.trim, 0.8);
     c.lineWidth = 0.8;
     for (const offset of [-8.5, 8.5]) {
       c.beginPath();
-      c.arc(arc.x, arc.y, arc.r + offset, (199 * Math.PI) / 180, (341 * Math.PI) / 180);
+      c.arc(arc.x, arc.y, arc.r + offset, turned(199), turned(341));
       c.stroke();
     }
     c.restore();
-    letters(c, 'RANK', arc.x, arc.y - arc.r + 19, 7, '#ffd77a');
-    letters(c, 'BONUS', 187, 627, 5.6, '#9af4ff');
-
-    // A comet painted up the loop, its head at the mouth.
-    c.save();
-    const loop = table.loop;
-    const head = table.loopAt(22, 0);
-    const tail = table.loopAt(170, -2);
-    const streak = c.createLinearGradient(head[0], head[1], tail[0], tail[1]);
-    streak.addColorStop(0, 'rgba(220,255,255,0.95)');
-    streak.addColorStop(0.25, 'rgba(95,242,255,0.55)');
-    streak.addColorStop(1, 'rgba(95,242,255,0)');
-    c.fillStyle = streak;
-    trace(c, [table.loopAt(22, -5), table.loopAt(22, 5), table.loopAt(170, 12), table.loopAt(170, -14)], true);
-    c.fill();
-    const coma = c.createRadialGradient(head[0], head[1], 0, head[0], head[1], 13);
-    coma.addColorStop(0, 'rgba(255,255,255,1)');
-    coma.addColorStop(0.3, 'rgba(170,250,255,0.8)');
-    coma.addColorStop(1, 'rgba(95,242,255,0)');
-    c.fillStyle = coma;
-    c.beginPath();
-    c.arc(head[0], head[1], 13, 0, TAU);
-    c.fill();
-    c.restore();
-    void loop;
+    letters(c, 'RANK', arc.x, arc.y - arc.r + 19, 7, look.text.warm);
+    letters(c, 'BONUS', 187, 627, 5.6, look.text.cool);
 
     // The lanes at the top: a pale wash behind each, fading out upward.
     for (const lane of table.lanes) {
       const panel = c.createLinearGradient(0, table.laneTop + 14, 0, table.laneBottom + 4);
-      panel.addColorStop(0, 'rgba(95,242,255,0)');
-      panel.addColorStop(1, 'rgba(95,242,255,0.13)');
+      panel.addColorStop(0, rgba(look.tones.cool, 0));
+      panel.addColorStop(1, rgba(look.tones.cool, 0.13));
       c.fillStyle = panel;
       c.fillRect(lane.ax + 6, table.laneTop + 14, lane.bx - lane.ax - 12, table.laneBottom - table.laneTop - 10);
     }
 
     // Names on the table.
-    letters(c, 'ZENITH', 196, 134, 7.5, '#9af4ff');
-    letters(c, 'OBSERVATORY', saucer.x, saucer.y + 36, 6, '#9af4ff');
-    letters(c, 'COMET LOOP', table.loop.x - 18, table.loop.y + 54, 6.2, '#9af4ff', { angle: -0.62 });
-    letters(c, 'MOON RAMP', 232, 400, 6.2, '#ffd77a', { angle: 0.3 });
-    letters(c, 'SURVEY', 306, 377, 5.6, '#a6ffbf', { angle: 0.39 });
-    letters(c, 'TETHER', 20, 580, 4.6, '#a6ffbf', { angle: -Math.PI / 2 });
-    letters(c, 'PULSARS', 106, 150, 5.2, '#ffb3ea', { angle: -0.9 });
+    for (const [text, x, y, size, tone, angle] of look.labels(table)) {
+      letters(c, text, x, y, size, look.text[tone], { angle: angle || 0, edge: rgba(look.ink, 0.85) });
+    }
 
-    // A dark band and a thin gold line all the way round, just inside the rails.
+    // A dark band and a thin bright line all the way round, just inside the rails.
     c.save();
     c.lineJoin = 'round';
     trace(c, table.outline, true);
-    c.strokeStyle = 'rgba(3,6,24,0.45)';
+    c.strokeStyle = rgba(look.ink, 0.5);
     c.lineWidth = 15;
     c.stroke();
     c.restore();
@@ -614,7 +410,7 @@ const DeepFieldArt = (() => {
     s.setTransform(c.getTransform());
     s.lineJoin = 'round';
     trace(s, table.outline, true);
-    s.strokeStyle = '#f2cf7c';
+    s.strokeStyle = look.trim;
     s.lineWidth = 17;
     s.stroke();
     s.globalCompositeOperation = 'destination-out';
@@ -627,131 +423,27 @@ const DeepFieldArt = (() => {
     c.restore();
   }
 
-  // The plastic island between the comet loop and the observatory, with a ringed planet printed on it.
-  function paintIsland(paper, table) {
-    const c = paper.a;
-    const outline = [table.bank.from, table.bank.to, [175, 319], [175, 302], [180, 293], [192, 288], table.roof];
-    c.save();
-    trace(c, outline, true);
-    const glass = c.createLinearGradient(60, 240, 180, 340);
-    glass.addColorStop(0, '#1b2a78');
-    glass.addColorStop(1, '#0a1140');
-    c.fillStyle = glass;
-    c.fill();
-    c.clip();
-    const random = dice(12);
-    for (let i = 0; i < 40; i += 1) {
-      c.globalAlpha = 0.4 + random() * 0.6;
-      c.fillStyle = '#ffffff';
-      c.beginPath();
-      c.arc(60 + random() * 130, 240 + random() * 110, 0.3 + random() * 0.5, 0, TAU);
-      c.fill();
-    }
-    c.globalAlpha = 1;
-    const px = 116;
-    const py = 300;
-    const pr = 26;
-    const ring = (front) => {
-      c.save();
-      c.translate(px, py);
-      c.rotate(-0.38);
-      c.strokeStyle = rgba('#ffe7b4', front ? 0.95 : 0.6);
-      c.lineWidth = 5;
-      c.beginPath();
-      c.ellipse(0, 0, pr * 1.75, pr * 0.42, 0, front ? 0 : Math.PI, front ? Math.PI : TAU);
-      c.stroke();
-      c.strokeStyle = rgba('#a8742f', front ? 0.95 : 0.6);
-      c.lineWidth = 1.2;
-      for (const size of [1.5, 1.95]) {
-        c.beginPath();
-        c.ellipse(0, 0, pr * size, pr * size * 0.24, 0, front ? 0 : Math.PI, front ? Math.PI : TAU);
-        c.stroke();
-      }
-      c.restore();
-    };
-    ring(false);
-    const body = c.createRadialGradient(px - 9, py - 10, 2, px, py, pr);
-    body.addColorStop(0, '#fff0cf');
-    body.addColorStop(0.45, '#f0a857');
-    body.addColorStop(0.8, '#b05a30');
-    body.addColorStop(1, '#4a1f1c');
-    c.fillStyle = body;
-    c.beginPath();
-    c.arc(px, py, pr, 0, TAU);
-    c.fill();
-    c.save();
-    c.beginPath();
-    c.arc(px, py, pr, 0, TAU);
-    c.clip();
-    c.translate(px, py);
-    c.rotate(-0.38);
-    for (const [offset, height, alpha] of [[-17, 3, 0.25], [-9, 4.5, 0.18], [1, 3, 0.28], [8, 5, 0.16], [17, 3, 0.22]]) {
-      c.fillStyle = `rgba(110,40,20,${alpha})`;
-      c.fillRect(-pr - 2, offset, pr * 2 + 4, height);
-    }
-    c.restore();
-    ring(true);
-    c.restore();
-    letters(c, 'DISH', table.spinner.x + 30, table.spinner.y - 5, 5, '#ffd77a', { angle: 0.35 });
-    {
-      const { from, to } = table.bank;
-      const angle = Math.atan2(to[1] - from[1], to[0] - from[0]);
-      letters(c, 'METEORS', (from[0] + to[0]) / 2 + Math.sin(angle) * 7.5, (from[1] + to[1]) / 2 - Math.cos(angle) * 7.5, 5.2, '#ffd77a', { angle });
-    }
-    slab(paper, outline, { height: 4.5, gloss: 0.9 });
-  }
-
-  function paintMoon(paper, moon) {
-    const c = paper.a;
-    c.fillStyle = '#c9ced9';
-    c.beginPath();
-    c.arc(moon.x, moon.y, moon.r, 0, TAU);
-    c.fill();
-    const random = dice(31);
-    for (let i = 0; i < 30; i += 1) {
-      const angle = random() * TAU;
-      const far = Math.sqrt(random()) * moon.r * 0.86;
-      const r = 0.8 + random() * 3.6;
-      const x = moon.x + Math.cos(angle) * far;
-      const y = moon.y + Math.sin(angle) * far;
-      c.fillStyle = `rgba(92,100,122,${0.35 + random() * 0.3})`;
-      c.beginPath();
-      c.arc(x, y, r, 0, TAU);
-      c.fill();
-      c.strokeStyle = 'rgba(255,255,255,0.5)';
-      c.lineWidth = 0.45;
-      c.beginPath();
-      c.arc(x, y, r, 0.5, 2.2);
-      c.stroke();
-    }
-    c.fillStyle = 'rgba(120,128,150,0.3)';
-    c.beginPath();
-    c.ellipse(moon.x + 3, moon.y - 4, 9, 6, 0.4, 0, TAU);
-    c.fill();
-    dome(paper, moon.x, moon.y, moon.r, { height: 12, gloss: 0.35 });
-  }
-
-  function paintBumper(paper, bumper) {
+  function paintBumper(paper, bumper, look) {
     const { a, h, g } = paper;
-    // A white skirt with a red lip, a dark body, and a domed cap the colour of a pulsar.
+    // A white skirt with a coloured lip, a dark body, and a domed cap.
     const skirt = bumper.r + 3;
     a.fillStyle = '#f4f0e6';
     a.beginPath();
     a.arc(bumper.x, bumper.y, skirt, 0, TAU);
     a.fill();
-    a.strokeStyle = '#d83f8f';
+    a.strokeStyle = look.bumper.lip;
     a.lineWidth = 1.2;
     a.beginPath();
     a.arc(bumper.x, bumper.y, skirt - 1.2, 0, TAU);
     a.stroke();
-    a.fillStyle = '#3a1552';
+    a.fillStyle = look.bumper.body;
     a.beginPath();
     a.arc(bumper.x, bumper.y, bumper.r - 1, 0, TAU);
     a.fill();
     const cap = a.createRadialGradient(bumper.x, bumper.y, 0, bumper.x, bumper.y, bumper.r - 2.5);
-    cap.addColorStop(0, '#ffc4f0');
-    cap.addColorStop(0.55, '#f05cc6');
-    cap.addColorStop(1, '#a8309a');
+    cap.addColorStop(0, look.bumper.cap[0]);
+    cap.addColorStop(0.55, look.bumper.cap[1]);
+    cap.addColorStop(1, look.bumper.cap[2]);
     a.fillStyle = cap;
     a.beginPath();
     a.arc(bumper.x, bumper.y, bumper.r - 2.5, 0, TAU);
@@ -770,7 +462,7 @@ const DeepFieldArt = (() => {
       a.lineTo(bumper.x + Math.cos(angle) * 13, bumper.y + Math.sin(angle) * 13);
       a.stroke();
     }
-    star(a, bumper.x, bumper.y, 6.5, '#ffffff', 0.95);
+    look.emblem(a, bumper.x, bumper.y, 6.5, '#ffffff');
 
     const rise = h.createRadialGradient(bumper.x, bumper.y, bumper.r - 2, bumper.x, bumper.y, skirt);
     rise.addColorStop(0, level(5));
@@ -790,11 +482,11 @@ const DeepFieldArt = (() => {
     dome(paper, bumper.x, bumper.y, bumper.r - 2.5, { from: 9, height: 14, gloss: 1 });
   }
 
-  function paintWood(c, table) {
+  function paintWood(c, table, look) {
     const wood = c.createLinearGradient(0, 0, table.width, 0);
-    wood.addColorStop(0, '#3b2314');
-    wood.addColorStop(0.5, '#2a180d');
-    wood.addColorStop(1, '#3b2314');
+    wood.addColorStop(0, look.wood[0]);
+    wood.addColorStop(0.5, look.wood[1]);
+    wood.addColorStop(1, look.wood[0]);
     c.fillStyle = wood;
     c.fill('evenodd');
     c.save();
@@ -802,7 +494,7 @@ const DeepFieldArt = (() => {
     const random = dice(9);
     for (let i = 0; i < 260; i += 1) {
       const x = random() * table.width;
-      c.strokeStyle = random() > 0.5 ? `rgba(110,70,38,${0.1 + random() * 0.25})` : `rgba(12,6,3,${0.15 + random() * 0.3})`;
+      c.strokeStyle = random() > 0.5 ? `rgba(${look.wood[2]},${0.1 + random() * 0.25})` : `rgba(${look.wood[3]},${0.15 + random() * 0.3})`;
       c.lineWidth = 0.3 + random() * 0.9;
       c.beginPath();
       c.moveTo(x, 0);
@@ -814,7 +506,7 @@ const DeepFieldArt = (() => {
 
   // ---- Putting the table together -------------------------------------------------------------
 
-  function paintBase(paper, rules, where, makeCanvas) {
+  function paintBase(paper, rules, where, makeCanvas, look) {
     const table = rules.table;
     const { a, h, g } = paper;
     for (const c of [a, h, g]) {
@@ -827,7 +519,7 @@ const DeepFieldArt = (() => {
     g.fillRect(0, 0, table.width, table.height);
     h.globalCompositeOperation = 'lighten';
 
-    paintField(paper, rules, where, makeCanvas);
+    paintField(paper, rules, where, makeCanvas, look);
 
     // The plunger lane: a dark steel channel with a scale along it.
     const lane = a.createLinearGradient(0, 205, 0, 330);
@@ -841,7 +533,7 @@ const DeepFieldArt = (() => {
     sheen.addColorStop(1, 'rgba(120,140,200,0)');
     a.fillStyle = sheen;
     a.fillRect(table.laneX, 330, 26, 520);
-    a.strokeStyle = rgba('#f2cf7c', 0.7);
+    a.strokeStyle = rgba(look.trim, 0.7);
     a.lineWidth = 0.7;
     for (let i = 0; i <= 12; i += 1) {
       const y = 640 + i * 10;
@@ -868,15 +560,15 @@ const DeepFieldArt = (() => {
     for (const group of ['missions', 'ranks', 'multipliers', 'lanes', 'drops', 'standups']) {
       for (const lamp of where[group]) insert(paper, lamp);
     }
-    for (const lamp of [where.save, where.tether, where.extra]) insert(paper, lamp);
-    for (const place of [where.observatory, where.loop, where.ramp]) arrowInsert(paper, place);
+    for (const lamp of [where.save, where.kickback, where.extra]) insert(paper, lamp);
+    for (const place of [where.cup, where.loop, where.ramp]) arrowInsert(paper, place);
     a.font = `800 4.4px ${FONT}`;
     a.textAlign = 'center';
     a.textBaseline = 'middle';
-    a.fillStyle = 'rgba(210,250,255,0.9)';
+    a.fillStyle = rgba(look.text.cool, 0.9);
     for (const lamp of where.multipliers) a.fillText(`${lamp.times}x`, lamp.x, lamp.y + 0.3);
 
-    // The slots the meteors drop into.
+    // The slots the drop targets go down into.
     for (const drop of table.drops) {
       a.strokeStyle = '#02030a';
       a.lineWidth = 4.2;
@@ -895,7 +587,7 @@ const DeepFieldArt = (() => {
       h.restore();
     }
 
-    // The observatory's cup: a hole with a brass lip.
+    // The cup: a hole in the board.
     const saucer = table.saucer;
     const hole = a.createRadialGradient(saucer.x, saucer.y + 1, 1, saucer.x, saucer.y, 12);
     hole.addColorStop(0, '#000000');
@@ -917,14 +609,14 @@ const DeepFieldArt = (() => {
     h.fill();
     h.restore();
 
-    // The ramp's plate: a sheet of amber plastic climbing from the board into the ramp.
+    // The ramp's plate: a sheet of plastic climbing from the board into the ramp.
     const at = table.rampAt;
     const plate = [at(0, -18), at(50, -13), at(50, 13), at(20, 16.5)];
     a.save();
     trace(a, plate, true);
     const amber = a.createLinearGradient(...at(0, 0), ...at(50, 0));
-    amber.addColorStop(0, '#7a4a12');
-    amber.addColorStop(1, '#ffb949');
+    amber.addColorStop(0, look.plate[0]);
+    amber.addColorStop(1, look.plate[1]);
     a.fillStyle = amber;
     a.fill();
     a.strokeStyle = 'rgba(255,244,214,0.9)';
@@ -947,21 +639,40 @@ const DeepFieldArt = (() => {
     g.fillStyle = shine(0.95);
     g.fill();
 
-    paintIsland(paper, table);
+    // The raised plastics over the ground the ball cannot reach, each with its print.
+    table.plastics.forEach((points, index) => {
+      const middle = { x: 0, y: 0 };
+      for (const point of points) {
+        middle.x += point[0] / points.length;
+        middle.y += point[1] / points.length;
+      }
+      a.save();
+      trace(a, points, true);
+      a.clip();
+      look.plastic(a, points, index, middle);
+      a.restore();
+      a.globalAlpha = 1;
+    });
+    // Names printed on the plastics go on after them, so they are painted again here.
+    for (const [text, x, y, size, tone, angle] of look.labels(table)) {
+      if (!table.plastics.some((points) => inside(points, x, y))) continue;
+      letters(a, text, x, y, size, look.text[tone], { angle: angle || 0, edge: rgba(look.ink, 0.85) });
+    }
+    for (const points of table.plastics) slab(paper, points, { height: 4.5, gloss: 0.9 });
 
     // The plastics over the slingshots.
     for (const sling of table.slings) {
       const corners = [sling.top, sling.back, sling.toe];
       trace(a, corners, true);
       const plastic = a.createLinearGradient(sling.top[0], sling.top[1], sling.toe[0], sling.toe[1]);
-      plastic.addColorStop(0, '#8a55f0');
-      plastic.addColorStop(1, '#2c1670');
+      plastic.addColorStop(0, look.sling[0]);
+      plastic.addColorStop(1, look.sling[1]);
       a.fillStyle = plastic;
       a.fill();
       const mx = (sling.top[0] + sling.back[0] + sling.toe[0]) / 3;
       const my = (sling.top[1] + sling.back[1] + sling.toe[1]) / 3;
-      star(a, mx, my, 7.5, '#ffe9a8', 0.95);
-      a.strokeStyle = 'rgba(255,226,150,0.7)';
+      look.emblem(a, mx, my, 7.5, '#fff1c4');
+      a.strokeStyle = rgba(look.trim, 0.7);
       a.lineWidth = 0.6;
       a.beginPath();
       a.arc(mx, my, 10, 0, TAU);
@@ -976,52 +687,15 @@ const DeepFieldArt = (() => {
       table.outline.forEach((point, i) => (i ? c.lineTo(point[0], point[1]) : c.moveTo(point[0], point[1])));
       c.closePath();
     }
-    paintWood(a, table);
+    paintWood(a, table, look);
     h.fillStyle = level(7);
     h.fill('evenodd');
     g.fillStyle = shine(0.35);
     g.fill('evenodd');
-    // A brass dial let into the wood beside the comet loop.
-    a.save();
-    a.fillStyle = '#b8903f';
-    a.beginPath();
-    a.arc(26, 330, 20, 0, TAU);
-    a.fill();
-    a.fillStyle = '#0c1233';
-    a.beginPath();
-    a.arc(26, 330, 16.5, 0, TAU);
-    a.fill();
-    a.strokeStyle = '#e8cd88';
-    a.lineWidth = 0.6;
-    for (let i = 0; i < 24; i += 1) {
-      const angle = (i / 24) * TAU;
-      a.beginPath();
-      a.moveTo(26 + Math.cos(angle) * (i % 6 === 0 ? 10 : 13.5), 330 + Math.sin(angle) * (i % 6 === 0 ? 10 : 13.5));
-      a.lineTo(26 + Math.cos(angle) * 16, 330 + Math.sin(angle) * 16);
-      a.stroke();
-    }
-    a.restore();
-    star(a, 26, 330, 8, '#ffe2a2', 0.95);
-    h.fillStyle = level(8.5);
-    h.beginPath();
-    h.arc(26, 330, 20, 0, TAU);
-    h.fill();
-    h.save();
-    h.globalCompositeOperation = 'source-over';
-    h.fillStyle = level(6.4);
-    h.beginPath();
-    h.arc(26, 330, 16.5, 0, TAU);
-    h.fill();
-    h.restore();
-    g.fillStyle = shine(1, 1);
-    g.beginPath();
-    g.arc(26, 330, 20, 0, TAU);
-    g.fill();
-
     // The walls.
     const kinds = {
-      rail: { colour: '#c1933f', half: 3, height: 10.5, gloss: 1, metal: 1 },
-      guide: { colour: '#b4bfcc', half: 2.6, height: 7, gloss: 1, metal: 0.85 },
+      rail: { colour: look.rail, half: 3, height: 10.5, gloss: 1, metal: 1 },
+      guide: { colour: look.guide, half: 2.6, height: 7, gloss: 1, metal: 0.85 },
       island: { colour: '#f2ead4', half: 6, height: 8.5, gloss: 0.7, flat: true },
       gate: { colour: '#d5dde8', half: 1, height: 6.5, gloss: 1, metal: 0.85 },
       sling: { colour: '#f4f0e4', half: 2.4, height: 6.5, gloss: 0.25 },
@@ -1033,14 +707,14 @@ const DeepFieldArt = (() => {
       ridge(paper, shape.points, half, kind);
     }
 
-    // The survey targets: small white blocks with a green face.
+    // The standing targets: small white blocks with a coloured face.
     for (const each of table.standups) {
       const back = 4.5;
       const block = [[each.ax, each.ay], [each.bx, each.by], [each.bx - each.nx * back, each.by - each.ny * back], [each.ax - each.nx * back, each.ay - each.ny * back]];
       trace(a, block, true);
       a.fillStyle = '#f4f7fb';
       a.fill();
-      a.strokeStyle = '#27c466';
+      a.strokeStyle = look.tones.go;
       a.lineWidth = 1.5;
       a.beginPath();
       a.moveTo(each.ax, each.ay);
@@ -1054,8 +728,8 @@ const DeepFieldArt = (() => {
       g.fill();
     }
 
-    paintMoon(paper, table.moon);
-    for (const bumper of table.bumpers) paintBumper(paper, bumper);
+    for (const post of table.posts) look.post(paper, post);
+    for (const bumper of table.bumpers) paintBumper(paper, bumper, look);
 
     // Rubber posts at the tops of the lane dividers and the corners of the slingshots.
     const posts = [[34, 548], [340, 548], ...table.slings.flatMap((sling) => [sling.top, sling.toe, sling.back])];
@@ -1070,7 +744,7 @@ const DeepFieldArt = (() => {
       a.fill();
       dome(paper, x, y, 4, { from: 4, height: 9, gloss: 0.5 });
     }
-    // The axle posts of the dish.
+    // The axle posts of the spinner.
     for (const [x, y] of [[table.spinner.ax, table.spinner.ay], [table.spinner.bx, table.spinner.by]]) {
       a.fillStyle = '#c9d2de';
       a.beginPath();
@@ -1081,32 +755,32 @@ const DeepFieldArt = (() => {
   }
 
   // The apron: the panel at the foot of the table that a lost ball rolls under.
-  function paintApron(paper, table) {
+  function paintApron(paper, table, look) {
     const { a, h, g } = paper;
     for (const c of [a, h, g]) {
       c.lineCap = 'round';
       c.lineJoin = 'round';
     }
     const panels = [
-      { points: [[0, 800], [0, 744], [112, 752], [158, 778], [158, 800]], word: 'DEEP', at: 70 },
-      { points: [[table.laneX - 3, 800], [table.laneX - 3, 744], [262, 752], [216, 778], [216, 800]], word: 'FIELD', at: 296 },
+      { points: [[0, 800], [0, 744], [112, 752], [158, 778], [158, 800]], word: look.apron.words[0], at: 70 },
+      { points: [[table.laneX - 3, 800], [table.laneX - 3, 744], [262, 752], [216, 778], [216, 800]], word: look.apron.words[1], at: 296 },
     ];
     for (const panel of panels) {
       trace(a, panel.points, true);
       const steel = a.createLinearGradient(0, 740, 0, 800);
-      steel.addColorStop(0, '#27306a');
-      steel.addColorStop(1, '#0d1236');
+      steel.addColorStop(0, look.apron.steel[0]);
+      steel.addColorStop(1, look.apron.steel[1]);
       a.fillStyle = steel;
       a.fill();
-      a.strokeStyle = '#c1933f';
+      a.strokeStyle = look.rail;
       a.lineWidth = 2.4;
       trace(a, panel.points.slice(1, panel.points.length - 1));
       a.stroke();
-      // A fine gold line set in from the edge, and a scatter of stars.
+      // A fine bright line set in from the edge, and a scatter of specks.
       a.save();
       trace(a, panel.points, true);
       a.clip();
-      a.strokeStyle = 'rgba(242,207,124,0.55)';
+      a.strokeStyle = rgba(look.trim, 0.55);
       a.lineWidth = 0.7;
       trace(a, panel.points.map(([x, y]) => [x + (x < 187 ? 5 : -5), y + 5.5]), true);
       a.stroke();
@@ -1121,13 +795,12 @@ const DeepFieldArt = (() => {
       a.globalAlpha = 1;
       a.restore();
       const side = panel.at < 187 ? -1 : 1;
-      star(a, panel.at + side * 52, 772, 4.5, '#ffe2a2', 0.95);
-      star(a, panel.at - side * 44, 768, 2.6, '#ffe2a2', 0.8);
+      look.emblem(a, panel.at + side * 54, 771, 4.5, look.apron.gold[0]);
       const gold = a.createLinearGradient(0, 776, 0, 792);
-      gold.addColorStop(0, '#fff0be');
-      gold.addColorStop(0.5, '#ffc24a');
-      gold.addColorStop(1, '#a86a1c');
-      letters(a, panel.word, panel.at, 784, 13, gold, { weight: 900, gap: 3.4, edge: 'rgba(3,6,22,0.9)' });
+      gold.addColorStop(0, look.apron.gold[0]);
+      gold.addColorStop(0.5, look.apron.gold[1]);
+      gold.addColorStop(1, look.apron.gold[2]);
+      letters(a, panel.word, panel.at, 784, panel.word.length > 5 ? 11.5 : 13, gold, { weight: 900, gap: panel.word.length > 5 ? 2.6 : 3.4, edge: rgba(look.ink, 0.9) });
       trace(h, panel.points, true);
       h.fillStyle = level(9);
       h.fill();
@@ -1142,7 +815,8 @@ const DeepFieldArt = (() => {
   }
 
   // The ramp's two wires and the ties between them, drawn over the lit apron.
-  function paintRamp(c, table) {
+  function paintRamp(c, table, look) {
+    const [deep, body, bright] = look.wire;
     const path = table.ramp.path;
     const rails = [[], []];
     for (let i = 1; i < path.length; i += 1) {
@@ -1157,7 +831,7 @@ const DeepFieldArt = (() => {
     c.lineCap = 'round';
     c.lineJoin = 'round';
     for (let i = 0; i < rails[0].length; i += 3) {
-      for (const [colour, width, shift] of [['#6c4c18', 2, 0.5], ['#e3bd66', 1.4, 0], ['#fff6d6', 0.5, -0.35]]) {
+      for (const [colour, width, shift] of [[deep, 2, 0.5], [body, 1.4, 0], [bright, 0.5, -0.35]]) {
         c.strokeStyle = colour;
         c.lineWidth = width;
         c.beginPath();
@@ -1167,7 +841,7 @@ const DeepFieldArt = (() => {
       }
     }
     for (const rail of rails) {
-      for (const [colour, width, shift] of [['#5a3d12', 3.4, 0.6], ['#d8ad55', 2.6, 0], ['#fff3c8', 0.9, -0.55]]) {
+      for (const [colour, width, shift] of [[deep, 3.4, 0.6], [body, 2.6, 0], [bright, 0.9, -0.55]]) {
         c.save();
         c.translate(shift, shift);
         c.strokeStyle = colour;
@@ -1186,6 +860,7 @@ const DeepFieldArt = (() => {
     const high = wide * 2;
     const k = wide / table.width;
     const where = lamps(rules);
+    const look = theme(rules);
     const sheet = () => {
       const canvas = makeCanvas(wide, high);
       const context = canvas.getContext('2d');
@@ -1198,7 +873,7 @@ const DeepFieldArt = (() => {
       const colour = sheet();
       const heights = sheet();
       const gloss = sheet();
-      paint({ a: colour.context, h: heights.context, g: gloss.context });
+      paint({ a: colour.context, h: heights.context, g: gloss.context, ink: look.ink, rim: look.trim });
       const from = Math.floor(top * k);
       const rows = high - from;
       const pixels = (each) => {
@@ -1222,14 +897,21 @@ const DeepFieldArt = (() => {
       return { canvas: out, context };
     }
 
-    const base = lit((paper) => paintBase(paper, rules, where, makeCanvas), 0);
-    const over = lit((paper) => paintApron(paper, table), 738);
+    const base = lit((paper) => paintBase(paper, rules, where, makeCanvas, look), 0);
+    const over = lit((paper) => paintApron(paper, table, look), 738);
     over.context.scale(k, k);
-    paintRamp(over.context, table);
+    paintRamp(over.context, table, look);
     return { base: base.canvas, over: over.canvas };
   }
 
-  return { bake, lamps, clouds, level };
+  const tools = { TAU, FONT, rgba, dice, clouds, smooth, trace, star, letters, ridge, dome, slab, level, shine, wash };
+  const Themes = (typeof DeepFieldThemes !== 'undefined' ? DeepFieldThemes : require('./themes.js')).make(tools);
+  // How a table looks: its colours and its paintings.
+  function theme(rules) {
+    return Themes[rules.id];
+  }
+
+  return { bake, lamps, theme, clouds, level };
 })();
 
 if (typeof module !== 'undefined') {
