@@ -12,7 +12,13 @@ const DeepFieldRules = (() => {
   const WIDTH = 400;
   const HEIGHT = 800;
   const BALL = 9; // the ball's radius
-  const STEP = 1 / 480; // one physics step
+  const STEP = 1 / 480; // one physics step, in the ball's own time
+  // The table plays faster than the ball's own time: each second of play moves the ball, the
+  // flippers and the dish on by PACE seconds. It is the same as a steeper table with stronger
+  // coils, so every shot goes where it did, only sooner. Clocks that count seconds of play (the
+  // launch window, the plunger's pull, the cup's hold) run on BEAT, the real time a step takes.
+  const PACE = 1.25;
+  const BEAT = STEP / PACE;
   const MOST_STEPS = 40; // a slow frame never runs more steps than this
   const GRAVITY = 950; // the pull down the sloping table
   const DRAG = 0.06; // a little speed lost every second to rolling
@@ -36,7 +42,7 @@ const DeepFieldRules = (() => {
     const t = options.t === undefined ? WALL_HALF : options.t;
     const segment = {
       ax, ay, bx, by, t,
-      e: options.e === undefined ? 0.4 : options.e,
+      e: options.e === undefined ? 0.5 : options.e,
       minX: Math.min(ax, bx) - t, maxX: Math.max(ax, bx) + t,
       minY: Math.min(ay, by) - t, maxY: Math.max(ay, by) + t,
       oneWay: options.oneWay || null, // { nx, ny }: only a ball on that side is stopped
@@ -58,7 +64,7 @@ const DeepFieldRules = (() => {
 
   function arc(cx, cy, r, a0, a1, options = {}) {
     const t = options.t === undefined ? WALL_HALF : options.t;
-    arcs.push({ cx, cy, r, a0, a1, t, e: options.e === undefined ? 0.35 : options.e });
+    arcs.push({ cx, cy, r, a0, a1, t, e: options.e === undefined ? 0.42 : options.e });
     const points = [];
     const count = Math.max(4, Math.ceil(((a1 - a0) * r) / 6));
     for (let i = 0; i <= count; i += 1) {
@@ -137,7 +143,7 @@ const DeepFieldRules = (() => {
   const LANE_TOP = 62;
   const LANE_BOTTOM = 116;
   wall([[125, 200 + GUIDE_R * Math.sin(GUIDE_END)], [125, LANE_BOTTOM]], { kind: 'guide', t: 4 });
-  for (const x of LANE_GUIDES.slice(1)) wall([[x, LANE_TOP + 12], [x, LANE_BOTTOM]], { kind: 'island', t: 6, e: 0.5 });
+  for (const x of LANE_GUIDES.slice(1)) wall([[x, LANE_TOP + 12], [x, LANE_BOTTOM]], { kind: 'island', t: 6, e: 0.65 });
   const lanes = [0, 1, 2].map((i) => {
     const x = (LANE_GUIDES[i] + LANE_GUIDES[i + 1]) / 2 + (i === 0 ? 1 : 0);
     return { x, y: 96, ax: LANE_GUIDES[i], bx: LANE_GUIDES[i + 1] };
@@ -180,7 +186,7 @@ const DeepFieldRules = (() => {
   // left flipper. The ramp itself is above the table: a ball on it follows the ramp's path and
   // touches nothing below.
   const MOON = { x: 318, y: 282, r: 20 };
-  const posts = [{ x: MOON.x, y: MOON.y, r: MOON.r, e: 0.5 }];
+  const posts = [{ x: MOON.x, y: MOON.y, r: MOON.r, e: 0.7 }];
   const RAMP = {
     x: 262.6, y: 354, ux: 0.2924, uy: -0.9563, // the mouth, and the way in
     entrySpeed: 380, // slower than this and the ball rolls back out
@@ -239,20 +245,20 @@ const DeepFieldRules = (() => {
     const half = 7;
     const segment = addSegment(
       x - (dx / length) * half, y - (dy / length) * half, x + (dx / length) * half, y + (dy / length) * half,
-      { t: 2.5, e: 0.45, role: 'standup', index: i },
+      { t: 2.5, e: 0.6, role: 'standup', index: i },
     );
     return { x, y, ax: segment.ax, ay: segment.ay, bx: segment.bx, by: segment.by, nx: out[0], ny: out[1], segment };
   });
 
   // The slingshots above the flippers, and the guides that make the inlanes and outlanes.
-  const SLING_KICK = 540;
+  const SLING_KICK = 640;
   const slings = [];
   for (const side of ['left', 'right']) {
     const m = (x) => (side === 'left' ? x : 374 - x); // the right side mirrors the left
     const top = [m(62), 585];
     const back = [m(62), 640];
     const toe = [m(102), 664];
-    wall([top, back, toe], { kind: 'sling', e: 0.6 });
+    wall([top, back, toe], { kind: 'sling', e: 0.7 });
     const face = addSegment(top[0], top[1], toe[0], toe[1], { e: 0.55, role: 'sling', index: slings.length });
     shapes.push({ kind: 'slingFace', points: [top, toe], t: WALL_HALF });
     slings.push({ side, top, back, toe, face });
@@ -962,7 +968,7 @@ const DeepFieldRules = (() => {
     ball.py = ball.y;
 
     if (ball.mode === 'held') {
-      ball.hold -= STEP;
+      ball.hold -= BEAT;
       ball.x += (SAUCER.x - ball.x) * 0.2;
       ball.y += (SAUCER.y - ball.y) * 0.2;
       if (ball.hold <= 0) {
@@ -984,7 +990,7 @@ const DeepFieldRules = (() => {
 
     // A ball the table launches itself waits a moment on the plunger first.
     if (ball.auto >= 0) {
-      ball.auto -= STEP;
+      ball.auto -= BEAT;
       if (ball.auto < 0 && ball.inLane) {
         ball.vy = -(PLUNGER.least + (PLUNGER.most - PLUNGER.least) * (0.5 + chance(game) * 0.4));
         event(game, 'launch', { power: 0.7, auto: true });
@@ -1010,11 +1016,11 @@ const DeepFieldRules = (() => {
     const lively = !game.tilt.tilted;
     for (let i = 0; i < bumpers.length; i += 1) {
       const bumper = bumpers[i];
-      const hit = bounce(ball, bumper.x, bumper.y, BALL + bumper.r, 0.6, 0, 0);
+      const hit = bounce(ball, bumper.x, bumper.y, BALL + bumper.r, 0.7, 0, 0);
       if (hit > 25 && lively) {
         // A pop bumper throws the ball off harder than it came in.
         const out = ball.vx * ball.nx + ball.vy * ball.ny;
-        const want = Math.min(780, 470 + hit * 0.35);
+        const want = Math.min(940, 600 + hit * 0.35);
         if (out < want) {
           ball.vx += ball.nx * (want - out);
           ball.vy += ball.ny * (want - out);
@@ -1214,8 +1220,8 @@ const DeepFieldRules = (() => {
   }
 
   function tick(game) {
-    game.time += STEP;
-    game.phaseTime += STEP;
+    game.time += BEAT;
+    game.phaseTime += BEAT;
 
     if (game.phase === 'over') return;
     if (game.phase === 'bonus') {
@@ -1225,7 +1231,7 @@ const DeepFieldRules = (() => {
 
     moveFlipper(game, 'left');
     moveFlipper(game, 'right');
-    if (game.plunger.held) game.plunger.pull = Math.min(1, game.plunger.pull + STEP / PLUNGER.pullTime);
+    if (game.plunger.held) game.plunger.pull = Math.min(1, game.plunger.pull + BEAT / PLUNGER.pullTime);
 
     // Send the next ball the table owes once the plunger lane is clear.
     if (game.waiting > 0 && !game.balls.some((ball) => ball.inLane)) {
@@ -1263,22 +1269,22 @@ const DeepFieldRules = (() => {
 
     // Timers.
     if (game.phase === 'play') {
-      if (game.saveTime > 0) game.saveTime = Math.max(0, game.saveTime - STEP);
+      if (game.saveTime > 0) game.saveTime = Math.max(0, game.saveTime - BEAT);
       if (game.skill.open) {
-        game.skill.time += STEP;
+        game.skill.time += BEAT;
         if (game.skill.time > 6) game.skill.open = false;
       }
     }
     if (game.dropTime > 0) {
-      game.dropTime -= STEP;
+      game.dropTime -= BEAT;
       if (game.dropTime <= 0) {
         standDrops(game);
         event(game, 'dropsUp', {});
       }
     }
-    game.tilt.heat = Math.max(0, game.tilt.heat - 0.45 * STEP);
-    for (let i = 0; i < 3; i += 1) game.bumperFlash[i] = Math.max(0, game.bumperFlash[i] - STEP * 5);
-    for (let i = 0; i < 2; i += 1) game.slingFlash[i] = Math.max(0, game.slingFlash[i] - STEP * 6);
+    game.tilt.heat = Math.max(0, game.tilt.heat - 0.45 * BEAT);
+    for (let i = 0; i < 3; i += 1) game.bumperFlash[i] = Math.max(0, game.bumperFlash[i] - BEAT * 5);
+    for (let i = 0; i < 2; i += 1) game.slingFlash[i] = Math.max(0, game.slingFlash[i] - BEAT * 6);
 
     // The dish turns on by itself, slowing down, and scores each half turn.
     const spinner = game.spinner;
@@ -1295,7 +1301,7 @@ const DeepFieldRules = (() => {
     // A ball lying dead still with the flippers down is stuck: give it a kick.
     const free = game.balls.find((ball) => ball.mode === 'free' && !ball.inLane);
     if (free && Math.hypot(free.vx, free.vy) < 12 && game.flippers.left.pos === 0 && game.flippers.right.pos === 0) {
-      game.quiet += STEP;
+      game.quiet += BEAT;
       if (game.quiet > 3) {
         game.quiet = 0;
         free.vx = (chance(game) - 0.5) * 500;
@@ -1310,10 +1316,10 @@ const DeepFieldRules = (() => {
   // Moves the game on by `seconds` of real time.
   function step(game, seconds) {
     matchTable(game);
-    game.spare += Math.min(seconds, MOST_STEPS * STEP);
+    game.spare += Math.min(seconds, MOST_STEPS * BEAT);
     let steps = 0;
-    while (game.spare >= STEP && steps < MOST_STEPS) {
-      game.spare -= STEP;
+    while (game.spare >= BEAT && steps < MOST_STEPS) {
+      game.spare -= BEAT;
       steps += 1;
       tick(game);
     }
@@ -1381,7 +1387,7 @@ const DeepFieldRules = (() => {
     ranks: RANKS,
     rankStars: RANK_STARS,
     points: POINTS,
-    stepSeconds: STEP,
+    stepSeconds: BEAT, pace: PACE,
     ballsPerGame: BALLS_PER_GAME,
     saveTime: SAVE_TIME,
     bonusUnit: BONUS_UNIT,
