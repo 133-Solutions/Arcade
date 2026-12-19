@@ -1,10 +1,13 @@
 // Deep Field's page: it sizes the table to the screen, runs the game clock, passes the
 // controls to the rules, and turns what the rules say happened into sounds, sparks and the
-// words on the display. The rules are in rules.js; nothing here decides what scores.
+// words on the display. It also keeps which table is being played. The tables are in
+// tables.js and their rules in rules.js; nothing here decides what scores.
 
 (() => {
-  const Rules = DeepFieldRules;
-  const BEST_KEY = 'deepfield.best';
+  const Tables = DeepFieldTables;
+  const TABLE_KEY = 'deepfield.table';
+  // Each table keeps its own best. Deep Field's is under the name it had before there were others.
+  const bestKey = (id) => (id === 'deep-field' ? 'deepfield.best' : `deepfield.best.${id}`);
   const NEWS_TIME = 2.3; // seconds a piece of news stays on the display's bottom line
 
   const $ = (id) => document.getElementById(id);
@@ -16,7 +19,14 @@
     ball: $('hud-ball'), rank: $('hud-rank'), bonus: $('hud-bonus'), score: $('hud-score'), line: $('hud-line'),
   };
 
-  const view = DeepFieldDraw.create($('game'), Rules);
+  let Rules = Tables.list[0]; // the table being played
+  try {
+    const kept = window.localStorage.getItem(TABLE_KEY);
+    if (kept && Tables.byId[kept]) Rules = Tables.byId[kept];
+  } catch (error) {
+    // Nothing kept: start on the first table.
+  }
+  let view = DeepFieldDraw.create($('game'), Rules);
   const sound = DeepFieldSound.create();
 
   let game = Rules.createGame({ seed: 1 });
@@ -32,14 +42,18 @@
   let shown = {}; // what the display last showed, so it is only touched when something changes
   let best = { score: 0, rank: 0 };
 
-  try {
-    const kept = JSON.parse(window.localStorage.getItem(BEST_KEY));
-    if (kept && Number.isFinite(kept.score) && Number.isInteger(kept.rank)) {
-      best = { score: Math.max(0, kept.score), rank: Math.max(0, Math.min(Rules.ranks.length - 1, kept.rank)) };
+  function readBest() {
+    try {
+      const kept = JSON.parse(window.localStorage.getItem(bestKey(Rules.id)));
+      if (kept && Number.isFinite(kept.score) && Number.isInteger(kept.rank)) {
+        return { score: Math.max(0, kept.score), rank: Math.max(0, Math.min(Rules.ranks.length - 1, kept.rank)) };
+      }
+    } catch (error) {
+      // No best score kept: start from nothing.
     }
-  } catch (error) {
-    // No best score kept: start from nothing.
+    return { score: 0, rank: 0 };
   }
+  best = readBest();
 
   const number = (value) => value.toLocaleString('en-US');
 
@@ -79,7 +93,7 @@
   // ---- The display ----------------------------------------------------------------------
 
   function standingLine() {
-    if (!started) return game.phase === 'over' ? 'Game over' : 'Deep Field';
+    if (!started) return game.phase === 'over' ? 'Game over' : Rules.name;
     if (game.tilt.tilted) return 'Tilt';
     if (game.phase === 'bonus' && game.bonusCount) {
       const count = game.bonusCount;
@@ -93,8 +107,8 @@
       const step = report.mission.steps.find((each) => each.count < each.need) || report.mission.steps[0];
       return `${report.mission.name}: ${step.label} ${step.count}/${step.need}`;
     }
-    if (game.observatoryLit) return `Shoot the observatory: ${report.nextMission}`;
-    return 'Knock down the meteors to open the observatory';
+    if (game.cupOpen) return `${Rules.words.shootCup}: ${report.nextMission}`;
+    return Rules.words.openCup;
   }
 
   function showBanner(text, sub) {
@@ -107,14 +121,14 @@
 
   function updateSides() {
     const report = Rules.report(game);
-    const key = JSON.stringify([report.mission, report.nextMission, game.rank, game.stars, game.observatoryLit, best]);
+    const key = JSON.stringify([report.mission, report.nextMission, game.rank, game.stars, game.cupOpen, best]);
     if (shown.sides === key) return;
     shown.sides = key;
     const mission = report.mission;
     $('side-mission').textContent = mission ? mission.name : report.nextMission;
     $('side-brief').textContent = mission
       ? mission.brief
-      : game.observatoryLit ? 'Ready: shoot the observatory to begin.' : 'Next. Knock down the meteors to open the observatory.';
+      : game.cupOpen ? `Ready. ${Rules.words.shootCup} to begin.` : `Next. ${Rules.words.openCup}.`;
     const steps = $('side-steps');
     steps.textContent = '';
     for (const step of mission ? mission.steps : []) {
@@ -193,7 +207,7 @@
     if (game.score <= best.score && game.rank <= best.rank) return;
     best = { score: Math.max(best.score, game.score), rank: Math.max(best.rank, game.rank) };
     try {
-      window.localStorage.setItem(BEST_KEY, JSON.stringify(best));
+      window.localStorage.setItem(bestKey(Rules.id), JSON.stringify(best));
     } catch (error) {
       // Storage is switched off: the best lasts until the page closes.
     }
@@ -203,8 +217,9 @@
 
   function showCard(kind) {
     const over = kind === 'over';
-    $('card-title').textContent = kind === 'paused' ? 'Paused' : over ? 'Game over' : 'Deep Field';
+    $('card-title').textContent = kind === 'paused' ? 'Paused' : over ? 'Game over' : Rules.name;
     $('card-lead').hidden = kind !== 'start';
+    $('pick').hidden = kind === 'paused'; // the table can be changed between games, not during one
     $('card-score').hidden = !over;
     $('card-how').hidden = over;
     $('card-points').textContent = number(game.score);
@@ -213,6 +228,63 @@
     $('go').textContent = kind === 'paused' ? 'Resume' : over ? 'Play again' : 'Play';
     card.hidden = false;
     $('go').focus({ preventScroll: true });
+  }
+
+  // ---- Choosing a table -------------------------------------------------------------------
+
+  // Puts the table's own words on the page: its name, what it is about and what to shoot.
+  function showTable() {
+    $('game').setAttribute('aria-label', `${Rules.name} pinball table`);
+    $('card-lead').textContent = Rules.lead;
+    $('card-mission').textContent = `${Rules.words.shootCup} to start one`;
+    const notes = $('side-notes');
+    notes.textContent = '';
+    for (const note of Rules.notes) {
+      const item = document.createElement('li');
+      item.textContent = note;
+      notes.append(item);
+    }
+    for (const button of $('pick').querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', button.dataset.table === Rules.id ? 'true' : 'false');
+    }
+  }
+
+  function chooseTable(id) {
+    if (!Tables.byId[id] || id === Rules.id || (started && game.phase !== 'over')) return;
+    Rules = Tables.byId[id];
+    try {
+      window.localStorage.setItem(TABLE_KEY, id);
+    } catch (error) {
+      // Storage is switched off: the choice lasts until the page closes.
+    }
+    view = DeepFieldDraw.create($('game'), Rules);
+    fitted = '';
+    layout();
+    game = Rules.createGame({ seed: 1 });
+    game.events.length = 0;
+    started = false;
+    overShown = false;
+    news = [];
+    newsLeft = 0;
+    banners = [];
+    bannerLeft = 0;
+    shown = {};
+    best = readBest();
+    showTable();
+    showCard('start');
+  }
+
+  for (const each of Tables.list) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'pick-table';
+    button.dataset.table = each.id;
+    button.textContent = each.name;
+    button.addEventListener('click', () => {
+      sound.unlock();
+      chooseTable(each.id);
+    });
+    $('pick').append(button);
   }
 
   function newGame() {
@@ -324,6 +396,7 @@
   if (window.ResizeObserver) new window.ResizeObserver(layout).observe(play);
   for (const wait of [200, 800, 2000]) window.setTimeout(layout, wait);
   layout();
+  showTable();
   showCard('start');
   window.requestAnimationFrame((now) => {
     lastFrame = now;

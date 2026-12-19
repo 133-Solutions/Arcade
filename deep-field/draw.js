@@ -8,10 +8,6 @@
 
 const DeepFieldDraw = (() => {
   const TAU = Math.PI * 2;
-  const CYAN = '#5ff2ff';
-  const AMBER = '#ffc24a';
-  const ROSE = '#ff6ad5';
-  const GREEN = '#7dffa0';
   const RED = '#ff6a5a';
   const WHITE = '#ffffff';
   const FONT = '"Avenir Next Condensed", "Arial Narrow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -30,7 +26,14 @@ const DeepFieldDraw = (() => {
     const table = rules.table;
     const ctx = canvas.getContext('2d');
     const where = Art.lamps(rules);
+    // The table's own lamp colours: a cool one, a warm one, one for the bumpers and one for "go".
+    const look = Art.theme(rules);
+    const CYAN = look.tones.cool;
+    const AMBER = look.tones.warm;
+    const ROSE = look.tones.accent;
+    const GREEN = look.tones.go;
     const saucer = table.saucer;
+    const rampEnd = table.ramp.path[table.ramp.path.length - 1];
     let k = 1; // screen pixels to one table unit
     let base = null;
     let over = null;
@@ -197,7 +200,7 @@ const DeepFieldDraw = (() => {
       });
 
       where.standups.forEach((place, i) => {
-        let level = game.survey[i] ? 1 : 0;
+        let level = game.standups[i] ? 1 : 0;
         if (idle) level = chase(i + 6);
         lamp(c, place, level);
       });
@@ -211,7 +214,7 @@ const DeepFieldDraw = (() => {
         if (running) {
           level = blink(8);
           colour = WHITE;
-        } else if (next && game.observatoryLit) {
+        } else if (next && game.cupOpen) {
           level = pulse(5);
           colour = CYAN;
         }
@@ -250,12 +253,12 @@ const DeepFieldDraw = (() => {
       if (idle) save = chase(1);
       lamp(c, where.save, save, saveColour);
 
-      lamp(c, where.tether, idle ? chase(4) : game.kickback ? pulse(4) * 0.9 + 0.1 : 0);
+      lamp(c, where.kickback, idle ? chase(4) : game.kickback ? pulse(4) * 0.9 + 0.1 : 0);
 
       let open = 0;
-      if (game.observatoryLit && !game.mission) open = blink(9);
+      if (game.cupOpen && !game.mission) open = blink(9);
       else if (want.has('saucer')) open = blink(12);
-      arrow(c, where.observatory, idle ? chase(0) : open);
+      arrow(c, where.cup, idle ? chase(0) : open);
       lamp(c, where.extra, idle ? chase(7) : game.extraBallLit ? blink(10) : 0);
 
       let loop = 0;
@@ -266,14 +269,14 @@ const DeepFieldDraw = (() => {
       else if (game.time - game.rampTime < 9 && game.rampCombo > 0) ramp = pulse(12);
       arrow(c, where.ramp, idle ? chase(5) : ramp);
 
-      // The cup glows from inside while the observatory is open.
+      // The cup glows from inside while it is open.
       if (!idle && open > 0.5) shine(c, saucer.x, saucer.y, 22, CYAN, 0.5);
     }
 
     // ---- The things that move --------------------------------------------------------------
 
     function drawTargets(c, game) {
-      // The meteors: blocks that stand up out of the table. One that is down leaves its slot.
+      // The drop targets: blocks that stand up out of the table. One that is down leaves its slot.
       table.drops.forEach((drop, i) => {
         if (game.drops[i]) return;
         const a = [drop.ax, drop.ay];
@@ -290,9 +293,9 @@ const DeepFieldDraw = (() => {
         c.fill();
         // The face toward the flippers.
         const face = c.createLinearGradient(0, a[1] - tall, 0, Math.max(a[1], b[1]));
-        face.addColorStop(0, '#ffbf63');
-        face.addColorStop(0.55, '#f0762f');
-        face.addColorStop(1, '#8f2f17');
+        face.addColorStop(0, look.drop[0]);
+        face.addColorStop(0.55, look.drop[1]);
+        face.addColorStop(1, look.drop[2]);
         c.fillStyle = face;
         trace(c, [faceA, faceB, b, a], true);
         c.fill();
@@ -303,7 +306,7 @@ const DeepFieldDraw = (() => {
         c.moveTo(a[0], a[1] - tall * 0.3);
         c.lineTo(b[0], b[1] - tall * 0.3);
         c.stroke();
-        star(c, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - tall * 0.62, 2.3, '#fff8e0', 0.95);
+        look.emblem(c, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - tall * 0.62, 2.3, '#fff8e0');
         // Its top.
         c.fillStyle = '#ffe9bd';
         trace(c, [topA, topB, faceB, faceA], true);
@@ -321,10 +324,10 @@ const DeepFieldDraw = (() => {
         if (dropFlash[i] > 0) shine(c, drop.x, drop.y, 26, AMBER, dropFlash[i]);
       });
 
-      // The survey targets light up green when they have been hit.
+      // The standing targets light up when they have been hit.
       table.standups.forEach((standup, i) => {
-        if (game.survey[i]) {
-          c.strokeStyle = 'rgba(125,255,160,0.95)';
+        if (game.standups[i]) {
+          c.strokeStyle = rgba(GREEN, 0.95);
           c.lineWidth = 2;
           c.beginPath();
           c.moveTo(standup.ax, standup.ay);
@@ -335,12 +338,13 @@ const DeepFieldDraw = (() => {
         if (standupFlash[i] > 0) shine(c, standup.x, standup.y, 24, GREEN, standupFlash[i]);
       });
 
-      // The dish: a steel plate on an axle across the comet loop. It catches the light as it turns.
+      // The spinner: a steel plate on an axle across the loop. It catches the light as it turns.
       const spinner = table.spinner;
       const turn = Math.cos(game.spinner.angle);
       const half = Math.max(0.8, Math.abs(turn) * 8.5);
-      const ux = table.loop.ux;
-      const uy = table.loop.uy;
+      const across = Math.hypot(spinner.bx - spinner.ax, spinner.by - spinner.ay);
+      const ux = -(spinner.by - spinner.ay) / across; // the way through it
+      const uy = (spinner.bx - spinner.ax) / across;
       const plate = [
         [spinner.ax + ux * half, spinner.ay + uy * half], [spinner.bx + ux * half, spinner.by + uy * half],
         [spinner.bx - ux * half, spinner.by - uy * half], [spinner.ax - ux * half, spinner.ay - uy * half],
@@ -422,7 +426,7 @@ const DeepFieldDraw = (() => {
     function drawBumpers(c, game) {
       table.bumpers.forEach((bumper, i) => {
         const flash = game.bumperFlash[i];
-        // Each pulsar sweeps two thin beams round, brighter when it fires.
+        // Each bumper sweeps two thin beams round, brighter when it fires.
         const sweep = clock * (0.7 + i * 0.23) + i * 2.1;
         c.save();
         c.globalCompositeOperation = 'lighter';
@@ -759,7 +763,7 @@ const DeepFieldDraw = (() => {
           burst(event.x, event.y, GREEN, 7, 160, 4);
           break;
         case 'dropsDone':
-          ring(127, 345, AMBER, 10, 70, 0.6);
+          ring(table.drops[1].x, table.drops[1].y, AMBER, 10, 70, 0.6);
           break;
         case 'lane':
           if (event.fresh) ring(table.lanes[event.index].x, 84, CYAN, 4, 26);
@@ -782,8 +786,8 @@ const DeepFieldDraw = (() => {
           burst(table.ramp.x + table.ramp.ux * 30, table.ramp.y + table.ramp.uy * 30, AMBER, 8, 200, 4);
           break;
         case 'rampDone':
-          ring(table.moon.x, table.moon.y, AMBER, 22, 62, 0.6);
-          burst(326, 590, AMBER, 10, 180);
+          ring(table.posts[0].x, table.posts[0].y, AMBER, 22, 62, 0.6);
+          burst(rampEnd.x, rampEnd.y, AMBER, 10, 180);
           break;
         case 'saucerIn':
           ring(saucer.x, saucer.y, CYAN, 6, 40);

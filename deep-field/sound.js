@@ -194,7 +194,7 @@ const DeepFieldSound = (() => {
         case 'standup':
           tone(SCALE[6 + event.index], 0, 0.26, 0.3, 'triangle');
           break;
-        case 'surveyDone':
+        case 'standupsDone':
           tune([880, 1108.7, 1318.5], 0.06, 0.3, 0.22);
           break;
         case 'lane':
@@ -274,7 +274,7 @@ const DeepFieldSound = (() => {
         case 'multiball':
           tune([392, 392, 523.25, 392, 523.25, 659.25, 783.99], 0.09, 0.3, 0.24, 'square');
           break;
-        case 'observatoryLit':
+        case 'cupOpen':
           tune([659.25, 987.77], 0.1, 0.4, 0.2, 'sine');
           break;
         case 'nudge':

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#07060a">
   <title>Deep Field</title>
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <div class="play" id="play">
@@ -74,6 +74,7 @@
               <div><dt>Rank</dt><dd id="card-rank">Stargazer</dd></div>
               <div><dt>Best</dt><dd id="card-best">0</dd></div>
             </dl>
+            <div class="pick" id="pick" role="group" aria-label="Table"></div>
             <ul class="card-how" id="card-how">
               <li class="for-touch"><b>Flippers</b> Press the left or right side of the screen</li>
               <li class="for-touch"><b>Launch</b> Hold the right side, then let go</li>
@@ -81,7 +82,7 @@
               <li class="for-keys"><b>Flippers</b> Z and / or the left and right arrows</li>
               <li class="for-keys"><b>Launch</b> Hold Space, then let go</li>
               <li class="for-keys"><b>Shove the table</b> X, . and the up arrow</li>
-              <li><b>Missions</b> Shoot the cup in the middle to start one</li>
+              <li><b>Missions</b> <span id="card-mission">Shoot the observatory to start one</span></li>
             </ul>
             <button class="go" id="go" type="button">Play</button>
           </div>
@@ -107,7 +108,7 @@
       </section>
       <section class="panel">
         <h2>On the table</h2>
-        <ul class="notes">
+        <ul class="notes" id="side-notes">
           <li>Knock down the three meteors to open the observatory.</li>
           <li>Light all three zenith lanes to raise the bonus.</li>
           <li>The tether saves one ball from the left outlane.</li>
@@ -116,13 +117,15 @@
     </aside>
   </div>
 
-  <script src="rules.js?v=4"></script>
-  <script src="light.js?v=4"></script>
-  <script src="art.js?v=4"></script>
-  <script src="draw.js?v=4"></script>
-  <script src="controls.js?v=4"></script>
-  <script src="sound.js?v=4"></script>
-  <script src="main.js?v=4"></script>
+  <script src="rules.js?v=5"></script>
+  <script src="tables.js?v=5"></script>
+  <script src="light.js?v=5"></script>
+  <script src="themes.js?v=5"></script>
+  <script src="art.js?v=5"></script>
+  <script src="draw.js?v=5"></script>
+  <script src="controls.js?v=5"></script>
+  <script src="sound.js?v=5"></script>
+  <script src="main.js?v=5"></script>
   <script src="../count.js" data-game="deep-field"></script>
 </body>
 </html>
