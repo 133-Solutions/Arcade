@@ -728,6 +728,13 @@ const DeepFieldDraw = (() => {
       }
     }
 
+    // A hard knock is felt through the whole table: it shifts a hair the way the ball was thrown.
+    function jolt(x, y, far) {
+      const length = Math.hypot(x, y) || 1;
+      if (Math.abs(shakeX) < 2) shakeX += (x / length) * far;
+      if (Math.abs(shakeY) < 2) shakeY += (y / length) * far;
+    }
+
     function ring(x, y, colour, from, to, span = 0.45) {
       rings.push({ x, y, colour, from, to, life: span, span });
     }
@@ -737,9 +744,11 @@ const DeepFieldDraw = (() => {
         case 'bumper':
           burst(event.bx, event.by, ROSE, 9, 220);
           ring(event.x, event.y, ROSE, 16, 44);
+          jolt(event.bx - event.x, event.by - event.y, 0.6);
           break;
         case 'sling':
           burst(event.x, event.y, CYAN, 6, 180, 4);
+          jolt(event.x < 187 ? 1 : -1, -0.5, 0.8);
           break;
         case 'drop':
           dropFlash[event.index] = 1;
@@ -827,6 +836,7 @@ const DeepFieldDraw = (() => {
           break;
         case 'knock':
           if (event.speed > 700 && sparks.length < 80) burst(event.x, event.y, WHITE, 3, 120, 3);
+          if (event.speed > 1100 && event.on !== 'flipper') jolt(0, -1, 0.4);
           break;
         case 'score':
           if (event.points >= 1000 && popups.length < 8) {
@@ -884,6 +894,11 @@ const DeepFieldDraw = (() => {
       const offsetY = shakeY * wobble * k;
 
       const c = ctx;
+      if (offsetX !== 0 || offsetY !== 0) {
+        // The table has shifted: clear what it leaves bare at the edges.
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.clearRect(0, 0, canvas.width, canvas.height);
+      }
       c.setTransform(1, 0, 0, 1, offsetX, offsetY);
       c.globalAlpha = 1;
       c.globalCompositeOperation = 'source-over';

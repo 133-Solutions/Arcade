@@ -317,6 +317,53 @@ test('a pulsar scores and throws the ball off', () => {
   assert.ok(game.bumperFlash[0] > 0);
 });
 
+test('the ball has weight: it falls fast down the table, and faster than its own clock alone would take it', () => {
+  // With nothing in its way, a ball let go at rest drops this far in half a second of play.
+  const game = createGame({ seed: 4 });
+  placeBall(game, 200, 420, 0, 0, true);
+  step(game, 0.05);
+  step(game, 0.05);
+  const first = game.balls[0].y - 420;
+  for (let i = 0; i < 3; i += 1) step(game, 0.05);
+  const fell = game.balls[0].y - 420;
+  assert.ok(Rules.pace > 1, 'the table plays faster than the ball\'s own time');
+  assert.ok(first > 5 && first < 12, `it has fallen ${first.toFixed(1)} after a tenth of a second`);
+  assert.ok(fell > 40 && fell < 52, `and ${fell.toFixed(1)} after a quarter: it gathers speed`);
+  assert.ok(game.balls[0].vy > 0);
+});
+
+test('the clocks of play keep real time whatever the table\'s pace', () => {
+  const game = createGame({ seed: 4 });
+  setPlunger(game, true);
+  run(game, table.plunger.pullTime / 2);
+  assert.ok(Math.abs(game.plunger.pull - 0.5) < 0.02, 'half the pull time is half a pull');
+  assert.ok(Math.abs(game.time - table.plunger.pullTime / 2) < 0.02);
+});
+
+test('rubber is lively: a ball comes off a pulsar and a slingshot faster than it went in', () => {
+  const game = createGame({ seed: 4 });
+  const bumper = table.bumpers[0];
+  forget(game);
+  placeBall(game, bumper.x, bumper.y - 45, 0, 250, true);
+  assert.ok(run(game, 1, () => saw(game, 'bumper')));
+  const off = Math.hypot(game.balls[0].vx, game.balls[0].vy);
+  assert.ok(off >= 600, `thrown off the pulsar at ${off.toFixed(0)}`);
+  assert.ok(game.balls[0].vy < 0, 'back the way it came');
+
+  const sling = table.slings[0];
+  const mx = (sling.top[0] + sling.toe[0]) / 2;
+  const my = (sling.top[1] + sling.toe[1]) / 2;
+  forget(game);
+  // Into the middle of the slingshot's face, square on, from the middle of the table.
+  const dx = sling.toe[1] - sling.top[1];
+  const dy = -(sling.toe[0] - sling.top[0]);
+  const length = Math.hypot(dx, dy);
+  placeBall(game, mx + (dx / length) * 30, my + (dy / length) * 30, -(dx / length) * 300, -(dy / length) * 300, true);
+  assert.ok(run(game, 1, () => saw(game, 'sling')));
+  const kicked = Math.hypot(game.balls[0].vx, game.balls[0].vy);
+  assert.ok(kicked >= 600, `kicked off the slingshot at ${kicked.toFixed(0)}`);
+});
+
 test('zenith lanes light as the ball rolls through, and a flipper press moves the lit ones along', () => {
   const game = createGame({ seed: 1 });
   game.skill.open = false;
