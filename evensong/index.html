@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0b0d1c">
+  <title>Evensong</title>
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+  <main class="play" id="play">
+    <canvas id="game" aria-label="A flock of birds in flight"></canvas>
+    <div class="veil" id="veil"></div>
+
+    <header class="hud" id="hud" hidden>
+      <div class="hud-side">
+        <button class="round" id="pause" type="button" aria-label="Pause">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5.5h3v13h-3zM13.5 5.5h3v13h-3z" fill="currentColor"/></svg>
+        </button>
+      </div>
+      <div class="hud-middle">
+        <div class="birds"><svg viewBox="0 0 32 16" aria-hidden="true"><path d="M1 5c5-3 10-2 15 6 5-8 10-9 15-6-6-1-11 2-15 10C12 7 7 4 1 5z" fill="currentColor"/></svg><span id="hud-birds">90</span></div>
+        <div class="way" aria-hidden="true"><i id="hud-way"></i></div>
+      </div>
+      <div class="hud-side right">
+        <div class="score" id="hud-score">0</div>
+        <div class="song"><b id="hud-times">x1</b><span class="dots" id="hud-dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+      </div>
+    </header>
+
+    <div class="pops" id="pops" aria-hidden="true"></div>
+    <p class="hint" id="hint" aria-live="polite"></p>
+
+    <!-- The first page: a sky to fly, over the flock flying it. -->
+    <section class="page title" id="title">
+      <a class="round" id="to-arcade" href="../index.html" aria-label="Back to the Arcade">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z" fill="currentColor"/></svg>
+      </a>
+      <button class="round" id="mute" type="button" aria-label="Sound" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9.5h3.5l4.5-4v13l-4.5-4H4z" fill="currentColor"/>
+          <path class="waves" d="M15 9a4.5 4.5 0 0 1 0 6M17.6 6.6a8 8 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          <path class="slash" d="M15.5 9.5l5 5M20.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <div class="name">
+        <h1>Evensong</h1>
+        <p>Lead the flock home before the light goes</p>
+      </div>
+      <div class="choose">
+        <div class="sky-name"><strong id="sky-name">Reed Marsh</strong><span id="sky-when">The last of the sun</span></div>
+        <div class="skies" id="skies" role="group" aria-label="Sky"></div>
+        <button class="go" id="fly" type="button">Fly</button>
+        <div class="extra">
+          <button class="quiet" id="night" type="button"><b>The long night</b><span id="night-best">Every sky, without end</span></button>
+          <button class="quiet" id="coats-open" type="button"><b>Feathers</b><span id="feather-count">0 of 15 found</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="page middle" id="coats" hidden>
+      <div class="card">
+        <h2>A coat for the flock</h2>
+        <p class="lead">Three golden feathers are hidden in each sky, always somewhere a careful flock wouldn't go.</p>
+        <div class="coat-list" id="coat-list" role="group" aria-label="Coat"></div>
+        <button class="go" id="coats-done" type="button">Done</button>
+      </div>
+    </section>
+
+    <section class="page middle" id="paused" hidden>
+      <div class="card">
+        <h2>Paused</h2>
+        <ul class="how">
+          <li class="for-touch"><b>Press and drag</b> to gather the flock and lead it</li>
+          <li class="for-touch"><b>Let go</b> to let it bloom and sweep up light and stray birds</li>
+          <li class="for-keys"><b>Mouse or arrows</b> to lead the flock</li>
+          <li class="for-keys"><b>Hold the button or Space</b> to gather it, let go to let it bloom</li>
+          <li><b>Hold tight</b> for rings, gaps and falcons. Gather just as a falcon strikes for a perfect turn</li>
+        </ul>
+        <button class="go" id="resume" type="button">Fly on</button>
+        <div class="row">
+          <button class="quiet" id="pause-mute" type="button">Sound on</button>
+          <button class="quiet" id="again-paused" type="button">Start again</button>
+          <button class="quiet" id="leave" type="button">Leave</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- The end of a sky. It sits low, so the figure in the sky above it can be seen. -->
+    <section class="page low" id="end" hidden>
+      <div class="card">
+        <p class="over" id="end-over">Home, as</p>
+        <h2 id="end-name">The Swan</h2>
+        <div class="lanterns" id="end-lanterns" role="img"><i></i><i></i><i></i></div>
+        <dl class="facts">
+          <div><dt id="end-birds-label">Birds home</dt><dd id="end-birds">0</dd></div>
+          <div><dt>Score</dt><dd id="end-score">0</dd></div>
+          <div><dt>Best</dt><dd id="end-best">0</dd></div>
+        </dl>
+        <p class="news" id="end-news"></p>
+        <button class="go" id="next" type="button">Next sky</button>
+        <div class="row">
+          <button class="quiet" id="again" type="button">Fly it again</button>
+          <button class="quiet" id="to-title" type="button">All skies</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="page middle" id="sorry" hidden>
+      <div class="card">
+        <h2>Evensong</h2>
+        <p class="lead">This game paints its skies with 3D graphics (WebGL 2), which this browser or device doesn't have or has switched off.</p>
+        <a class="go" href="../index.html">Back to the Arcade</a>
+      </div>
+    </section>
+  </main>
+
+  <script src="skies.js?v=1"></script>
+  <script src="figures.js?v=1"></script>
+  <script src="flock.js?v=1"></script>
+  <script src="rules.js?v=1"></script>
+  <script src="progress.js?v=1"></script>
+  <script src="shapes.js?v=1"></script>
+  <script src="shaders.js?v=1"></script>
+  <script src="draw.js?v=1"></script>
+  <script src="sound.js?v=1"></script>
+  <script src="controls.js?v=1"></script>
+  <script src="main.js?v=1"></script>
+  <script src="../count.js" data-game="evensong"></script>
+</body>
+</html>
