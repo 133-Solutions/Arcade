@@ -1564,6 +1564,7 @@
     const overlay = { time: clock, flashes, train: chosen && chosen.kind === 'train' ? chosen.id : null };
     if (game.phase !== 'playing') return overlay;
     overlay.loupe = loupe;
+    overlay.building = tool === 'track' || tool === 'station'; // the tiles' edges show faintly
     const tilesOf = (places) => places.flatMap((place) => game.map.places[place.id].tiles);
     if (tool === 'track' && trackMode === 'remove' && removal.length > 0) {
       const taking = Game.planRemoval(game, removal);

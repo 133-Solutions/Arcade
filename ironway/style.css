@@ -68,7 +68,8 @@ svg { fill: currentColor; stroke: currentColor; stroke-width: 0; }
   z-index: 2; /* the race bar's tap area reaches a little over the map */
   flex: none;
   padding: env(safe-area-inset-top, 0px) max(0.5rem, env(safe-area-inset-right)) 0 max(0.5rem, env(safe-area-inset-left));
-  background: var(--surface);
+  background: linear-gradient(#2a2f3d, #1e222d);
+  box-shadow: 0 1px 0 rgba(231, 191, 90, 0.35), 0 4px 14px rgba(0, 0, 0, 0.35); /* a brass hairline over the map */
 }
 
 .top-row {
@@ -180,6 +181,10 @@ canvas {
   touch-action: none;
 }
 
+/* The rich map lies under the canvas that takes the taps and holds the names and marks. */
+.world { position: absolute; top: 0; left: 0; }
+#map { position: relative; }
+
 .paused {
   position: absolute;
   top: 1.25rem;
@@ -275,7 +280,8 @@ canvas {
   max-height: 34vh; /* half open: the map keeps most of the screen */
   max-height: 34dvh;
   border-radius: var(--radius) var(--radius) 0 0;
-  background: var(--surface);
+  background: linear-gradient(#292e3b, #20242f 3rem);
+  box-shadow: 0 -1px 0 rgba(231, 191, 90, 0.35), 0 -6px 18px rgba(0, 0, 0, 0.35);
 }
 
 .sheet[data-size="tall"] { max-height: 70vh; max-height: 70dvh; }
@@ -526,7 +532,7 @@ canvas {
   flex: none;
   display: flex;
   padding: 0.125rem max(0.25rem, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom, 0px) + 0.125rem) max(0.25rem, env(safe-area-inset-left));
-  background: var(--surface);
+  background: linear-gradient(#242935, #1a1d26);
 }
 
 .tools button {
@@ -565,7 +571,7 @@ button:focus-visible, .back:focus-visible { outline: 2px solid var(--text); outl
   align-items: center;
   justify-content: center;
   padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
-  background: rgba(26, 29, 38, 0.8);
+  background: linear-gradient(rgba(14, 17, 24, 0.35), rgba(14, 17, 24, 0.7)); /* the map shows behind */
 }
 
 .card {
@@ -575,12 +581,28 @@ button:focus-visible, .back:focus-visible { outline: 2px solid var(--text); outl
   overflow-y: auto;
   touch-action: pan-y;
   padding: 1.6rem;
+  border: 1px solid rgba(231, 191, 90, 0.3);
   border-radius: 1.25rem;
-  background: var(--surface);
+  background: linear-gradient(rgba(44, 50, 65, 0.95), rgba(30, 34, 45, 0.97) 9rem);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
   text-align: center;
 }
 
-.card h1 { margin: 0 0 0.6rem; font-size: 1.8rem; }
+.card h1 { margin: 0 0 0.6rem; font-size: 1.9rem; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; letter-spacing: 0.01em; }
+/* A length of track under the title. */
+.card h1::after {
+  content: "";
+  display: block;
+  width: 7.5rem;
+  height: 0.7rem;
+  margin: 0.55rem auto 0;
+  background:
+    linear-gradient(#d7dde3, #d7dde3) 0 0.13rem / 100% 0.1rem no-repeat,
+    linear-gradient(#d7dde3, #d7dde3) 0 0.47rem / 100% 0.1rem no-repeat,
+    repeating-linear-gradient(90deg, #6b4d37 0 0.22rem, transparent 0.22rem 0.55rem);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 20% 80%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 20% 80%, transparent);
+}
 .card.won h1 { color: var(--money); }
 .card.lost h1 { color: var(--rival); }
 .card p { margin: 0.6rem 0; line-height: 1.45; }
