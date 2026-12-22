@@ -59,6 +59,9 @@ test('no station can be put on a diagonal line, which it would cut', () => {
   for (const size of ['signal', 'stop', 'station', 'large', 'terminal']) {
     assert.match(Game.stationPreview(state, 3, 2, 'player', size).reason, /diagonal/);
   }
+  // One more tile of straight track at the end of the line makes room for one.
+  const longer = must(Game.buildTrack(state, [{ x: 4, y: 3 }, { x: 5, y: 3 }]));
+  assert.equal(Game.stationPreview(longer, 5, 3).ok, true);
 });
 
 test('the price of coal recovers like any other', () => {

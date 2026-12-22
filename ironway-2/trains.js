@@ -876,7 +876,7 @@ const IronwayTrains = (() => {
     const found = ownTrain(state, trainId, companyId);
     if (!found) return State.refuse(state, 'that is not your train');
     if (found.works > 0) return State.refuse(state, 'it is already in the works');
-    if (found.wreck) return State.refuse(state, 'the crash has to be cleared away first');
+    if (found.wreck && found.broken > 0) return State.refuse(state, 'the crash has to be cleared away first');
     const cost = serviceCost(found);
     if (state.companies[companyId].cash < cost) return State.refuse(state, 'not enough cash');
     const next = State.clone(state);
@@ -992,7 +992,7 @@ const IronwayTrains = (() => {
   // A company's trains that are half-way to due a service, or nearer, the neediest first.
   function needService(state, companyId = 'player') {
     return state.trains
-      .filter((train) => train.owner === companyId && !(train.works > 0) && !train.wreck && serviceShare(state, train) <= SERVICE.depotBelow)
+      .filter((train) => train.owner === companyId && !(train.works > 0) && !(train.wreck && train.broken > 0) && serviceShare(state, train) <= SERVICE.depotBelow)
       .sort((a, b) => serviceShare(state, a) - serviceShare(state, b));
   }
 

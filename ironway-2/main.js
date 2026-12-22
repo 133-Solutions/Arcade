@@ -26,7 +26,7 @@
     { id: 'connect', name: 'Connect', hint: 'Tap two of your stations to plan the cheapest line between them.' },
     { id: 'second', name: 'Second track', hint: 'Drag along your own track to lay a second one beside it, so trains can pass each other. On new land it lays both at once.' },
     { id: 'signals', name: 'Signals', hint: 'Tap your own track or a station to place a signal, or tap a signal to take it away. A train stops there while another is coming the other way, as far as the next signal.' },
-    { id: 'remove', name: 'Remove', hint: 'Drag over your own track to take it up. You get back half of what it cost.' },
+    { id: 'remove', name: 'Remove', hint: 'Drag over your own track to take it up. You get back half of what it would cost to lay now.' },
   ];
   const CONDITION_NAMES = {
     running: 'Running', broken: 'Broken down', works: 'In the works', wreck: 'Crashed', stuck: 'Backing up',

@@ -338,8 +338,9 @@ const IronwayTrack = (() => {
     if (state.stations.some((station) => station.x === x && station.y === y)) {
       return refuseWith('there is already a station here');
     }
-    if (owner && WAYS.some((way) => way.x !== 0 && way.y !== 0 && joins(state, x, y, way.x, way.y, companyId))) {
-      return refuseWith('a station needs straight track, and a diagonal line runs through here');
+    // Track leaves a station straight, so one here would part a diagonal line from this tile.
+    if (owner && (companyId === 'player' || size.signals) && WAYS.some((way) => way.x !== 0 && way.y !== 0 && joins(state, x, y, way.x, way.y, companyId))) {
+      return refuseWith('track leaves a station straight, and this tile is joined by a diagonal; use a tile of straight track, or lay one more');
     }
     if (state.companies[companyId].cash < preview.price) return refuseWith('not enough cash');
     return preview;
