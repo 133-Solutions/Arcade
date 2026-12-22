@@ -72,6 +72,23 @@ h1 {
     #3f7652;
 }
 
+/* Ironway 2's picture: a snowy hill at sunset, a winding river, and a steam train with its smoke. */
+.tile-art-ironway-2 {
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, 0.95) 0 40%, transparent 68%) 58% 44% / 13% 20% no-repeat,
+    radial-gradient(circle, rgba(255, 255, 255, 0.75) 0 40%, transparent 68%) 44% 35% / 17% 25% no-repeat,
+    radial-gradient(circle, rgba(255, 255, 255, 0.5) 0 40%, transparent 68%) 27% 28% / 21% 29% no-repeat,
+    linear-gradient(#23262d, #23262d) 65% 60% / 4% 12% no-repeat,
+    linear-gradient(#7fe0ff, #2a93c4) 62% 70% / 24% 13% no-repeat,
+    linear-gradient(#d0694a, #93422e) 31% 70% / 19% 12% no-repeat,
+    linear-gradient(#d0694a, #93422e) 5% 70% / 19% 12% no-repeat,
+    linear-gradient(#d7dde3, #d7dde3) 0 76% / 100% 3% no-repeat,
+    repeating-linear-gradient(90deg, #5a4534 0 4%, #8a7a68 4% 8%) 0 81% / 100% 7% no-repeat,
+    linear-gradient(#2f86b0, #1d5f86) center 100% / 100% 13% no-repeat,
+    conic-gradient(from 135deg at 50% 0, #f4f8ff 0 12%, #a9b6cc 12% 25%, transparent 25%) 84% 48% / 46% 38% no-repeat,
+    linear-gradient(#f3a35f 0, #f7d49a 48%, #6f9a45 52%, #4a7a35);
+}
+
 /* Critical Path: a crane's arm and hook over a stack of floors, against a morning sky. */
 .tile-art-critical-path {
   background:
