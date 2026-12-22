@@ -5,7 +5,7 @@
   --ink: #fff8ec;
   --soft: rgba(255, 246, 230, 0.78);
   --gold: #ffd28a;
-  --glass: rgba(16, 16, 38, 0.58);
+  --glass: rgba(16, 15, 38, 0.68);
   --line: rgba(255, 236, 205, 0.24);
   --top: max(env(safe-area-inset-top), 10px);
   --bottom: max(env(safe-area-inset-bottom), 14px);

@@ -265,7 +265,9 @@ const EvensongDraw = (() => {
       if (!lost && w > 0 && h > 0) makeTargets();
     }
 
-    // Paints fewer dots when frames come late, and never goes back up, so it can't flicker between the two.
+    // Paints fewer dots when frames come late, and never flickers between sizes. If fewer dots don't
+    // help, the phone itself is holding the frames back (low power mode does), so it goes back to sharp and stays.
+    let was = 0, vain = 0, settled = false;
     function watchSpeed(now) {
       const took = now - last;
       last = now;
@@ -273,11 +275,12 @@ const EvensongDraw = (() => {
       frames += 1;
       if (frames < 40) return; // the first frames are always slow
       slow += (took - slow) * 0.04;
-      if (slow > 21.5 && level < LEVELS.length - 1) {
-        level += 1;
-        slow = 14; frames = 0;
-        makeTargets();
-      }
+      if (settled || frames < 90 || slow <= 21.5) return;
+      vain = was && slow > was * 0.92 ? vain + 1 : 0;
+      was = slow;
+      if (vain >= 2) { settled = true; level = 0; } else if (level < LEVELS.length - 1) level += 1; else { settled = true; return; }
+      slow = 16; frames = 0;
+      makeTargets();
     }
 
     // ---- The eye --------------------------------------------------------------------------

@@ -155,6 +155,7 @@
     if (mode !== 'fly' || game.phase === 'figure' || game.phase === 'lost') return;
     controls.release();
     mode = 'paused';
+    hint('');
     sound.hush(0.25);
     showMute();
     page('paused');
