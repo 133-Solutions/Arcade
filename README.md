@@ -20,9 +20,19 @@ The ninth is Ironway 2, Ironway's railroad business played on a small 3D world, 
 
 It's plain HTML, CSS and JavaScript with no build step, so it will run by opening `index.html`. Each game lives in its own folder (`blockbreak/`, `ironway/`, `ironway-2/`, `critical-path/`, `cleanpass/`, `grainworks/`, `puppy-cottage/`, `deep-field/` and `evensong/`). Critical Path draws its 3D scene with [Three.js](https://threejs.org/), kept in its folder as one file (`three.r159.min.js`, version r159, MIT licence; its name carries the version so phones can keep it for good instead of checking it on every visit), so there is still nothing to install or build.
 
+## The home page
+
+The home page is an arcade you stand inside: a neon room with a cabinet for each game, its sign lit and its own little show playing on its screen. On a computer you walk with the arrow keys or W A S D, drag to look around, and click a machine to play it. On a phone you're on a rail: swiping left or right glides you along the aisle from cabinet to cabinet, and a tap leans in to the screen and opens the game. Coming back from a game, you step away from its cabinet. A List button swaps the room for the plain list of tiles, which is also what a browser without WebGL 2 shows and what screen readers and the Tab key use.
+
+It lives in `room/` and is drawn by the phone's graphics chip with no library and no picture files:
+
+- `room/layout.js` decides where the cabinets stand and where you stand, and `room/rail.js` how swiping feels. The numbers to tune the feel are at the top of `rail.js`, in `FEEL`.
+- `room/games.js` holds each cabinet's colours, sign, side art and screen show. A new game needs only its tile in `index.html` to get a cabinet with colours made from its name; adding a look of its own to `LOOKS` finishes the job, and a test fails until that is done.
+- `room/build.js` makes the shapes and works out the light once, `room/paint.js` paints the carpet and walls, `room/shaders.js` and `room/draw.js` draw it all, and `room/controls.js` and `room/main.js` run it. It draws less finely by itself on a phone that can't keep up, and draws half as often when nobody has moved for a while.
+
 ## Play counts
 
-The home page lists the most played games first. Each game's page reports one play when it opens, and the home page asks for the totals and reorders its tiles; with no totals (no connection, or the counter not set up) the tiles keep the order written in `index.html`.
+The most played games come first: nearest the door on the left, then down that side and back up the right. Each game's page reports one play when it opens, and the home page asks for the totals and reorders its tiles, which the cabinets follow; with no totals (no connection, or the counter not set up) the tiles keep the order written in `index.html`.
 
 The counter is anonymous: it keeps one number per game and nothing else. There are no cookies, no identifiers, no addresses and no analytics service. It is one small [Cloudflare Pages Function](https://developers.cloudflare.com/pages/functions/) in `functions/api/plays.js`, and the numbers live in a Workers KV namespace that the Pages project must have bound under the name `PLAYS` (Settings, Bindings, for both Production and Preview). Until that binding exists the counter answers "not set up" and nothing else changes. A new game needs its folder name added to `GAMES` in that file and the `count.js` line added to its page; a test fails until both are done.
 

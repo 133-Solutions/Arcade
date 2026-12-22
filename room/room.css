@@ -1,0 +1,61 @@
+/* The home page while you're standing in the room. Without the room, the page is style.css's plain list. */
+
+.room-soon, .in-room { background: #07041a; }
+.room-soon .arcade, .in-room .arcade { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.in-room, .in-room body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+.in-room body, .room-soon body { background: #07041a; }
+
+/* The name in neon, until the room is built and drawn. */
+.room-soon body::before {
+  content: "ARCADE"; position: fixed; inset: 0; display: grid; place-items: center;
+  color: #fff; font-size: clamp(3rem, 16vw, 8rem); font-weight: 900; letter-spacing: 0.04em;
+  text-shadow: 0 0 0.05em #ff3d9a, 0 0 0.2em #ff3d9a, 0 0 0.6em #ff3d9a;
+}
+
+.room {
+  position: fixed; inset: 0; width: 100%; height: 100%; display: none; opacity: 0; transition: opacity 0.6s;
+  touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+}
+.in-room .room { display: block; }
+.room.ready { opacity: 1; }
+.room.looking { cursor: grabbing; }
+
+.room-hud {
+  z-index: 1;
+  position: fixed; left: 0; right: 0; bottom: 0; display: none; flex-direction: column; align-items: center; gap: 0.75rem;
+  padding: 0 1rem calc(1.1rem + env(safe-area-inset-bottom)); pointer-events: none; transition: opacity 0.25s;
+}
+.in-room .room-hud { display: flex; }
+.room-hud.gone { opacity: 0; }
+
+.room-hint {
+  max-width: 26rem; margin: 0; padding: 0.5rem 0.9rem; border-radius: 0.8rem; background: rgba(8, 5, 28, 0.78);
+  color: #e9e6ff; font-size: 0.95rem; line-height: 1.35; text-align: center; text-wrap: balance; transition: opacity 0.5s;
+}
+.room-hint.gone { opacity: 0; }
+
+.room-card {
+  display: flex; align-items: center; gap: 0.9rem; min-height: 3.25rem; padding: 0.4rem 0.45rem 0.4rem 1.25rem; border-radius: 2rem;
+  border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(8, 5, 28, 0.82); color: #fff; text-decoration: none; font-size: 1.15rem;
+  opacity: 0; transform: translateY(0.8rem); visibility: hidden; transition: opacity 0.2s, transform 0.25s, visibility 0.2s;
+}
+.room-card.up { opacity: 1; transform: none; visibility: visible; pointer-events: auto; }
+.room-hud.gone .room-card { pointer-events: none; }
+.room-card span { padding: 0.55rem 1.15rem; border-radius: 2rem; background: #ff3d9a; color: #14041a; font-weight: 800; }
+.tiles:focus-within { outline: none; }
+.in-room:has(.tile:focus-visible) .room-card { outline: 3px solid #4fc3f7; outline-offset: 3px; }
+
+.room-dots { display: flex; gap: 0.45rem; }
+.room-dots i { width: 0.42rem; height: 0.42rem; border-radius: 50%; background: rgba(255, 255, 255, 0.32); transition: background 0.2s, transform 0.2s; }
+.room-dots i.on { background: #fff; transform: scale(1.35); }
+
+.room-swap {
+  z-index: 2;
+  position: fixed; top: calc(0.8rem + env(safe-area-inset-top)); right: calc(0.8rem + env(safe-area-inset-right)); min-height: 2.75rem; padding: 0 1.1rem;
+  border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 2rem; background: rgba(8, 5, 28, 0.72); color: #fff; font: 600 1rem system-ui, -apple-system, sans-serif; cursor: pointer;
+}
+.room-swap:focus-visible { outline: 3px solid #4fc3f7; outline-offset: 2px; }
+.room-soon .room-swap { display: none; }
+
+@media (max-height: 30rem) { .room-dots { display: none; } .room-hud { padding-bottom: calc(0.6rem + env(safe-area-inset-bottom)); } }
+@media (prefers-reduced-motion: reduce) { .room, .room-hud, .room-hint, .room-card, .room-dots i { transition: none; } }
