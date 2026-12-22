@@ -137,12 +137,12 @@ const RoomDraw = (() => {
       return { t, b, w, h };
     }
     function resize() {
-      const dots = LEVELS[level] * Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      const dots = Math.max(0.6, LEVELS[level] * Math.min(2, Math.max(1, window.devicePixelRatio || 1))); // any coarser and the signs can't be read
       const w = Math.max(2, Math.round(canvas.clientWidth * dots)), h = Math.max(2, Math.round(canvas.clientHeight * dots));
       if (w === wide && h === high && targets) return;
       wide = canvas.width = w; high = canvas.height = h;
       if (targets) { for (const { t, b } of [targets.flat, ...targets.glow]) { gl.deleteTexture(t); gl.deleteFramebuffer(b); } gl.deleteRenderbuffer(targets.colour); gl.deleteRenderbuffer(targets.depth); gl.deleteFramebuffer(targets.b); }
-      const b = gl.createFramebuffer(), colour = gl.createRenderbuffer(), depth = gl.createRenderbuffer(), many = level < 4 ? samples : 0;
+      const b = gl.createFramebuffer(), colour = gl.createRenderbuffer(), depth = gl.createRenderbuffer(), many = level < 4 ? samples : Math.min(2, samples);
       gl.bindFramebuffer(gl.FRAMEBUFFER, b);
       gl.bindRenderbuffer(gl.RENDERBUFFER, colour); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, many, gl.RGBA8, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, colour);
       gl.bindRenderbuffer(gl.RENDERBUFFER, depth); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, many, gl.DEPTH_COMPONENT24, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
