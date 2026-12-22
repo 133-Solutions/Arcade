@@ -20,7 +20,7 @@ test('building a line takes exactly its cost from cash', () => {
 
   assert.equal(result.ok, true);
   assert.equal(result.state.companies.player.cash, 200000 - 5 * TRACK_COST.flat);
-  assert.deepEqual(result.events, [{ type: 'trackBuilt', company: 'player', tiles: 5, cost: 5 * TRACK_COST.flat }]);
+  assert.deepEqual(result.events, [{ type: 'trackBuilt', company: 'player', tiles: 5, second: 0, cost: 5 * TRACK_COST.flat }]);
 });
 
 test('planning a line shows its cost and spends nothing', () => {
@@ -45,20 +45,20 @@ test('a line the company cannot afford is refused and changes nothing', () => {
   assert.deepEqual(result.events, []);
 });
 
-test('a line through a town tile is refused with a reason', () => {
+test('the rival\'s line through a town tile is refused with a reason', () => {
   const state = twoTowns();
 
-  const result = Game.buildTrack(state, line(0, 2, 4, 2));
+  const result = Game.buildTrack(state, line(0, 2, 4, 2), 'rival');
 
   assert.equal(result.ok, false);
   assert.match(result.reason, /town/);
   assert.equal(result.state, state);
 });
 
-test('a line through an industry tile is refused with a reason', () => {
+test('the rival\'s line through an industry tile is refused with a reason', () => {
   const state = gameOn(['.....'], [{ kind: 'farm', x: 2, y: 0 }]);
 
-  const result = Game.buildTrack(state, line(0, 0, 4, 0));
+  const result = Game.buildTrack(state, line(0, 0, 4, 0), 'rival');
 
   assert.equal(result.ok, false);
   assert.match(result.reason, /farm/);
@@ -117,6 +117,9 @@ test('a line\'s cost is the sum of its tiles\' costs by terrain', () => {
     flat: { tiles: 3, cost: 3 * TRACK_COST.flat },
     hill: { tiles: 2, cost: 2 * TRACK_COST.hill },
     bridge: { tiles: 1, cost: TRACK_COST.bridge },
+    second: { tiles: 0, cost: 0 },
+    through: { tiles: 0, cost: 0 },
+    spur: { tiles: 0, pays: 0 },
     diagonal: { tiles: 0, cost: 0 },
   });
   assert.equal(plan.total, 3 * TRACK_COST.flat + 2 * TRACK_COST.hill + TRACK_COST.bridge);

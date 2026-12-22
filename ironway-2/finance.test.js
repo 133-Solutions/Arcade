@@ -45,7 +45,7 @@ test('month-end upkeep matches the track tiles, bridges and trains', () => {
   let state = gameOn(['....~~....'], [
     { kind: 'town', name: 'Westby', x: 0, y: 0 },
     { kind: 'town', name: 'Eastby', x: 9, y: 0 },
-  ]);
+  ], { difficulty: 'easy' }); // so two trains on one track can't crash, which would cost money too
   state = must(Game.buildTrack(state, line(1, 0, 8, 0)));
   state = must(Game.buildStation(state, 1, 0));
   state = must(Game.buildStation(state, 8, 0));

@@ -100,10 +100,9 @@ test('Connect uses your own track for free', () => {
   assert.equal(Game.routeProblem(built, [from, to], 'player'), null);
 });
 
-test('Connect refuses when towns and industries leave no way through', () => {
-  const { state, from, to } = twoStations(['.....'], { x: 0, y: 0 }, { x: 4, y: 0 }, [
-    { kind: 'town', name: 'Midby', x: 2, y: 0 },
-  ]);
+test('Connect refuses when the other company\'s track leaves no way through', () => {
+  const { state: open, from, to } = twoStations(['.....'], { x: 0, y: 0 }, { x: 4, y: 0 }, []);
+  const state = must(Game.buildTrack(open, [{ x: 2, y: 0 }], 'rival'));
 
   const result = Game.connectStations(state, from, to);
 

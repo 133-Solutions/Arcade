@@ -7,7 +7,7 @@ const IronwayUnlocks = (() => {
   const Finance = inNode ? require('./finance.js') : IronwayFinance;
 
   // Each feature that starts locked, in the order it is offered as "next".
-  // `when` is its milestone: the player's first breakdown, or a net worth to reach.
+  // `when` is its milestone: the player's first breakdown (or the first new engine on sale), or a net worth to reach.
   // An entry with `on: false` is planned but not in the game yet: it never unlocks and never shows.
   const FEATURES = [
     {
@@ -29,6 +29,14 @@ const IronwayUnlocks = (() => {
     {
       id: 'loading', name: 'Fast loading', on: true, when: { netWorth: 450000 },
       says: 'A station upgrade that halves how long trains stand there.',
+    },
+    {
+      id: 'platforms', name: 'More platforms', on: true, when: { netWorth: 500000 },
+      says: 'A station upgrade that lets two more trains load at once.',
+    },
+    {
+      id: 'yard', name: 'Switch yard', on: true, when: { netWorth: 500000 },
+      says: 'A station upgrade that gives trains somewhere to wait off the main line, so a crowded station stays quick.',
     },
     {
       id: 'stopCargo', name: 'Cargo for each stop', on: false, when: { netWorth: 600000 },
@@ -61,12 +69,13 @@ const IronwayUnlocks = (() => {
   // What a milestone takes, in plain words.
   function needs(when) {
     return when.breakdown
-      ? 'your first train breakdown'
+      ? 'your first train breakdown, or the first new engine on sale'
       : `a net worth of $${when.netWorth.toLocaleString('en-US')}`;
   }
 
   function reached(state, when, events) {
-    if (when.breakdown) return events.some((event) => event.type === 'breakdown' && event.company === 'player');
+    // A new engine opens servicing too, since trains are upgraded at a Service depot.
+    if (when.breakdown) return events.some((event) => (event.type === 'breakdown' && event.company === 'player') || event.type === 'newModel');
     return Finance.netWorth(state, 'player') >= when.netWorth;
   }
 

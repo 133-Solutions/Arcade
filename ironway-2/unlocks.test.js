@@ -139,7 +139,7 @@ test('Wider reach and Fast loading unlock at $450,000 net worth, one announcemen
 test('a company that jumps straight past both milestones unlocks all four at once', () => {
   const { state } = newCompany();
 
-  const { events } = atNetWorth(state, 500000);
+  const { events } = atNetWorth(state, 480000);
 
   assert.deepEqual(unlocksIn(events), ['connect', 'warehouse', 'reach', 'loading']);
 });
@@ -170,16 +170,18 @@ test('the Money panel is told the next unlock and what it takes', () => {
   const broken = untilBreakdown(withTrainAged(state, train, 8)).state;
   const afterBreakdown = Game.describeMoney(broken).nextUnlock;
   const afterFirst = Game.describeMoney(atNetWorth(broken, 300000).state).nextUnlock;
-  const afterAll = Game.describeMoney(atNetWorth(broken, 450000).state).nextUnlock;
+  const afterSecond = Game.describeMoney(atNetWorth(broken, 450000).state).nextUnlock;
+  const afterAll = Game.describeMoney(atNetWorth(broken, 500000).state).nextUnlock;
 
   assert.deepEqual(atStart.features.map((feature) => feature.id), ['service']);
   assert.deepEqual(atStart.when, { breakdown: true });
-  assert.equal(atStart.needs, 'your first train breakdown');
+  assert.equal(atStart.needs, 'your first train breakdown, or the first new engine on sale');
   assert.deepEqual(afterBreakdown.features.map((feature) => feature.name), ['Connect', 'Warehouse']);
   assert.deepEqual(afterBreakdown.when, { netWorth: 300000 });
   assert.equal(afterBreakdown.needs, 'a net worth of $300,000');
   assert.deepEqual(afterFirst.features.map((feature) => feature.name), ['Wider reach', 'Fast loading']);
   assert.deepEqual(afterFirst.when, { netWorth: 450000 });
+  assert.deepEqual(afterSecond.features.map((feature) => feature.name), ['More platforms', 'Switch yard']);
   assert.equal(afterAll, null);
   assert.deepEqual(Game.nextUnlock(state), atStart);
 });
@@ -222,6 +224,6 @@ test('the rival is never held back, and its breakdowns unlock nothing for the pl
 test('a game can start with everything unlocked, which the other tests use', () => {
   const { state } = twoTownsJoined();
 
-  assert.deepEqual(state.unlocked, ['service', 'connect', 'warehouse', 'reach', 'loading']);
+  assert.deepEqual(state.unlocked, ['service', 'connect', 'warehouse', 'reach', 'loading', 'platforms', 'yard']);
   assert.equal(Game.nextUnlock(state), null);
 });

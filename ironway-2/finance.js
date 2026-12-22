@@ -57,8 +57,9 @@ const IronwayFinance = (() => {
   // The bills a company would pay if the month ended now.
   function monthlyCosts(state, companyId = 'player') {
     const company = state.companies[companyId];
+    const scale = companyId === 'player' ? State.rules(state).upkeep : 1;
     return {
-      trackUpkeep: (company.trackTiles - company.bridges) * UPKEEP.track + company.bridges * UPKEEP.bridge,
+      trackUpkeep: Math.round(((company.trackTiles - company.bridges) * UPKEEP.track + company.bridges * UPKEEP.bridge) * scale),
       trainUpkeep: trainsOf(state, companyId).reduce((sum, train) => sum + Trains.upkeep(state, train), 0),
       interest: Math.round((company.loan * LOAN.yearlyRate) / State.CALENDAR.monthsPerYear),
     };

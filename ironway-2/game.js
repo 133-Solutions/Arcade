@@ -11,6 +11,7 @@ const IronwayGame = (() => {
   const Land = inNode ? require('./map.js') : IronwayMap;
   const Track = inNode ? require('./track.js') : IronwayTrack;
   const Economy = inNode ? require('./economy.js') : IronwayEconomy;
+  const Traffic = inNode ? require('./traffic.js') : IronwayTraffic;
   const Trains = inNode ? require('./trains.js') : IronwayTrains;
   const Finance = inNode ? require('./finance.js') : IronwayFinance;
   const Rival = inNode ? require('./rival.js') : IronwayRival;
@@ -31,7 +32,8 @@ const IronwayGame = (() => {
     const seed = (chosen.seed === undefined ? 1 : chosen.seed) >>> 0;
     const size = Land.SIZES[chosen.size] ? chosen.size : 'standard';
     const difficulty = State.DIFFICULTIES[chosen.difficulty] ? chosen.difficulty : 'normal';
-    const { cash } = State.DIFFICULTIES[difficulty];
+    const hard = difficulty === 'hard' ? State.hardChoices(chosen.hard) : null;
+    const { cash } = State.difficulty({ difficulty, hard });
     const scenario = State.SCENARIOS[chosen.scenario] ? chosen.scenario : 'race';
     const custom = scenario === 'custom' ? State.customChoices(chosen.custom) : null;
     const map = chosen.map || Land.generate(seed, size);
@@ -39,6 +41,7 @@ const IronwayGame = (() => {
       seed,
       size, // the map's size, so a saved game can make the same map again
       difficulty,
+      hard, // on Hard, how each part of it is set
       scenario,
       custom, // for a Custom goal, which parts are on: { years, target, race }
       events: chosen.events === true,
@@ -51,6 +54,10 @@ const IronwayGame = (() => {
       phase: 'playing', // then 'won', 'lost', or 'finished' (a timed Custom game with nothing to reach)
       lostBecause: null, // 'time', 'rival' or 'bankrupt'
       track: new Array(map.width * map.height).fill(null), // which company's track is on each tile
+      second: {}, // the tiles with a second track
+      signals: {}, // the tiles with a signal placed by hand, and whose
+      spurs: {}, // the businesses that have paid for their rail spur
+      nearMisses: 0, // head-on meetings let off with a warning so far
       stations: [],
       trains: [],
       nextStationId: 1,
@@ -178,7 +185,10 @@ const IronwayGame = (() => {
       }
       if (today.month === 1) {
         for (const model of Trains.MODELS) {
-          if (model.year === today.year && model.year > 1) events.push({ type: 'newModel', model: model.id, name: model.name });
+          if (model.year === today.year && model.year > 1) {
+            events.push({ type: 'newModel', model: model.id, name: model.name });
+            Trains.newEngineOnSale(now, events);
+          }
         }
       }
       const turn = Rival.takeTurn(now);
@@ -315,6 +325,14 @@ const IronwayGame = (() => {
       })),
       reach: Track.reachOf(station), // tiles its catchment stretches
       catchment: Track.catchmentOf(state, station),
+      size: Track.sizeOf(station),
+      // The bigger sizes it could be made, and what each would cost.
+      bigger: Track.STATION_SIZES
+        .map((size) => ({ ...size, cost: Track.enlargePrice(station, size.id) }))
+        .filter((size) => size.cost !== null),
+      platforms: Track.platformsAt(station),
+      busy: state.trains.filter((train) => train.queued === station.id).length, // trains waiting for a platform
+      takesUpgrades: Track.takesUpgrades(station),
       holds: Economy.holdsAt(station), // units of each cargo it will hold
       // Every upgrade there is, and whether this station has it.
       upgrades: Track.STATION_UPGRADES.map((upgrade) => ({
@@ -328,6 +346,19 @@ const IronwayGame = (() => {
   // The names of the stations on a train's route, in order.
   function routeNames(state, train) {
     return train.route.map((id) => State.stationById(state, id).name);
+  }
+
+  function upgradeAt(state, train) {
+    if (!train.upgrade && !Trains.worthReplacing(state, train)) return null;
+    const stop = Trains.upgradeStop(state, train);
+    return stop ? { id: stop.station.id, name: stop.station.name, onRoute: stop.onRoute } : null;
+  }
+
+  // The stop on a train's route that could be given a Service depot: one that takes upgrades.
+  function depotCandidate(state, train) {
+    const station = train.route.map((id) => State.stationById(state, id))
+      .find((each) => Track.takesUpgrades(each) && !Track.hasUpgrade(each, 'depot'));
+    return station ? { id: station.id, name: station.name, price: Track.upgradeById('depot').price } : null;
   }
 
   function describeTrain(state, trainId) {
@@ -347,6 +378,13 @@ const IronwayGame = (() => {
       route: routeNames(state, train),
       stops: train.route.slice(), // the station ids, for editing
       pattern: train.pattern || 'back', // 'back': back and forth along the stops; 'loop': round again from the first
+      loading: train.loading || 'leave', // 'leave' after its stop, or wait until 'full'
+      express: Boolean(train.express),
+      helper: Boolean(train.helper),
+      heavy: Trains.carried(train) >= Trains.HEAVY.load,
+      heldDays: Math.ceil(train.heldFor || 0),
+      stuckDays: Math.max(0, Math.ceil((train.stuck || 0) - 1e-9)),
+      waitedDays: Math.floor(train.waited || 0),
       calls: train.calls || 'listed', // 'listed': only its stops; 'every': every one of its company's stations it passes
       headingFor: State.stationById(state, Trains.headingFor(train)).name, // where it is standing or going next
       load: train.cargo.map((lot) => ({ cargo: lot.cargo, units: lot.units })),
@@ -374,6 +412,9 @@ const IronwayGame = (() => {
       coveredUntil: Trains.covered(state, train) ? State.dateOn(train.coveredUntil) : null,
       replaceWith: Trains.worthReplacing(state, train) ? newest : null, // null: nothing to gain
       replaceCost: Trains.replaceCost(state, train),
+      upgradeOrdered: Boolean(train.upgrade),
+      upgradeAt: upgradeAt(state, train), // where it would be done: { name, onRoute }, or null for nowhere yet
+      depotAt: depotCandidate(state, train),
       x: where.x,
       y: where.y,
     };
@@ -392,6 +433,13 @@ const IronwayGame = (() => {
         condition: Trains.condition(train),
         serviceShare: Trains.serviceShare(state, train),
         earnedThisYear: Trains.earnings(state, train).thisYear,
+        earnedLastYear: Trains.earnings(state, train).lastYear,
+        model: Trains.modelById(train.model).name,
+        newest: train.model === Trains.newestModel(state).id,
+        upgradeOrdered: Boolean(train.upgrade),
+        express: Boolean(train.express),
+        carried: Trains.carried(train),
+        capacity: Trains.capacityOf(Trains.carsOf(train)),
         x: where.x,
         y: where.y,
       };
@@ -400,8 +448,17 @@ const IronwayGame = (() => {
       count: trains.length,
       earnedThisYear: trains.reduce((sum, train) => sum + train.earnedThisYear, 0),
       trains,
+      // What the whole-fleet buttons would do, and about what it would cost.
+      newestModel: Trains.newestModel(state).name,
+      outdated: costOf(Trains.outdated(state, companyId), (train) => Trains.replaceCost(state, train)),
+      ordered: costOf(state.trains.filter((train) => train.owner === companyId && train.upgrade), (train) => Trains.replaceCost(state, train)),
+      needService: costOf(Trains.needService(state, companyId), Trains.serviceCost),
+      autoUpgrade: Boolean(state.companies[companyId].autoUpgrade),
+      hasDepot: state.stations.some((station) => station.owner === companyId && Track.hasUpgrade(station, 'depot')),
     };
   }
+
+  const costOf = (trains, price) => ({ count: trains.length, cost: trains.reduce((sum, train) => sum + price(train), 0) });
 
   function describeMoney(state, companyId = 'player') {
     const company = state.companies[companyId];
@@ -429,6 +486,11 @@ const IronwayGame = (() => {
     return Trains.serviceTrain(state, trainId, companyId);
   }
 
+  function serviceFleet(state, companyId = 'player') {
+    if (!Unlocks.allowed(state, 'service', companyId)) return State.refuse(state, Unlocks.REFUSAL);
+    return Trains.serviceFleet(state, companyId);
+  }
+
   function upgradeStation(state, stationId, upgradeId, companyId = 'player') {
     const upgrade = Track.upgradeById(upgradeId);
     const feature = upgrade && upgrade.unlock ? upgrade.unlock : upgradeId; // some open with another feature
@@ -453,6 +515,13 @@ const IronwayGame = (() => {
     planTrack: Track.planTrack, buildTrack: Track.buildTrack,
     stationPreview: Track.stationPreview, buildStation: Track.buildStation, shortestPath: Track.shortestPath,
     upgradeStation, connectStations, routeTrack: Track.routeTrack, WAYS: Track.WAYS, joins: Track.joins,
+    STATION_SIZES: Track.STATION_SIZES, enlargeStation: Track.enlargeStation, stationHas: Track.hasUpgrade,
+    orderUpgrade: Trains.orderUpgrade, cancelUpgrade: Trains.cancelUpgrade, orderAllUpgrades: Trains.orderAllUpgrades,
+    setAutoUpgrade: Trains.setAutoUpgrade, serviceFleet, copyTrain: Trains.copyTrain,
+    THROUGH_COST: Track.THROUGH_COST, SPUR_PAYS: Track.SPUR_PAYS, HARD_PARTS: State.HARD_PARTS, HARD_PART_IDS: State.HARD_PART_IDS, rules: State.rules,
+    SIGNAL_PRICE: Traffic.SIGNAL_PRICE, SIGNAL_RANGE: Traffic.SIGNAL_RANGE, CRASH: Traffic.CRASH, HELPER: Trains.HELPER, FILLING: Trains.FILLING,
+    placeSignals: Traffic.placeSignals, removeSignal: Traffic.removeSignal, signalSpots: Traffic.signalSpots, crashRisk: Trains.crashRisk,
+    setRunning: Trains.setRunning, addHelper: Trains.addHelper,
     planRemoval: Track.planRemoval, removeTrack: Track.removeTrack,
     buyTrain: Trains.buyTrain, sellTrain: Trains.sellTrain, replaceTrain: Trains.replaceTrain,
     CAR_KINDS: Trains.CAR_KINDS, CAR_KIND_IDS: Trains.CAR_KIND_IDS, CAR_PRICE: Trains.CAR_PRICE, SPARE_CAR_SPEEDUP: Trains.SPARE_CAR_SPEEDUP,

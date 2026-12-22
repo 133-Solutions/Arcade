@@ -8,6 +8,7 @@ const IronwayTrains = (() => {
   const Random = inNode ? require('./random.js') : IronwayRandom;
   const Track = inNode ? require('./track.js') : IronwayTrack;
   const Economy = inNode ? require('./economy.js') : IronwayEconomy;
+  const Traffic = inNode ? require('./traffic.js') : IronwayTraffic;
 
   // Speed is tiles a day on flat track. Upkeep is dollars a month when new.
   const MODELS = [
@@ -16,6 +17,21 @@ const IronwayTrains = (() => {
     { id: 'stormcrest', name: 'Stormcrest', year: 6, price: 85000, speed: 3.1, capacity: 90, upkeep: 1000 },
   ];
   const HILL_SLOWDOWN = 2; // a hill tile takes this many times as long to cross
+  // A train carrying this much or more is heavy: it is slower still on a hill, unless it has a
+  // helper engine, which takes any train over a hill well.
+  const HEAVY = { load: 30, slowdown: 3.5 };
+  const HELPER = { price: 12000, upkeep: 150, slowdown: 1.3 };
+  // A train told to wait until it is full.
+  const LOADING = ['leave', 'full'];
+  const FILLING = {
+    longest: 60, // days it will wait at most
+    look: 0.5, // it loads again this often
+    patience: 2, // days before passengers aboard lose theirs
+    walkOff: 0.05, // the share of them who then get off at each look
+    fareLoss: 0.015, // and how much of the fare the rest want back
+    lowestFare: 0.5,
+  };
+  const TRAFFIC_STEP = 0.1; // days: the player's trains move in steps no longer than this
   const STOP_DAYS = 0.5; // how long a train stands at each stop
   const AGEING = {
     upkeepPerYear: 0.15, // upkeep grows by this share of the new price each whole year
@@ -157,7 +173,8 @@ const IronwayTrains = (() => {
   // What a train costs to keep for a month. It goes up with each whole year of age.
   function upkeep(state, train) {
     const years = Math.floor(ageInYears(state, train) + 1e-9);
-    return Math.round(modelById(train.model).upkeep * (1 + AGEING.upkeepPerYear * years));
+    const engine = Math.round(modelById(train.model).upkeep * (1 + AGEING.upkeepPerYear * years)) + (train.helper ? HELPER.upkeep : 0);
+    return train.owner === 'player' ? Math.round(engine * State.rules(state).upkeep) : engine;
   }
 
   // What a train would sell for today. It falls steadily with age, down to a floor.
@@ -182,7 +199,8 @@ const IronwayTrains = (() => {
   function breakdownChance(state, train) {
     if (covered(state, train)) return 0;
     const years = Math.floor((state.day - lastOverhaul(train)) / State.DAYS_PER_YEAR + 1e-9);
-    return BREAKDOWN.chancePerDay + BREAKDOWN.morePerYear * years;
+    const chance = BREAKDOWN.chancePerDay + BREAKDOWN.morePerYear * years;
+    return train.owner === 'player' ? chance * State.rules(state).breakdowns : chance;
   }
 
   // The day a train is due its next service: a year after its last one, or after it was bought.
@@ -201,9 +219,18 @@ const IronwayTrains = (() => {
     return Math.round(modelById(train.model).price * SERVICE.priceShare);
   }
 
-  // What a train is doing: 'works' (being serviced), 'broken' (broken down) or 'running'.
+  // What a train is doing: 'works' (being serviced), 'wreck' (after a crash), 'stuck' (backing up
+  // after meeting another), 'broken' (broken down), 'platform' (waiting for one), 'filling' (waiting
+  // to be full), 'held' (at a signal) or 'running'.
   function condition(train) {
     if (train.works > 0) return 'works';
+    if (train.wreck) return 'wreck';
+    if (train.stuck > 0) return 'stuck';
+    if (train.broken <= 0) {
+      if (train.queued) return 'platform';
+      if (train.waited > 0) return 'filling';
+      if (train.held) return 'held';
+    }
     return train.broken > 0 ? 'broken' : 'running';
   }
 
@@ -257,6 +284,7 @@ const IronwayTrains = (() => {
     if (stations.some((station) => !station || station.owner !== companyId)) {
       return 'a route can only use your own stations';
     }
+    if (stations.some((station) => Track.sizeOf(station).noCargo)) return 'trains only pass a signal station, they don\'t stop there';
     for (let i = 1; i < stations.length; i += 1) {
       if (stations[i] === stations[i - 1]) return 'a route cannot stop at the same station twice in a row';
       if (!Track.shortestPath(state, stations[i - 1], stations[i], companyId)) {
@@ -275,8 +303,9 @@ const IronwayTrains = (() => {
   function settingsFor(given = {}, train = {}) {
     const pattern = given.pattern || train.pattern || 'back';
     const calls = given.calls || train.calls || 'listed';
-    if (!PATTERNS.includes(pattern) || !CALLS.includes(calls)) return null;
-    return { pattern, calls };
+    const loading = given.loading || train.loading || 'leave';
+    if (!PATTERNS.includes(pattern) || !CALLS.includes(calls) || !LOADING.includes(loading)) return null;
+    return { pattern, calls, loading };
   }
 
   // The ids of every station a train calls at: its stops, and for a train that stops at every
@@ -296,17 +325,18 @@ const IronwayTrains = (() => {
     return [...ids];
   }
 
-  // The company's own station on a tile, if there is one.
+  // The company's own station on a tile, if there is one where trains call.
   function ownStationAt(state, tile, companyId) {
     const { width } = state.map;
     return state.stations.find((station) => (
-      station.owner === companyId && station.y * width + station.x === tile)) || null;
+      station.owner === companyId && station.y * width + station.x === tile && !Track.sizeOf(station).noCargo)) || null;
   }
 
   // Loads what is waiting at a station, up to the train's capacity, but only cargo that
   // another stop on its route accepts. The best-paying cargo goes on first.
-  // Changes the state it is given.
+  // Changes the state it is given. Returns how many units came aboard.
   function load(state, train, station) {
+    let taken = 0;
     const others = callsAt(state, train)
       .filter((id) => id !== station.id)
       .map((id) => State.stationById(state, id));
@@ -319,11 +349,43 @@ const IronwayTrains = (() => {
       const units = Math.min(Math.floor(station.waiting[cargo]), roomFor(train, cargo));
       if (units <= 0) continue;
       station.waiting[cargo] -= units;
+      taken += units;
       const lot = train.cargo.find((held) => held.cargo === cargo && held.from === station.id);
       if (lot) lot.units += units;
       else train.cargo.push({ cargo, units, from: station.id, fromX: station.x, fromY: station.y });
       Economy.notePickup(state, station, cargo, train.owner);
     }
+    return taken;
+  }
+
+  // Whether a train could still take on more of something that this station is sent.
+  function couldFill(state, train, station) {
+    const others = callsAt(state, train).filter((id) => id !== station.id).map((id) => State.stationById(state, id));
+    return station.serves.some((id) => {
+      const { kind } = state.map.places[id];
+      const cargo = Economy.MAKES[kind] || (Economy.CONVERTS[kind] && Economy.CONVERTS[kind].to);
+      return cargo && roomFor(train, cargo) >= 1 && others.some((other) => Economy.accepts(state, other, cargo));
+    });
+  }
+
+  // A train told to wait until full looks again for more to load, and stays while there is more
+  // to come. Passengers won't sit and wait, though: after two days some get off at every look, and
+  // the rest pay less. Returns whether it stays. Changes the state it is given.
+  function keepFilling(state, train, station) {
+    if (train.loading !== 'full' || (train.waited || 0) >= FILLING.longest) return false;
+    load(state, train, station);
+    if (!couldFill(state, train, station)) return false;
+    train.waited = (train.waited || 0) + FILLING.look;
+    if (train.waited > FILLING.patience) {
+      for (const lot of train.cargo) {
+        if (lot.cargo !== 'passengers') continue;
+        lot.units = Math.floor(lot.units * (1 - FILLING.walkOff));
+        lot.fare = Math.max(FILLING.lowestFare, (lot.fare === undefined ? 1 : lot.fare) - FILLING.fareLoss);
+      }
+      train.cargo = train.cargo.filter((lot) => lot.units > 0);
+    }
+    train.wait = FILLING.look;
+    return true;
   }
 
   // Hands over every lot this station accepts, and reports each payment.
@@ -363,15 +425,39 @@ const IronwayTrains = (() => {
     return train.detour === null || train.detour === undefined ? train.route[train.stop] : train.detour;
   }
 
+  // The other trains waiting for a platform at a station.
+  function queueAt(state, station, train) {
+    return state.trains.filter((other) => other !== train && other.queued === station.id);
+  }
+
+  // Whether every platform at a station is taken. An express goes ahead of other trains waiting.
+  function noPlatform(state, train, station) {
+    const tile = station.y * state.map.width + station.x;
+    const loading = state.trains.filter((other) => (
+      other !== train && other.owner === train.owner && !other.queued && other.along === 0
+      && other.path[other.at] === tile && (other.wait > 0 || other.works > 0)));
+    if (loading.length >= Track.platformsAt(station)) return true;
+    return !train.express && loading.length + queueAt(state, station, train).filter((other) => other.express).length >= Track.platformsAt(station);
+  }
+
   // A train calls at a station: unload, load, then stand a while. At a Service depot it is
   // also serviced, for the usual price, once it is getting near due and the company can pay.
   function callAt(state, train, station, events) {
+    if (train.owner === 'player' && noPlatform(state, train, station)) {
+      train.queued = station.id;
+      train.wait = STOP_DAYS / 4; // it tries again soon
+      return;
+    }
+    const crowded = Boolean(train.queued) || queueAt(state, station, train).length > 0;
+    train.queued = null;
     events.push({
       type: 'trainArrived', company: train.owner, train: train.id, station: station.id, x: station.x, y: station.y,
     });
     unload(state, train, station, events);
+    const upgraded = upgradeHere(state, train, station, events); // before loading, so the new cars fill too
     load(state, train, station);
-    train.wait = stopDays(station);
+    train.wait = stopDays(station) * (crowded && !Track.hasUpgrade(station, 'yard') ? 2 : 1);
+    if (upgraded) return;
     const cost = serviceCost(train);
     const company = state.companies[train.owner];
     if (Track.hasUpgrade(station, 'depot') && serviceShare(state, train) <= SERVICE.depotBelow && company.cash >= cost) {
@@ -381,6 +467,62 @@ const IronwayTrains = (() => {
         type: 'trainServiced', company: train.owner, train: train.id, cost, x: station.x, y: station.y, depot: station.id,
       });
     }
+  }
+
+  // Carries out an upgrade the player has ordered, once the train stands at a station with a
+  // Service depot and the company can pay. Returns whether it did. Changes the state it is given.
+  function upgradeHere(state, train, station, events) {
+    if (!train.upgrade || !Track.hasUpgrade(station, 'depot')) return false;
+    if (!worthReplacing(state, train)) {
+      train.upgrade = null;
+      return false;
+    }
+    const cost = replaceCost(state, train);
+    const company = state.companies[train.owner];
+    if (company.cash < cost) {
+      // It says so once, and tries again at its next call.
+      if (!train.upgrade.short) events.push({ type: 'upgradeShort', company: train.owner, train: train.id, cost, station: station.id });
+      train.upgrade.short = true;
+      return false;
+    }
+    const was = train.name;
+    renew(state, train);
+    train.works = SERVICE.days;
+    company.cash -= cost;
+    events.push({
+      type: 'trainUpgraded', company: train.owner, train: train.id, was, name: train.name, model: train.model,
+      cost, x: station.x, y: station.y, station: station.id,
+    });
+    return true;
+  }
+
+  // Where a train waiting for its upgrade will have it: { station, onRoute }, or null when no
+  // station with a Service depot can be reached. One it calls at anyway comes first, then the nearest.
+  function upgradeStop(state, train) {
+    const calls = callsAt(state, train).map((id) => State.stationById(state, id));
+    const usual = calls.find((station) => Track.hasUpgrade(station, 'depot'));
+    if (usual) return { station: usual, onRoute: true };
+    const from = calls[0];
+    let best = null;
+    for (const station of state.stations) {
+      if (station.owner !== train.owner || !Track.hasUpgrade(station, 'depot')) continue;
+      const path = Track.shortestPath(state, from, station, train.owner);
+      if (path && (!best || path.length < best.length)) best = { station, length: path.length };
+    }
+    return best ? { station: best.station, onRoute: false } : null;
+  }
+
+  // With no depot on its route, a train waiting for its upgrade makes one trip to the nearest,
+  // then goes back to its stops. It only sets off once the company can pay.
+  function headForDepot(state, train) {
+    if (!train.upgrade || state.companies[train.owner].cash < replaceCost(state, train)) return false;
+    const stop = upgradeStop(state, train);
+    if (!stop || stop.onRoute) return false;
+    const path = Track.shortestPath(state, State.stationById(state, train.route[train.stop]), stop.station, train.owner);
+    if (!path) return false;
+    train.detour = stop.station.id;
+    setOff(train, path);
+    return true;
   }
 
   // A train pulls in to the stop it was heading for.
@@ -395,6 +537,15 @@ const IronwayTrains = (() => {
     train.works = SERVICE.days;
     train.serviced = state.day;
     train.coveredUntil = state.day + SERVICE.days + SERVICE.coverDays;
+  }
+
+  // Puts a train at the start of a new way.
+  function setOff(train, path) {
+    train.path = path;
+    train.at = 0;
+    train.along = 0;
+    train.grant = 0; // no signal has cleared it yet
+    train.waited = 0;
   }
 
   // Sets a standing train off toward its next stop. At the end of its list it turns back, or on a
@@ -412,11 +563,10 @@ const IronwayTrains = (() => {
       train.detour = null;
       train.stop = 0;
       train.heading = 1;
-      train.path = path;
-      train.at = 0;
-      train.along = 0;
+      setOff(train, path);
       return;
     }
+    if (headForDepot(state, train)) return;
     let next = train.stop + train.heading;
     if (train.pattern === 'loop') {
       train.heading = 1;
@@ -433,57 +583,78 @@ const IronwayTrains = (() => {
       return;
     }
     train.stop = next;
-    train.path = path;
-    train.at = 0;
-    train.along = 0;
+    setOff(train, path);
+  }
+
+  // How many times as long a train takes over a hill tile.
+  function hillSlowdown(train) {
+    if (train.owner !== 'player') return HILL_SLOWDOWN;
+    if (train.helper) return HELPER.slowdown;
+    return carried(train) >= HEAVY.load ? HEAVY.slowdown : HILL_SLOWDOWN;
   }
 
   // How many days a train takes to cross from one tile onto the next. A diagonal is longer.
   function daysToCross(state, train, from, tile) {
-    const slow = state.map.terrain[tile] === 'hill' ? HILL_SLOWDOWN : 1;
+    const slow = state.map.terrain[tile] === 'hill' ? hillSlowdown(train) : 1;
     const { width } = state.map;
     const diagonal = from % width !== tile % width && Math.floor(from / width) !== Math.floor(tile / width);
     return (slow * (diagonal ? Track.DIAGONAL_LENGTH : 1)) / speedOf(train);
   }
 
-  // Moves one train forward by `days`. Changes the state it is given.
-  function moveTrain(state, train, days, events) {
+  // Moves one train forward by `days`. Changes the state it is given. With `where` (the player's
+  // trains) it keeps to signals and behind the train in front, and `ran` gathers the steps it runs.
+  function moveTrain(state, train, days, events, where = null, ran = null) {
     let left = days;
+    const spend = (what) => {
+      const spent = Math.min(left, train[what]);
+      train[what] -= spent;
+      left -= spent;
+      if (train[what] <= 1e-9) train[what] = 0;
+    };
     while (left > 1e-9) {
       if (train.works > 0) {
-        const spent = Math.min(left, train.works);
-        train.works -= spent;
-        left -= spent;
-        if (train.works <= 1e-9) train.works = 0;
+        spend('works');
+      } else if (train.stuck > 0) {
+        spend('stuck');
       } else if (train.broken > 0) {
-        const spent = Math.min(left, train.broken);
-        train.broken -= spent;
-        left -= spent;
+        spend('broken');
+        if (train.broken === 0) train.wreck = false;
       } else if (train.wait > 0) {
-        const spent = Math.min(left, train.wait);
-        train.wait -= spent;
-        left -= spent;
-        if (train.wait <= 1e-9) {
-          train.wait = 0;
-          if (train.calling) train.calling = false; // done at a station on the way: on along the same leg
-          else depart(state, train);
+        spend('wait');
+        if (train.wait === 0) {
+          const here = train.calling || train.queued ? ownStationAt(state, train.path[train.at], train.owner)
+            : State.stationById(state, headingFor(train));
+          if (train.queued) callAt(state, train, here, events);
+          else if (here && keepFilling(state, train, here)) continue;
+          else if (train.calling) {
+            train.calling = false; // done at a station on the way: on along the same leg
+            train.waited = 0;
+          } else depart(state, train);
         }
       } else if (train.at >= train.path.length - 1) {
         arrive(state, train, events); // already there, which only a one-tile leg could cause
       } else {
+        const may = where ? Traffic.mayRun(state, where, train, left, events) : Infinity;
+        if (may <= 1e-9) return; // held at a signal, or close behind another train
         const crossing = daysToCross(state, train, train.path[train.at], train.path[train.at + 1]);
         const toGo = (1 - train.along) * crossing;
-        if (left >= toGo - 1e-9) {
+        if (train.along + may < 1 - 1e-9 && left >= may * crossing) {
+          train.along += may; // up to the train in front, and no further
+          left = 0;
+        } else if (left >= toGo - 1e-9) {
           left -= Math.min(left, toGo);
+          if (ran) ran.push([train.path, train.at]);
           train.at += 1;
           train.along = 0;
+          if (where && train.clear && Traffic.isPassingPlace(where, train.path[train.at])) train.clear = false;
           if (train.at === train.path.length - 1) {
             arrive(state, train, events);
           } else if (train.calls === 'every') {
             const station = ownStationAt(state, train.path[train.at], train.owner);
             if (station) {
-              callAt(state, train, station, events);
+              train.grant = 0;
               train.calling = true;
+              callAt(state, train, station, events);
             }
           }
         } else {
@@ -494,15 +665,30 @@ const IronwayTrains = (() => {
     }
   }
 
+  // Moves every train. The rival's run as they please; the player's move together in small steps,
+  // so that signals, trains in front and head-on meetings are all seen in time.
   function moveTrains(state, days, events) {
-    for (const train of state.trains) moveTrain(state, train, days, events);
+    for (const train of state.trains) if (train.owner !== 'player') moveTrain(state, train, days, events);
+    const mine = state.trains.filter((train) => train.owner === 'player');
+    if (mine.length === 0) return;
+    const where = Traffic.layout(state, 'player');
+    const steps = mine.length === 1 ? 1 : Math.max(1, Math.ceil(days / TRAFFIC_STEP - 1e-9));
+    for (let step = 0; step < steps; step += 1) {
+      const runs = new Map();
+      for (const train of mine) {
+        const ran = [];
+        runs.set(train.id, ran);
+        moveTrain(state, train, days / steps, events, where, ran);
+      }
+      if (mine.length > 1) Traffic.meetings(state, where, runs, events);
+    }
   }
 
   // Once a day each running train may break down, more likely the longer since its last service.
   // A broken-down train stops where it is for a few days. Changes the state it is given.
   function rollBreakdowns(state, events) {
     for (const train of state.trains) {
-      if (train.broken > 0 || train.works > 0) continue;
+      if (train.broken > 0 || train.works > 0 || train.stuck > 0) continue;
       if (Random.roll(state) >= breakdownChance(state, train)) continue;
       const spread = BREAKDOWN.longest - BREAKDOWN.shortest + 1;
       train.broken = BREAKDOWN.shortest + Math.floor(Random.roll(state) * spread);
@@ -548,6 +734,17 @@ const IronwayTrains = (() => {
       route: route.slice(),
       pattern: chosen.pattern, // 'back' or 'loop'
       calls: chosen.calls, // 'listed' or 'every'
+      loading: chosen.loading, // 'leave' when it has stood its time, or wait until 'full'
+      express: Boolean(settings.express), // others wait aside for it at signals
+      helper: false, // whether it has a helper engine for hills
+      held: false, // standing at a signal
+      heldFor: 0, // how many days it has
+      grant: 0, // how far along its way the last signal cleared it
+      clear: false, // being seen past another train by hand
+      stuck: 0, // days left backing up after meeting another train
+      wreck: false,
+      queued: null, // the station where it waits for a platform
+      waited: 0, // days it has waited to be full
       cars, // how many of each kind of car it pulls
       calling: false, // standing at a station part-way along a leg
       stop: 0, // which stop on the route it is at or heading for
@@ -629,6 +826,7 @@ const IronwayTrains = (() => {
     const chosen = settingsFor(settings, train);
     train.pattern = chosen.pattern;
     train.calls = chosen.calls;
+    train.loading = chosen.loading;
     if (train.pattern === 'loop') train.heading = 1;
     train.route = route.slice();
     if (route[train.stop] === target) {
@@ -676,18 +874,9 @@ const IronwayTrains = (() => {
     return newestModel(state).price - value(state, train);
   }
 
-  // Sells a train and buys the newest model in its place. The new train carries on from
-  // where the old one was, on the same route, with whatever load fits.
-  function replaceTrain(state, trainId, companyId = 'player') {
-    if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
-    const old = ownTrain(state, trainId, companyId);
-    if (!old) return State.refuse(state, 'that is not your train');
-    if (!worthReplacing(state, old)) return State.refuse(state, 'it is already the newest model');
-    const cost = replaceCost(state, old);
-    if (state.companies[companyId].cash < cost) return State.refuse(state, 'not enough cash');
-    const next = State.clone(state);
-    const train = State.trainById(next, trainId);
-    const model = newestModel(next);
+  // Puts the newest engine on a train's route in place of the old one. Changes the state it is given.
+  function renew(state, train) {
+    const model = newestModel(state);
     // The new engine keeps the train's cars, and any slots it has to spare get Mixed cars.
     const cars = carsOf(train);
     const slots = carSlots(model);
@@ -699,14 +888,192 @@ const IronwayTrains = (() => {
     train.model = model.id;
     train.cars = cars;
     train.name = `${model.name} ${train.id}`;
-    train.bought = next.day;
+    train.bought = state.day;
     train.broken = 0;
     // It is a new engine: no service record, no cover and no breakdowns yet.
     train.works = 0;
     train.serviced = null;
     train.coveredUntil = 0;
     train.breakdowns = 0;
+    train.upgrade = null;
     fitLoad(train);
+    return model;
+  }
+
+  // ---- The player's fleet: ordering upgrades, and looking after every train at once. ----
+
+  // Orders an upgrade to the newest engine. Nothing changes until the train next stands at a
+  // station with a Service depot; it is paid for then too, at that day's price.
+  function orderUpgrade(state, trainId, companyId = 'player') {
+    if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
+    const train = ownTrain(state, trainId, companyId);
+    if (!train) return State.refuse(state, 'that is not your train');
+    if (train.upgrade) return State.refuse(state, 'its upgrade is already ordered');
+    if (!worthReplacing(state, train)) return State.refuse(state, 'it is already the newest model');
+    const next = State.clone(state);
+    State.trainById(next, trainId).upgrade = { ordered: next.day };
+    return State.done(next, [{ type: 'upgradesOrdered', company: companyId, trains: [trainId] }]);
+  }
+
+  function cancelUpgrade(state, trainId, companyId = 'player') {
+    if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
+    const train = ownTrain(state, trainId, companyId);
+    if (!train) return State.refuse(state, 'that is not your train');
+    if (!train.upgrade) return State.refuse(state, 'no upgrade is ordered');
+    const next = State.clone(state);
+    State.trainById(next, trainId).upgrade = null;
+    return State.done(next, [{ type: 'upgradeCancelled', company: companyId, train: trainId }]);
+  }
+
+  // A company's trains with an older engine and no upgrade ordered yet.
+  function outdated(state, companyId = 'player') {
+    const newest = newestModel(state).id;
+    return state.trains.filter((train) => train.owner === companyId && train.model !== newest && !train.upgrade);
+  }
+
+  // Orders every one of those upgrades. Changes the state it is given.
+  function orderAll(state, companyId, events) {
+    const trains = outdated(state, companyId);
+    for (const train of trains) train.upgrade = { ordered: state.day };
+    if (trains.length > 0) events.push({ type: 'upgradesOrdered', company: companyId, trains: trains.map((train) => train.id) });
+  }
+
+  function orderAllUpgrades(state, companyId = 'player') {
+    if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
+    if (outdated(state, companyId).length === 0) return State.refuse(state, 'every train has the newest engine, or its upgrade is ordered');
+    const next = State.clone(state);
+    const events = [];
+    orderAll(next, companyId, events);
+    return State.done(next, events);
+  }
+
+  // Whether upgrades are ordered by themselves whenever a new engine goes on sale.
+  function setAutoUpgrade(state, on, companyId = 'player') {
+    if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
+    const next = State.clone(state);
+    next.companies[companyId].autoUpgrade = Boolean(on);
+    const events = [];
+    if (on) orderAll(next, companyId, events);
+    return State.done(next, events);
+  }
+
+  function newEngineOnSale(state, events) {
+    for (const companyId of State.COMPANY_IDS) if (state.companies[companyId].autoUpgrade) orderAll(state, companyId, events);
+  }
+
+  // A company's trains that are half-way to due a service, or nearer, the neediest first.
+  function needService(state, companyId = 'player') {
+    return state.trains
+      .filter((train) => train.owner === companyId && !(train.works > 0) && serviceShare(state, train) <= SERVICE.depotBelow)
+      .sort((a, b) => serviceShare(state, a) - serviceShare(state, b));
+  }
+
+  // Services all of those that the company can pay for, neediest first.
+  function serviceFleet(state, companyId = 'player') {
+    if (needService(state, companyId).length === 0) return State.refuse(state, 'no train needs a service yet');
+    let now = state;
+    const events = [];
+    for (const train of needService(state, companyId)) {
+      const result = serviceTrain(now, train.id, companyId);
+      if (!result.ok) continue;
+      now = result.state;
+      events.push(...result.events);
+    }
+    return events.length > 0 ? State.done(now, events) : State.refuse(state, 'not enough cash');
+  }
+
+  // Buys another train like one the company has: the same stops and settings, with the newest
+  // engine. Its cars are the same too, and spare places get more of the kind it has most of.
+  function copyTrain(state, trainId, companyId = 'player') {
+    const train = ownTrain(state, trainId, companyId);
+    if (!train) return State.refuse(state, 'that is not your train');
+    const model = newestModel(state);
+    const cars = carsOf(train);
+    const most = CAR_KIND_IDS.slice().sort((a, b) => cars[b] - cars[a])[0];
+    cars[most] += Math.max(0, carSlots(model) - carCount(cars));
+    return buyTrain(state, train.route, model.id, companyId, {
+      pattern: train.pattern, calls: train.calls, loading: train.loading, express: train.express, cars,
+    });
+  }
+
+  // ---- How a train is run: waiting to fill, express, a helper engine. ----
+
+  // Changes one of a train's free settings: { loading: 'leave' | 'full' } or { express: true | false }.
+  function setRunning(state, trainId, choice, companyId = 'player') {
+    if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
+    if (!ownTrain(state, trainId, companyId)) return State.refuse(state, 'that is not your train');
+    if (choice.loading !== undefined && !LOADING.includes(choice.loading)) return State.refuse(state, 'there is no such setting');
+    const next = State.clone(state);
+    const train = State.trainById(next, trainId);
+    if (choice.loading !== undefined) train.loading = choice.loading;
+    if (choice.express !== undefined) train.express = Boolean(choice.express);
+    return State.done(next, [{ type: 'trainSet', company: companyId, train: trainId }]);
+  }
+
+  // Buys a helper engine for a train. It stays with the train through any upgrade.
+  function addHelper(state, trainId, companyId = 'player') {
+    if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
+    const train = ownTrain(state, trainId, companyId);
+    if (!train) return State.refuse(state, 'that is not your train');
+    if (train.helper) return State.refuse(state, 'it already has a helper engine');
+    if (state.companies[companyId].cash < HELPER.price) return State.refuse(state, 'not enough cash');
+    const next = State.clone(state);
+    State.trainById(next, trainId).helper = true;
+    next.companies[companyId].cash -= HELPER.price;
+    return State.done(next, [{ type: 'helperAdded', company: companyId, train: trainId, cost: HELPER.price }]);
+  }
+
+  // ---- Which of the company's trains could run into each other. ----
+
+  // Every trip its trains make between two places they stand at.
+  function legsOf(state, companyId) {
+    const legs = [];
+    for (const train of state.trains) {
+      if (train.owner !== companyId) continue;
+      const { route } = train;
+      const trips = route.slice(1).map((id, i) => [route[i], id]);
+      if (train.pattern === 'loop') trips.push([route[route.length - 1], route[0]]);
+      else trips.push(...trips.map(([from, to]) => [to, from]));
+      for (const [from, to] of trips) {
+        const path = Track.shortestPath(state, State.stationById(state, from), State.stationById(state, to), companyId);
+        if (!path) continue;
+        let start = 0;
+        for (let k = 1; k < path.length; k += 1) {
+          if (k === path.length - 1 || (train.calls === 'every' && ownStationAt(state, path[k], companyId))) {
+            legs.push({ train: train.id, path: path.slice(start, k + 1) });
+            start = k;
+          }
+        }
+      }
+    }
+    return legs;
+  }
+
+  // The pairs of trains that could meet head-on, and the best way to stop it: signals placed by
+  // hand where trains set off without one, or a signal station on the line.
+  function crashRisk(state, companyId = 'player') {
+    const { pairs, places, tiles } = Traffic.risks(state, legsOf(state, companyId), companyId);
+    if (pairs.length === 0) return { pairs, fix: null };
+    const spot = (tile) => ({ x: tile % state.map.width, y: Math.floor(tile / state.map.width) });
+    if (State.rules(state).handSignals) {
+      return { pairs, fix: { kind: 'signals', tiles: places.map(spot), cost: places.length * Traffic.SIGNAL_PRICE } };
+    }
+    const at = Traffic.signalStationSpot(state, places, tiles, companyId);
+    return { pairs, fix: at ? { kind: 'station', ...at, cost: Track.STATION_SIZES[0].price } : null };
+  }
+
+  // Sells a train and buys the newest model in its place. The new train carries on from
+  // where the old one was, on the same route, with whatever load fits.
+  function replaceTrain(state, trainId, companyId = 'player') {
+    if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
+    const old = ownTrain(state, trainId, companyId);
+    if (!old) return State.refuse(state, 'that is not your train');
+    if (!worthReplacing(state, old)) return State.refuse(state, 'it is already the newest model');
+    const cost = replaceCost(state, old);
+    if (state.companies[companyId].cash < cost) return State.refuse(state, 'not enough cash');
+    const next = State.clone(state);
+    const train = State.trainById(next, trainId);
+    const model = renew(next, train);
     next.companies[companyId].cash -= cost;
     return State.done(next, [{
       type: 'trainReplaced', company: companyId, train: trainId, model: model.id, cost,
@@ -748,6 +1115,8 @@ const IronwayTrains = (() => {
     return State.done(next, [{ type: 'carRemoved', company: companyId, train: trainId, kind, lost: before - carried(train) }]);
   }
 
+  Traffic.priceEnginesWith((train) => modelById(train.model).price);
+
   return {
     CAR_KINDS, CAR_KIND_IDS, CAR_UNITS, CAR_PRICE, SPARE_CAR_SPEEDUP,
     carSlots, carsOf, carCount, checkCars, capacityOf, roomFor, speedOf, addCar, removeCar,
@@ -757,6 +1126,8 @@ const IronwayTrains = (() => {
     condition, earnings, carried, position, stopDays,
     routeProblem, stopsProblem, setStops, headingFor, moveTrains, rollBreakdowns, endMonth, buyTrain, sellTrain, serviceTrain,
     replaceTrain, replaceCost, worthReplacing,
+    orderUpgrade, cancelUpgrade, orderAllUpgrades, setAutoUpgrade, newEngineOnSale, outdated, upgradeStop,
+    needService, serviceFleet, copyTrain, setRunning, addHelper, crashRisk, HELPER, FILLING, HEAVY,
   };
 })();
 

@@ -51,11 +51,11 @@ test('a straight drag gives a straight line', () => {
   assert.equal(turns(found.tiles), 0);
 });
 
-test('the line finds its way round a farm in the way', () => {
-  const state = gameOn(FLAT, [{ kind: 'farm', name: 'Midfield Farm', x: 4, y: 3 }]);
+test('the line finds its way round a town in the way when that is not much longer', () => {
+  const state = gameOn(FLAT, [{ kind: 'town', name: 'Midby', x: 4, y: 3 }]);
   const inTheWay = (tile) => Land.placeAt(state.map, tile.x, tile.y) !== null;
 
-  const found = Game.routeTrack(state, { x: 1, y: 3 }, { x: 8, y: 3 }, 'player', RIGHT);
+  const found = Game.routeTrack(state, { x: 1, y: 2 }, { x: 4, y: 5 }, 'player');
 
   assert.equal(found.ok, true);
   assert.equal(found.tiles.some(inTheWay), false);
@@ -79,9 +79,9 @@ test('it runs along your own track where that is on the way', () => {
   assert.equal(Game.planTrack(state, found.tiles).newTiles.length, 4, 'only the gaps are new');
 });
 
-test('a line cannot end on a place or run off the map', () => {
+test('a line can end at a place, but not run off the map', () => {
   const state = gameOn(FLAT, [{ kind: 'farm', name: 'Midfield Farm', x: 4, y: 3 }]);
 
-  assert.equal(Game.routeTrack(state, { x: 1, y: 3 }, { x: 4, y: 3 }).ok, false);
+  assert.equal(Game.routeTrack(state, { x: 1, y: 3 }, { x: 4, y: 3 }).ok, true);
   assert.equal(Game.routeTrack(state, { x: 1, y: 3 }, { x: 12, y: 3 }).ok, false);
 });

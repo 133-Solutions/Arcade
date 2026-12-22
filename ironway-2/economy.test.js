@@ -235,7 +235,7 @@ test('a price above normal comes back down toward it', () => {
 });
 
 test('demand stays within its bounds, however much is delivered and however long it is left', () => {
-  const { state, west, east } = twoTownsJoined({ seed: 9 });
+  const { state, west, east } = twoTownsJoined({ seed: 9, difficulty: 'easy' });
   let now = state;
   for (let i = 0; i < 4; i += 1) now = must(Game.buyTrain(now, [west, east])); // far more trains than the towns need
   const check = (at) => {

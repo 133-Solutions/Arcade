@@ -55,6 +55,9 @@ const IronwayEconomy = (() => {
 
   // How many units of one cargo a station will hold.
   function holdsAt(station) {
+    const { holds, noCargo } = Track.sizeOf(station);
+    if (noCargo || holds > Track.upgradeById('warehouse').holds) return holds;
+    if (holds < WAITING_CAP) return holds;
     return Track.hasUpgrade(station, 'warehouse') ? Track.upgradeById('warehouse').holds : WAITING_CAP;
   }
 
@@ -165,7 +168,7 @@ const IronwayEconomy = (() => {
   function deliver(state, station, lot, companyId) {
     const { cargo, units } = lot;
     const tiles = Land.distance(station, { x: lot.fromX, y: lot.fromY });
-    const amount = Math.round(priceAt(state, station, cargo) * units * tiles);
+    const amount = Math.round(priceAt(state, station, cargo) * units * tiles * (lot.fare === undefined ? 1 : lot.fare));
     const company = state.companies[companyId];
     company.cash += amount;
     company.month.income += amount;

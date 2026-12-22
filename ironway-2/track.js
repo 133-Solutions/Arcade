@@ -9,6 +9,12 @@ const IronwayTrack = (() => {
 
   // What one tile of track costs to build, by what it crosses. A river tile needs a bridge.
   const TRACK_COST = { flat: 1000, hill: 3000, bridge: 8000 };
+  // Laying track through a town means buying up what is in the way, so each such tile costs this
+  // much on top. That money is spent, not kept: it doesn't count toward net worth.
+  const THROUGH_COST = { town: 25000 };
+  // A line through a farm, mine or factory costs only the track, and the business pays for the rail
+  // spur it gets: once ever for each business, when its track is joined to one of the player's stations.
+  const SPUR_PAYS = 8000;
   const STATION_PRICE = 10000;
   const REMOVAL_REFUND = 0.5; // the share of a tile's build cost that taking it up pays back
   const CARGO_TYPES = ['passengers', 'grain', 'ore', 'food', 'goods'];
@@ -45,20 +51,33 @@ const IronwayTrack = (() => {
     return terrain === 'river' ? 'bridge' : terrain;
   }
 
+  // What going through whatever stands on a tile adds to the price; nothing on open land.
+  function throughCost(map, x, y) {
+    const place = Land.placeAt(map, x, y);
+    return place && place.kind === 'town' ? THROUGH_COST.town : 0;
+  }
+
   // Works out what a line of track would cost, without building it.
   // `tiles` is the line in order, each tile joined to the next. Tiles the company already has
   // track on are free, so a new line can run along an old one.
-  function planTrack(state, tiles, companyId = 'player') {
+  // With { second: true } the line gets a second track too, new tiles and old ones alike, except
+  // under stations, where trains can pass anyway. A second track costs what the first one does.
+  function planTrack(state, tiles, companyId = 'player', { second = false } = {}) {
     const { map } = state;
     const parts = {
       flat: { tiles: 0, cost: 0 },
       hill: { tiles: 0, cost: 0 },
       bridge: { tiles: 0, cost: 0 },
+      second: { tiles: 0, cost: 0 },
+      through: { tiles: 0, cost: 0 }, // the extra for going through towns
+      spur: { tiles: 0, pays: 0 }, // businesses on the line that will pay for their spur, and how much
       diagonal: { tiles: 0, cost: 0 }, // the extra for tiles the line enters diagonally
     };
-    const refusal = (reason, tile) => ({ ok: false, reason, tile, total: 0, parts, newTiles: [] });
+    const refusal = (reason, tile) => ({ ok: false, reason, tile, total: 0, parts, newTiles: [], secondTiles: [] });
     if (!Array.isArray(tiles) || tiles.length === 0) return refusal('no tiles chosen');
     const newTiles = [];
+    const secondTiles = [];
+    let secondBridges = 0;
     for (let i = 0; i < tiles.length; i += 1) {
       const tile = tiles[i];
       if (!Land.inside(map, tile.x, tile.y)) return refusal('that is off the map', tile);
@@ -71,16 +90,29 @@ const IronwayTrack = (() => {
         return refusal('track leaves a station straight, not on a diagonal', tile);
       }
       const place = Land.placeAt(map, tile.x, tile.y);
-      if (place) {
+      if (place && companyId !== 'player') { // the rival goes round
         const what = place.kind === 'town' ? 'a town' : `a ${place.kind}`;
         return refusal(`track cannot go through ${what}`, tile);
       }
       const at = Land.index(map, tile.x, tile.y);
       const owner = state.track[at];
       if (owner && owner !== companyId) return refusal('that tile has the other company\'s track', tile);
+      const kind = trackKind(map, tile.x, tile.y);
+      const through = throughCost(map, tile.x, tile.y);
+      if (second && !(state.second || {})[at] && !secondTiles.includes(at) && !stationOn(state, tile.x, tile.y)) {
+        secondTiles.push(at);
+        parts.second.tiles += 1;
+        parts.second.cost += TRACK_COST[kind];
+        if (kind === 'bridge') secondBridges += 1;
+        parts.through.cost += through;
+        if (through && owner) parts.through.tiles += 1;
+      }
       if (owner || newTiles.includes(at)) continue;
       newTiles.push(at);
-      const kind = trackKind(map, tile.x, tile.y);
+      if (through) {
+        parts.through.tiles += 1;
+        parts.through.cost += through;
+      }
       parts[kind].tiles += 1;
       parts[kind].cost += TRACK_COST[kind];
       if (step && step.x !== 0 && step.y !== 0) {
@@ -88,29 +120,56 @@ const IronwayTrack = (() => {
         parts.diagonal.cost += Math.round(TRACK_COST[kind] * DIAGONAL_EXTRA);
       }
     }
-    if (newTiles.length === 0) return refusal('track is already there');
-    const total = parts.flat.cost + parts.hill.cost + parts.bridge.cost + parts.diagonal.cost;
-    return { ok: true, total, parts, newTiles, affordable: total <= state.companies[companyId].cash };
+    if (newTiles.length === 0 && secondTiles.length === 0) return refusal(second ? 'there are two tracks there already' : 'track is already there');
+    if (companyId === 'player') {
+      const businesses = new Set(newTiles.map((at) => map.placeOn[at]).filter((id) => id !== -1 && map.places[id].kind !== 'town' && !(state.spurs || {})[id]));
+      parts.spur = { tiles: businesses.size, pays: businesses.size * SPUR_PAYS };
+    }
+    const total = parts.flat.cost + parts.hill.cost + parts.bridge.cost + parts.diagonal.cost + parts.second.cost + parts.through.cost;
+    return { ok: true, total, parts, newTiles, secondTiles, secondBridges, affordable: total <= state.companies[companyId].cash };
+  }
+
+  // Pays the player for each business whose new spur has just been joined to one of their stations.
+  // Each business pays once in a game, whatever is laid or taken up later. Changes the state it is given.
+  function settleSpurs(state, companyId) {
+    if (companyId !== 'player') return [];
+    const events = [];
+    state.spurs = state.spurs || {};
+    for (const place of state.map.places) {
+      if (place.kind === 'town' || state.spurs[place.id]) continue;
+      const on = place.tiles.find((tile) => state.track[Land.index(state.map, tile.x, tile.y)] === companyId);
+      if (!on) continue;
+      const joined = state.stations.some((station) => station.owner === companyId && !sizeOf(station).noCargo
+        && shortestPath(state, station, on, companyId));
+      if (!joined) continue;
+      state.spurs[place.id] = true;
+      state.companies[companyId].cash += SPUR_PAYS;
+      events.push({ type: 'spurPaid', company: companyId, place: place.id, name: place.name, amount: SPUR_PAYS, x: on.x, y: on.y });
+    }
+    return events;
   }
 
   // Builds a planned line and takes its cost from the company's cash.
-  function buildTrack(state, tiles, companyId = 'player') {
+  function buildTrack(state, tiles, companyId = 'player', options = {}) {
     if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
-    const plan = planTrack(state, tiles, companyId);
+    const plan = planTrack(state, tiles, companyId, options);
     if (!plan.ok) return State.refuse(state, plan.reason);
     if (!plan.affordable) return State.refuse(state, 'not enough cash');
     const next = State.clone(state);
     const company = next.companies[companyId];
     for (const at of plan.newTiles) next.track[at] = companyId;
+    next.second = next.second || {};
+    for (const at of plan.secondTiles) next.second[at] = true;
     company.cash -= plan.total;
-    // The diagonal extra is spent, not kept: taking the track up later refunds its plain cost.
-    company.built += plan.total - plan.parts.diagonal.cost;
+    // The diagonal and through-town extras are spent, not kept: taking the track up later refunds its plain cost.
+    company.built += plan.total - plan.parts.diagonal.cost - plan.parts.through.cost;
     company.month.building += plan.total;
-    company.trackTiles += plan.newTiles.length;
-    company.bridges += plan.parts.bridge.tiles;
+    company.trackTiles += plan.newTiles.length + plan.secondTiles.length; // a second track is kept up like the first
+    company.bridges += plan.parts.bridge.tiles + plan.secondBridges;
+    const spurs = settleSpurs(next, companyId);
     return State.done(next, [{
-      type: 'trackBuilt', company: companyId, tiles: plan.newTiles.length, cost: plan.total,
-    }]);
+      type: 'trackBuilt', company: companyId, tiles: plan.newTiles.length, second: plan.secondTiles.length, cost: plan.total,
+    }, ...spurs]);
   }
 
   // A station's name comes from the nearest town. A second station near the same town
@@ -133,11 +192,19 @@ const IronwayTrack = (() => {
     }
   }
 
+  function signalName(state) {
+    for (let number = 1; ; number += 1) {
+      if (!state.stations.some((station) => station.name === `Signal ${number}`)) return `Signal ${number}`;
+    }
+  }
+
   // What can be added to a station, once each. Prices count as building, like the station itself.
   const STATION_UPGRADES = [
     { id: 'reach', name: 'Wider reach', price: 15000, reach: 3, does: 'Serves places up to 3 tiles away, not 2.' },
     { id: 'warehouse', name: 'Warehouse', price: 8000, holds: 300, does: 'Holds up to 300 of each cargo, not 150.' },
     { id: 'loading', name: 'Fast loading', price: 6000, stopShare: 0.5, does: 'Trains stand here for half as long.' },
+    { id: 'platforms', name: 'More platforms', price: 10000, platforms: 2, does: 'Two more trains can load here at once.' },
+    { id: 'yard', name: 'Switch yard', price: 18000, does: 'Trains that find every platform full wait off the main line, so a busy stop no longer takes twice as long.' },
     // Opens with servicing trains, so `unlock` names that feature rather than its own.
     {
       id: 'depot', name: 'Service depot', price: 12000, unlock: 'service',
@@ -145,17 +212,55 @@ const IronwayTrack = (() => {
     },
   ];
 
+  // The sizes a station can be, smallest first, and any of them can be built from the start.
+  // `reach` is how many tiles away it serves places, `holds` how much of each cargo it keeps, and
+  // `has` the upgrades built into it. A signal station handles no cargo at all: it runs the signals
+  // near it, and trains can pass each other there. (A Service depot is an upgrade, not a size.)
+  const STATION_SIZES = [
+    {
+      id: 'signal', name: 'Signal station', price: 4000, reach: 0, holds: 0, platforms: 0, has: [], signals: true, noCargo: true,
+      does: 'No cargo or passengers. Runs every signal within 8 tiles by itself, and trains can pass each other here.',
+    },
+    { id: 'stop', name: 'Little stop', price: 5000, reach: 1, holds: 75, platforms: 1, has: [], does: 'For one farm, mine or factory right beside it. Serves 1 tile around and holds 75 of each cargo.' },
+    { id: 'station', name: 'Station', price: STATION_PRICE, reach: 2, holds: 150, platforms: 2, has: [], does: 'Serves 2 tiles around, holds 150 of each cargo, and takes upgrades.' },
+    { id: 'large', name: 'Large station', price: 28000, reach: 3, holds: 300, platforms: 4, has: ['reach', 'warehouse'], does: 'Serves 3 tiles around, holds 300 of each cargo, and takes upgrades.' },
+    {
+      id: 'terminal', name: 'Terminal', price: 60000, reach: 4, holds: 600, platforms: 6, has: ['reach', 'warehouse', 'loading', 'depot'],
+      does: 'Serves 4 tiles around, holds 600 of each cargo, loads fast, and has a Service depot built in.',
+    },
+  ];
+  const ENLARGE_LEAST = 5000; // making a station bigger always costs at least this
+
+  function sizeById(id) {
+    return STATION_SIZES.find((size) => size.id === id) || null;
+  }
+
+  function sizeOf(station) {
+    return sizeById(station.size) || sizeById('station');
+  }
+
   function upgradeById(id) {
     return STATION_UPGRADES.find((upgrade) => upgrade.id === id) || null;
   }
 
   function hasUpgrade(station, id) {
-    return Array.isArray(station.upgrades) && station.upgrades.includes(id);
+    return sizeOf(station).has.includes(id) || (Array.isArray(station.upgrades) && station.upgrades.includes(id));
+  }
+
+  // The two smallest sizes take no upgrades; a Little stop can be made bigger first.
+  function takesUpgrades(station) {
+    return !['signal', 'stop'].includes(sizeOf(station).id);
+  }
+
+  // How many trains can load at a station at once.
+  function platformsAt(station) {
+    return sizeOf(station).platforms + (hasUpgrade(station, 'platforms') ? upgradeById('platforms').platforms : 0);
   }
 
   // How many tiles a station's catchment stretches.
   function reachOf(station) {
-    return hasUpgrade(station, 'reach') ? upgradeById('reach').reach : Land.CATCHMENT;
+    const { reach } = sizeOf(station);
+    return hasUpgrade(station, 'reach') ? Math.max(reach, upgradeById('reach').reach) : reach;
   }
 
   // The square of tiles within `reach` of (x, y), cut off at the map's edges.
@@ -177,10 +282,12 @@ const IronwayTrack = (() => {
   // the square of tiles it would serve, and the places inside that square.
   // A station may go on the company's own track or on empty land. On empty land it lays
   // one tile of track under itself, and the price includes that tile (`trackCost`).
-  function stationPreview(state, x, y, companyId = 'player') {
+  function stationPreview(state, x, y, companyId = 'player', sizeId = 'station') {
     const { map } = state;
+    const size = sizeById(sizeId) || sizeById('station');
+    const { reach } = size;
     const refusal = (reason) => ({
-      ok: false, reason, price: STATION_PRICE, trackCost: 0, serves: [], catchment: null,
+      ok: false, reason, price: size.price, trackCost: 0, serves: [], catchment: null,
     });
     if (!Land.inside(map, x, y)) return refusal('that is off the map');
     const owner = state.track[Land.index(map, x, y)];
@@ -189,10 +296,10 @@ const IronwayTrack = (() => {
     const trackCost = owner || place || onRiver ? 0 : TRACK_COST[trackKind(map, x, y)];
     const preview = {
       ok: true,
-      price: STATION_PRICE + trackCost,
+      price: size.price + trackCost,
       trackCost,
-      serves: Land.placesInCatchment(map, x, y),
-      catchment: catchmentBox(map, x, y, Land.CATCHMENT),
+      serves: size.noCargo ? [] : Land.placesInCatchment(map, x, y, reach),
+      catchment: catchmentBox(map, x, y, size.signals ? 8 : reach),
     };
     const refuseWith = (reason) => ({ ...preview, ok: false, reason });
     if (place) return refuseWith(`a station cannot go on ${place.kind === 'town' ? 'a town' : `a ${place.kind}`}`);
@@ -201,15 +308,19 @@ const IronwayTrack = (() => {
     if (state.stations.some((station) => station.x === x && station.y === y)) {
       return refuseWith('there is already a station here');
     }
+    if (size.signals && owner && WAYS.some((way) => way.x !== 0 && way.y !== 0 && joins(state, x, y, way.x, way.y, companyId))) {
+      return refuseWith('a signal station needs straight track, not a diagonal');
+    }
     if (state.companies[companyId].cash < preview.price) return refuseWith('not enough cash');
     return preview;
   }
 
   // Builds a station, on the company's track or on empty land. On empty land it also lays
   // the one tile of track under it.
-  function buildStation(state, x, y, companyId = 'player') {
+  function buildStation(state, x, y, companyId = 'player', sizeId = 'station') {
     if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
-    const preview = stationPreview(state, x, y, companyId);
+    if (!sizeById(sizeId)) return State.refuse(state, 'there is no such size of station');
+    const preview = stationPreview(state, x, y, companyId, sizeId);
     if (!preview.ok) return State.refuse(state, preview.reason);
     const next = State.clone(state);
     const company = next.companies[companyId];
@@ -218,12 +329,13 @@ const IronwayTrack = (() => {
     const station = {
       id: next.nextStationId,
       owner: companyId,
-      name: stationName(next, x, y),
+      name: sizeById(sizeId).noCargo ? signalName(next) : stationName(next, x, y),
       x,
       y,
       serves: preview.serves.map((place) => place.id),
       waiting, // units of each cargo waiting here for a train
       upgrades: [], // the ids of the upgrades it has
+      size: sizeId,
     };
     next.nextStationId += 1;
     next.stations.push(station);
@@ -237,7 +349,7 @@ const IronwayTrack = (() => {
     return State.done(next, [{
       type: 'stationBuilt', company: companyId, station: station.id, name: station.name, x, y,
       cost: preview.price, trackCost: preview.trackCost,
-    }]);
+    }, ...settleSpurs(next, companyId)]);
   }
 
   // Adds an upgrade to one of the company's stations. Each station can have each upgrade once.
@@ -248,6 +360,7 @@ const IronwayTrack = (() => {
     const upgrade = upgradeById(upgradeId);
     if (!upgrade) return State.refuse(state, 'there is no such upgrade');
     if (hasUpgrade(found, upgradeId)) return State.refuse(state, 'the station already has that upgrade');
+    if (!takesUpgrades(found)) return State.refuse(state, `a ${sizeOf(found).name.toLowerCase()} takes no upgrades`);
     if (state.companies[companyId].cash < upgrade.price) return State.refuse(state, 'not enough cash');
     const next = State.clone(state);
     const station = State.stationById(next, stationId);
@@ -264,6 +377,40 @@ const IronwayTrack = (() => {
     return State.done(next, [{
       type: 'stationUpgraded', company: companyId, station: stationId, upgrade: upgradeId,
       name: station.name, cost: upgrade.price, x: station.x, y: station.y,
+    }]);
+  }
+
+  // What making a station bigger costs: the difference in price, less what its upgrades cost when
+  // the new size has them built in. Null when that size isn't bigger, or for a signal station.
+  function enlargePrice(station, sizeId) {
+    const now = STATION_SIZES.indexOf(sizeOf(station));
+    const next = STATION_SIZES.findIndex((size) => size.id === sizeId);
+    if (next <= now || STATION_SIZES[now].noCargo) return null;
+    const paid = (station.upgrades || [])
+      .filter((id) => STATION_SIZES[next].has.includes(id)).reduce((sum, id) => sum + upgradeById(id).price, 0);
+    return Math.max(ENLARGE_LEAST, STATION_SIZES[next].price - STATION_SIZES[now].price - paid);
+  }
+
+  // Makes one of the company's stations bigger, where it stands. What is waiting there stays.
+  function enlargeStation(state, stationId, sizeId, companyId = 'player') {
+    if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
+    const found = State.stationById(state, stationId);
+    if (!found || found.owner !== companyId) return State.refuse(state, 'that is not your station');
+    if (!sizeById(sizeId)) return State.refuse(state, 'there is no such size of station');
+    const price = enlargePrice(found, sizeId);
+    if (price === null) return State.refuse(state, 'the station cannot be made that size');
+    if (state.companies[companyId].cash < price) return State.refuse(state, 'not enough cash');
+    const next = State.clone(state);
+    const station = State.stationById(next, stationId);
+    const company = next.companies[companyId];
+    station.size = sizeId;
+    station.serves = Land.placesInCatchment(next.map, station.x, station.y, reachOf(station)).map((place) => place.id);
+    company.cash -= price;
+    company.built += price;
+    company.month.building += price;
+    return State.done(next, [{
+      type: 'stationEnlarged', company: companyId, station: stationId, size: sizeId,
+      name: station.name, cost: price, x: station.x, y: station.y,
     }]);
   }
 
@@ -337,7 +484,7 @@ const IronwayTrack = (() => {
 
   // Plans the cheapest line of track between two of the company's stations, without building it.
   // Each new tile counts what it costs to build; the company's own track is free.
-  // Towns, industries and the other company's track are in the way.
+  // Towns and industries are dear to go through, and the other company's track is in the way.
   // Answers { ok, tiles } with the line in order, ready for planTrack and buildTrack,
   // or { ok: false, reason }.
   function connectStations(state, fromId, toId, companyId = 'player') {
@@ -354,8 +501,10 @@ const IronwayTrack = (() => {
     const DOLLAR = 4096;
     const entering = (at) => {
       if (track[at]) return track[at] === companyId ? 1 : Infinity;
-      if (map.placeOn[at] !== -1) return Infinity;
-      return TRACK_COST[trackKind(map, at % map.width, Math.floor(at / map.width))] * DOLLAR + 1;
+      if (map.placeOn[at] !== -1 && companyId !== 'player') return Infinity;
+      const x = at % map.width;
+      const y = Math.floor(at / map.width);
+      return (TRACK_COST[trackKind(map, x, y)] + throughCost(map, x, y)) * DOLLAR + 1;
     };
     const start = Land.index(map, from.x, from.y);
     const goal = Land.index(map, to.x, to.y);
@@ -394,7 +543,12 @@ const IronwayTrack = (() => {
   // takes the fewest turns it can: an L from start to finger where nothing is in the way.
   // Hills and rivers add a little, so a line goes over a single hill rather than round it.
   // The company's own track is cheaper still, so a new line runs along it where it can.
-  const ROUTE = { step: 10, turn: 15, hill: 4, bridge: 8, own: 3 };
+  const ROUTE = { step: 10, turn: 15, hill: 4, bridge: 8, own: 3, town: 25, business: 5 };
+
+  const throughWeight = (map, at) => {
+    if (map.placeOn[at] === -1) return 0;
+    return map.places[map.placeOn[at]].kind === 'town' ? ROUTE.town : ROUTE.business;
+  };
 
   // Routes a line from one tile to another, for laying track by dragging: straight runs and
   // right-angle turns, or, with `diagonals`, straight and diagonal runs with turns of 45 degrees
@@ -402,13 +556,14 @@ const IronwayTrack = (() => {
   // `heading` is the way the line should leave the start, from where the finger first went,
   // so a drag up and over goes up first: 0 up, 1 right, 2 down, 3 left, or a step such as
   // { x: 1, y: -1 }; null leaves it free.
-  // Towns, industries and the other company's track are in the way.
+  // It goes straight through a town or industry when going round would be much longer; the other
+  // company's track is in the way.
   // Answers { ok, tiles } with the line in order, ready for planTrack and buildTrack,
   // or { ok: false, reason }.
   function routeTrack(state, from, to, companyId = 'player', heading = null, diagonals = false) {
     const { map, track } = state;
     const refusal = (reason) => ({ ok: false, reason, tiles: [] });
-    const blocked = (at) => map.placeOn[at] !== -1 || (track[at] && track[at] !== companyId);
+    const blocked = (at) => (map.placeOn[at] !== -1 && companyId !== 'player') || (track[at] && track[at] !== companyId);
     if (!Land.inside(map, from.x, from.y) || !Land.inside(map, to.x, to.y)) return refusal('that is off the map');
     const start = Land.index(map, from.x, from.y);
     const goal = Land.index(map, to.x, to.y);
@@ -419,7 +574,7 @@ const IronwayTrack = (() => {
       const length = diagonal ? DIAGONAL_LENGTH : 1;
       if (track[at] === companyId) return ROUTE.own * length;
       const kind = trackKind(map, at % map.width, Math.floor(at / map.width));
-      return (ROUTE.step + (kind === 'hill' ? ROUTE.hill : kind === 'bridge' ? ROUTE.bridge : 0)) * length;
+      return (ROUTE.step + throughWeight(map, at) + (kind === 'hill' ? ROUTE.hill : kind === 'bridge' ? ROUTE.bridge : 0)) * length;
     };
     // A node is a tile and the way the line arrived at it (8 at the start: no way yet).
     const START = 8;
@@ -503,8 +658,9 @@ const IronwayTrack = (() => {
       if (going.includes(at)) continue;
       going.push(at);
       const kind = trackKind(map, tile.x, tile.y);
-      parts[kind] += 1;
-      cost += TRACK_COST[kind];
+      const tracks = (state.second || {})[at] ? 2 : 1;
+      parts[kind] += tracks;
+      cost += TRACK_COST[kind] * tracks;
     }
     const spot = (at) => ({ x: at % map.width, y: Math.floor(at / map.width) });
     const after = { map, track: state.track.slice(), stations: state.stations };
@@ -527,7 +683,7 @@ const IronwayTrack = (() => {
         }
       }
     }
-    return { ok: true, refund: Math.round(cost * REMOVAL_REFUND), cost, parts, tiles: going };
+    return { ok: true, refund: Math.round(cost * REMOVAL_REFUND), cost, parts, tiles: going, tracks: parts.flat + parts.hill + parts.bridge };
   }
 
   // Takes up the chosen track and pays back half of what it cost to build.
@@ -537,10 +693,14 @@ const IronwayTrack = (() => {
     if (!plan.ok) return State.refuse(state, plan.reason);
     const next = State.clone(state);
     const company = next.companies[companyId];
-    for (const at of plan.tiles) next.track[at] = null;
+    for (const at of plan.tiles) {
+      next.track[at] = null;
+      if (next.second) delete next.second[at];
+      if (next.signals) delete next.signals[at]; // a signal goes with its track
+    }
     company.cash += plan.refund;
     company.built -= plan.cost; // it no longer counts toward net worth
-    company.trackTiles -= plan.tiles.length;
+    company.trackTiles -= plan.tracks;
     company.bridges -= plan.parts.bridge;
     return State.done(next, [{
       type: 'trackRemoved', company: companyId, tiles: plan.tiles.length, refund: plan.refund,
@@ -548,7 +708,8 @@ const IronwayTrack = (() => {
   }
 
   return {
-    TRACK_COST, STATION_PRICE, STATION_UPGRADES, REMOVAL_REFUND, CARGO_TYPES, NEIGHBOURS,
+    TRACK_COST, THROUGH_COST, SPUR_PAYS, STATION_PRICE, platformsAt, STATION_UPGRADES, REMOVAL_REFUND, CARGO_TYPES, NEIGHBOURS,
+    STATION_SIZES, sizeOf, takesUpgrades, enlargePrice, enlargeStation,
     WAYS, DIAGONAL_LENGTH, DIAGONAL_EXTRA, joins, trackKind, planTrack, buildTrack, stationPreview, buildStation, shortestPath,
     upgradeById, hasUpgrade, reachOf, catchmentOf, upgradeStation,
     connectStations, routeTrack, planRemoval, removeTrack,

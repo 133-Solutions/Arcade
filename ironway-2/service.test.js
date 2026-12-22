@@ -235,6 +235,7 @@ test('a train reports last year\'s earnings after the year turns', () => {
 
 test('a summary of the player\'s trains lists each one with its route, state and earnings', () => {
   let { state, west, east } = twoTownsJoined({ seed: 11 });
+  state = must(Game.buildTrack(state, line(1, 2, 10, 2), 'player', { second: true })); // so the two can pass
   state = must(Game.buildTrack(state, line(1, 3, 10, 3), 'rival'));
   state = must(Game.buildStation(state, 1, 3, 'rival'));
   state = must(Game.buildStation(state, 10, 3, 'rival'));
@@ -267,5 +268,6 @@ test('the summary shows a broken-down train as broken, and is empty with no trai
   const broken = untilBroken(withTrainAged(state, id, 8), id);
 
   assert.equal(Game.describeTrains(broken).trains[0].condition, 'broken');
-  assert.deepEqual(Game.describeTrains(twoTownsJoined().state), { count: 0, earnedThisYear: 0, trains: [] });
+  const none = Game.describeTrains(twoTownsJoined().state);
+  assert.deepEqual([none.count, none.earnedThisYear, none.trains], [0, 0, []]);
 });
