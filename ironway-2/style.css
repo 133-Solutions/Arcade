@@ -1,0 +1,733 @@
+* { box-sizing: border-box; }
+
+/* A calm palette: soft darks, off-white text and one gentle accent, so the map stands out. */
+:root {
+  --bg: #1a1d26;
+  --surface: #232733;
+  --raised: #2e3341;
+  --text: #e9ebf1;
+  --quiet: #9aa1b2;
+  --accent: #7cc7ea;
+  --on-accent: #14222b;
+  --player: #4fc3f7; /* the same blue and orange as the track on the map */
+  --rival: #f0825c;
+  --money: #f0cb62;
+  --good: #7fc98a;
+  --bad: #ee7b72;
+  --radius: 0.9rem;
+}
+
+html, body {
+  height: 100%;
+  touch-action: none; /* a finger on the map moves the map, never the page */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* Top bar, map, bottom sheet and toolbar, stacked. The map takes whatever is left.
+   The page is pinned to the screen's edges, so it always fits the screen as it is now and can
+   never be scrolled: after the phone is turned and turned back, an iPhone could otherwise leave
+   it scrolled up, with the top bar out of sight. */
+body {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation; /* no double-tap zoom, so quick taps all count */
+}
+
+svg { fill: currentColor; stroke: currentColor; stroke-width: 0; }
+
+[hidden] { display: none !important; }
+
+.quiet { color: var(--quiet); font-weight: 400; }
+
+/* ---- Top bar: one row, with the race as a thin bar under it ---- */
+
+.top {
+  position: relative;
+  z-index: 2; /* the race bar's tap area reaches a little over the map */
+  flex: none;
+  padding: env(safe-area-inset-top, 0px) max(0.5rem, env(safe-area-inset-right)) 0 max(0.5rem, env(safe-area-inset-left));
+  background: linear-gradient(#2a2f3d, #1e222d);
+  box-shadow: 0 1px 0 rgba(231, 191, 90, 0.35), 0 4px 14px rgba(0, 0, 0, 0.35); /* a brass hairline over the map */
+}
+
+.top-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.75rem;
+}
+
+.back, .speeds button, #mute {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem; /* 44px: big enough for a thumb */
+  height: 2.75rem;
+  border-radius: 50%;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.back { color: var(--quiet); }
+.back svg, .speeds svg, #mute svg { width: 1.4rem; height: 1.4rem; }
+
+/* The cash and the date on one line, taking the room between the way back and the buttons. */
+.facts {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 0.45rem;
+  overflow: hidden;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.facts .quiet { font-size: 0.75rem; }
+.facts b { font-size: 1rem; }
+
+.speeds { display: flex; gap: 0.25rem; }
+
+#speed { background: var(--raised); }
+
+/* Pause shows a play mark while the game is paused. */
+#pause .play-mark { display: none; }
+#pause[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+#pause[aria-pressed="true"] .pause-mark { display: none; }
+#pause[aria-pressed="true"] .play-mark { display: inline; }
+
+#mute .cross { display: none; }
+#mute[aria-pressed="true"] { color: var(--quiet); }
+#mute[aria-pressed="true"] .waves { display: none; }
+#mute[aria-pressed="true"] .cross { display: inline; }
+
+/* The race to the target: the player's bar over the rival's. Tapping it opens Money. */
+.race {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  height: 0.75rem;
+  padding: 0 0.25rem 0.125rem;
+}
+
+/* The bar is thin, so its tap area reaches a little above and below it,
+   but not far over the map, where taps are for building. */
+.race::after {
+  content: "";
+  position: absolute;
+  inset: -0.5rem 0 -0.375rem;
+}
+
+.bar {
+  display: block;
+  width: 100%; /* a button's column can shrink its children to nothing on an iPhone */
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+.bar-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--player);
+}
+
+.rival .bar-fill { background: var(--rival); }
+
+/* ---- Map ---- */
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+canvas {
+  display: block;
+  touch-action: none;
+}
+
+/* The rich map lies under the canvas that takes the taps and holds the names and marks. */
+.world { position: absolute; top: 0; left: 0; }
+#map { position: relative; }
+
+.paused {
+  position: absolute;
+  top: 1.25rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.3rem 0.9rem;
+  border-radius: 1rem;
+  background: rgba(26, 29, 38, 0.82);
+  color: var(--quiet);
+  font-size: 0.875rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* Alerts collect behind one small badge in the map's corner; tapping it opens the list. */
+.alerts-badge {
+  position: absolute;
+  top: 1.25rem; /* clear of the race bar's tap area */
+  right: max(0.5rem, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  background: rgba(35, 39, 51, 0.9);
+  color: var(--quiet);
+}
+
+/* The train button sits under the alerts badge and opens the whole fleet. */
+.fleet-badge { top: 4.5rem; color: var(--text); }
+
+.know-badge { top: 7.75rem; color: var(--text); }
+.areas-badge { top: 11rem; color: var(--text); }
+.areas-badge[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+.alerts-badge svg { width: 1.35rem; height: 1.35rem; }
+
+/* The Track tool's switch between right-angle turns and diagonals, over the map's top left. */
+.angles {
+  position: absolute;
+  top: 1.25rem; /* clear of the race bar's tap area */
+  left: max(0.5rem, env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 2.75rem;
+  padding: 0 0.85rem 0 0.7rem;
+  border-radius: 1.375rem;
+  background: rgba(35, 39, 51, 0.9);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.angles svg { width: 1.2rem; height: 1.2rem; stroke: currentColor; }
+.angles[aria-pressed="true"] { color: var(--accent, #4fc3f7); }
+.alerts-badge.unread { color: var(--text); }
+
+.alerts-badge .count {
+  position: absolute;
+  top: -0.15rem;
+  right: -0.15rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.3rem;
+  border-radius: 0.625rem;
+  background: var(--bad);
+  color: var(--on-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+/* The answer to something the player just did, such as "Not enough cash": one line, briefly. */
+.says {
+  position: absolute;
+  left: 50%;
+  bottom: 0.6rem;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 1.5rem);
+  padding: 0.45rem 0.9rem;
+  border-radius: 1rem;
+  background: rgba(26, 29, 38, 0.9);
+  font-size: 0.875rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.says.warning { color: var(--bad); }
+.says.good { color: var(--good); }
+
+/* ---- The bottom sheet: a handle, then whatever the tool or the chosen thing needs ---- */
+
+.sheet {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 34vh; /* half open: the map keeps most of the screen */
+  max-height: 34dvh;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: linear-gradient(#292e3b, #20242f 3rem);
+  box-shadow: 0 -1px 0 rgba(231, 191, 90, 0.35), 0 -6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.sheet[data-size="tall"] { max-height: 70vh; max-height: 70dvh; }
+.sheet[data-size="collapsed"] { height: 2.75rem; }
+.sheet.dragging { max-height: none; } /* it follows the finger */
+
+.handle {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 1.5rem;
+  touch-action: none; /* dragging it sizes the sheet */
+  cursor: grab;
+}
+
+/* The handle is slim, so its tap area reaches up over the map's edge to make 44px. */
+.handle::before {
+  content: "";
+  position: absolute;
+  inset: -1.25rem 0 0;
+}
+
+.grip {
+  width: 2.25rem;
+  height: 0.25rem;
+  border-radius: 0.125rem;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Collapsed, the sheet is one strip: the grip and what it is holding. */
+.sheet-title { display: none; }
+.sheet[data-size="collapsed"] .handle { height: 2.75rem; flex-direction: column; gap: 0.3rem; }
+.sheet[data-size="collapsed"] .handle::before { display: none; }
+.sheet[data-size="collapsed"] .sheet-title {
+  display: block;
+  max-width: 90%;
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet[data-size="collapsed"] .panel { display: none; }
+
+.panel {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y; /* the panel may scroll when it is taller than its space */
+  padding: 0.25rem max(1rem, env(safe-area-inset-right)) 1rem max(1rem, env(safe-area-inset-left));
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.panel h2 {
+  margin: 0 3rem 0.5rem 0;
+  font-size: 1.0625rem;
+}
+
+.panel h2 small { color: var(--quiet); font-weight: 400; font-size: 0.8125rem; }
+
+.panel h3 {
+  margin: 1rem 0 0.3rem;
+  color: var(--quiet);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.panel p { margin: 0.4rem 0; }
+
+.panel .close {
+  position: absolute;
+  top: 0;
+  right: max(0.4rem, env(safe-area-inset-right));
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  color: var(--quiet);
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.rows {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.rows td { padding: 0.2rem 0; vertical-align: top; }
+.rows td + td { text-align: right; padding-left: 0.75rem; white-space: nowrap; }
+.rows .total td { padding-top: 0.45rem; font-weight: 600; }
+
+.up { color: var(--good); }
+.down { color: var(--bad); }
+.warn { color: var(--bad); }
+.panel h2 small.owner-player { color: var(--player); }
+.panel h2 small.owner-rival { color: var(--rival); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+
+.chip {
+  padding: 0.25rem 0.7rem;
+  border-radius: 1rem;
+  background: var(--raised);
+  font-size: 0.875rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+}
+
+/* On a short sheet the buttons stay in sight at the bottom, and the details above them scroll. */
+.panel > .actions {
+  position: sticky;
+  bottom: -1rem; /* sits over the panel's own bottom padding */
+  margin-bottom: -1rem;
+  padding: 0.6rem 0 1rem;
+  background: var(--surface);
+  box-shadow: 0 -0.6rem 0.6rem -0.6rem rgba(0, 0, 0, 0.5);
+}
+
+.actions button, .card button {
+  flex: 1 1 8rem;
+  min-height: 2.9rem;
+  padding: 0.4rem 0.9rem;
+  border-radius: var(--radius);
+  background: var(--raised);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.actions button.main, .card button { background: var(--accent); color: var(--on-accent); }
+.actions button.danger { background: var(--bad); color: var(--on-accent); }
+.actions button[aria-pressed="true"] { background: rgba(124, 199, 234, 0.22); color: var(--accent); }
+.actions button:disabled { opacity: 0.4; cursor: default; }
+
+/* The Track tool's modes: small buttons in one row, even on a phone. */
+.modes {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: 0.7rem;
+  padding: 0.2rem;
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.modes button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.2rem;
+  border-radius: 0.7rem;
+  color: var(--quiet);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.modes button[aria-pressed="true"] { background: var(--raised); color: var(--text); }
+
+/* Six track tools or five station sizes: two rows of three, so every name fits on a phone. */
+.modes { flex-wrap: wrap; }
+.modes button { flex-basis: 28%; }
+.modes.sizes button { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.2; }
+.modes.sizes .quiet { font-size: 0.75rem; }
+
+/* The buttons that step from train to train, along the top of a train's panel. */
+.switcher { display: flex; gap: 0.4rem; margin: 0 0 0.5rem; }
+.switcher button {
+  flex: 1 1 0;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border-radius: 0.7rem;
+  background: var(--raised);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.switcher button:nth-child(-n+2) { flex: 0 0 2.75rem; }
+.switcher button[aria-pressed="true"] { background: rgba(124, 199, 234, 0.22); color: var(--accent); }
+.switcher button:disabled { opacity: 0.4; }
+
+/* Trains that could meet head-on, and the button that puts it right. */
+.risk {
+  margin: 0.6rem 0;
+  padding: 0.2rem 0.8rem 0.7rem;
+  border: 1px solid var(--bad);
+  border-radius: var(--radius);
+}
+.risk .actions { margin-top: 0.4rem; }
+.good { color: var(--good); }
+.row-main .mark { color: var(--accent); font-size: 0.8125rem; }
+
+/* Settings: a row of colour swatches, the chosen one ringed. */
+.swatches { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.25rem 0 0.6rem; }
+.swatches button {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  box-shadow: inset 0 0 0 2px rgba(20, 22, 31, 0.6);
+}
+.swatches button[aria-pressed="true"] { border-color: var(--text); }
+
+/* A list of things to tap, one full-width row each: your trains, a station's upgrades, alerts. */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.5rem 0;
+}
+
+.list button, .list .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2.9rem;
+  padding: 0.45rem 0.8rem;
+  border-radius: var(--radius);
+  background: var(--raised);
+  text-align: left;
+}
+
+/* A train's row has its condition bar on a line of its own under the name and figures. */
+.list .train-row { flex-wrap: wrap; row-gap: 0.35rem; }
+.train-row .meter { flex: 1 0 100%; }
+
+/* The condition bar: how long until a train is due a service. Labelled, so it reads on its own. */
+.meter { display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; color: var(--quiet); }
+.meter-label { flex: none; }
+.meter-track { flex: 1; height: 0.375rem; border-radius: 0.2rem; background: var(--bg); overflow: hidden; }
+.meter-fill { display: block; height: 100%; border-radius: 0.2rem; background: var(--good); }
+.meter-fill.soon { background: var(--money); }
+.meter-fill.due { background: var(--bad); }
+.meter-line { display: flex; flex-direction: column; gap: 0.2rem; }
+
+/* An alert that only tells, with nothing to open. */
+.list .row { background: none; min-height: 0; padding: 0.3rem 0.8rem; }
+.list button:disabled { opacity: 0.4; cursor: default; }
+
+/* Something the railroad has already learned. */
+.list .row.known { opacity: 0.75; }
+.alerts-badge .count.good { background: var(--good); }
+
+.row-main, .row-side { display: flex; flex-direction: column; }
+.row-main { min-width: 0; }
+.row-main .quiet { font-size: 0.8125rem; }
+.row-side {
+  flex: none;
+  align-items: flex-end;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Editing a train's stops: each stop with its number, name, and up, down and take-off buttons. */
+.stops { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.5rem 0; }
+
+.stop {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding-left: 0.8rem;
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.stop .stop-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stop button { flex: none; width: 2.75rem; height: 2.75rem; border-radius: 50%; color: var(--quiet); font-size: 1rem; }
+.stop button:disabled { opacity: 0.25; cursor: default; }
+
+/* ---- Toolbar: slim icons; the chosen tool shows its name beside its icon ---- */
+
+.tools {
+  flex: none;
+  display: flex;
+  padding: 0.125rem max(0.25rem, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom, 0px) + 0.125rem) max(0.25rem, env(safe-area-inset-left));
+  background: linear-gradient(#242935, #1a1d26);
+}
+
+.tools button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 2.75rem; /* 44px: big enough for a thumb, and the bar stays about 48px */
+  padding: 0;
+  border-radius: var(--radius);
+  color: var(--quiet);
+  font-size: 0; /* the name is there for screen readers, but only the chosen tool shows it */
+  font-weight: 600;
+}
+
+.tools svg { width: 1.4rem; height: 1.4rem; }
+
+.tools button[aria-pressed="true"] {
+  flex-direction: row;
+  font-size: 0.75rem;
+  background: rgba(124, 199, 234, 0.14);
+  color: var(--accent);
+}
+
+button:focus-visible, .back:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+
+/* ---- The start, win and game over screens ---- */
+
+.curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  background: linear-gradient(rgba(14, 17, 24, 0.35), rgba(14, 17, 24, 0.7)); /* the map shows behind */
+}
+
+.card {
+  width: 100%;
+  max-width: 24rem;
+  max-height: 100%;
+  overflow-y: auto;
+  touch-action: pan-y;
+  padding: 1.6rem;
+  border: 1px solid rgba(231, 191, 90, 0.3);
+  border-radius: 1.25rem;
+  background: linear-gradient(rgba(44, 50, 65, 0.95), rgba(30, 34, 45, 0.97) 9rem);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  text-align: center;
+}
+
+.card h1 { margin: 0 0 0.6rem; font-size: 1.9rem; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; letter-spacing: 0.01em; }
+/* A length of track under the title. */
+.card h1::after {
+  content: "";
+  display: block;
+  width: 7.5rem;
+  height: 0.7rem;
+  margin: 0.55rem auto 0;
+  background:
+    linear-gradient(#d7dde3, #d7dde3) 0 0.13rem / 100% 0.1rem no-repeat,
+    linear-gradient(#d7dde3, #d7dde3) 0 0.47rem / 100% 0.1rem no-repeat,
+    repeating-linear-gradient(90deg, #6b4d37 0 0.22rem, transparent 0.22rem 0.55rem);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 20% 80%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 20% 80%, transparent);
+}
+.card.won h1 { color: var(--money); }
+.card.lost h1 { color: var(--rival); }
+.card p { margin: 0.6rem 0; line-height: 1.45; }
+.card ol { margin: 0.8rem 0; padding-left: 1.3rem; text-align: left; line-height: 1.5; }
+.card .figure { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.card button { width: 100%; min-height: 3.4rem; margin-top: 1rem; font-size: 1.15rem; }
+/* The start screen is long, so Start stays in reach at the bottom of it. */
+.card.start button[data-do="start"] { position: sticky; bottom: 0; box-shadow: 0 -0.8rem 1rem 0.2rem rgba(30, 34, 45, 0.95); }
+.card button.quiet-button { background: var(--raised); color: inherit; margin-top: 0.6rem; }
+.card button.danger { background: var(--bad); color: var(--on-accent); margin-top: 0.6rem; }
+.card .rows { margin: 0.8rem 0; text-align: left; }
+/* The yearly review: short tables, one for each part of the year. */
+.card.review h1 { font-size: 1.5rem; }
+.review { text-align: left; }
+.review h3 { margin: 0.8rem 0 0.2rem; font-size: 0.875rem; color: var(--quiet); text-transform: uppercase; letter-spacing: 0.04em; }
+.review .rows { width: 100%; margin: 0; border-collapse: collapse; }
+.review .rows td { font-variant-numeric: tabular-nums; }
+.review .good { color: var(--money); font-weight: 700; }
+.review .bad { color: var(--bad); font-weight: 700; }
+.review .rival { color: var(--rival); }
+.review p.quiet { margin: 0.2rem 0; }
+/* The start screen's choices: difficulty, map size and seed. */
+.setup { margin-top: 1rem; text-align: left; }
+.setup h3 { margin: 0.9rem 0 0.35rem; font-size: 0.875rem; color: var(--quiet); text-transform: uppercase; letter-spacing: 0.04em; }
+.setup p.quiet { margin: 0.2rem 0 0; font-size: 0.875rem; }
+.setup .modes { margin-bottom: 0.3rem; }
+.card .modes button {
+  width: auto; min-height: 2.75rem; margin-top: 0; padding: 0.3rem 0.2rem;
+  background: transparent; color: var(--quiet); font-size: 0.95rem;
+}
+.card .modes button[aria-pressed="true"] { background: var(--raised); color: var(--text); }
+/* Six goals wrap to two rows of three, so each name fits on a phone. */
+.card .modes.three-a-row { flex-wrap: wrap; }
+.card .modes.three-a-row button { flex: 1 1 30%; }
+/* Four scenarios: two rows of two, since their names are longer. */
+.card .modes.two-a-row button { flex: 1 1 45%; }
+/* A Custom goal's parts sit indented under the goals, each with its own small heading. */
+.custom-parts { margin: 0.4rem 0 0 0.6rem; padding-left: 0.6rem; border-left: 2px solid var(--raised); }
+.custom-parts h4 { margin: 0.5rem 0 0.25rem; font-size: 0.8rem; font-weight: 600; color: var(--quiet); }
+.seed-row { display: flex; gap: 0.5rem; }
+.seed-row input {
+  flex: 1 1 auto; min-width: 0; min-height: 2.75rem; padding: 0 0.8rem;
+  border: 1px solid var(--raised); border-radius: var(--radius);
+  background: var(--bg); color: var(--text); font: inherit; font-size: 1rem; /* 16px keeps an iPhone from zooming in */
+}
+.card .seed-row button {
+  flex: 0 0 auto; width: auto; min-height: 2.75rem; margin-top: 0; padding: 0 0.9rem;
+  background: var(--raised); color: var(--text); font-size: 0.95rem;
+}
+
+/* On a wide screen the sheet is a card floating over the map's lower corner, not a strip across it. */
+@media (min-width: 48rem) {
+  .facts { flex-direction: row; justify-content: flex-start; align-items: baseline; gap: 0.75rem; }
+  .facts .quiet { font-size: 0.875rem; }
+  .sheet {
+    position: absolute;
+    z-index: 1;
+    right: 0.75rem;
+    bottom: 4.75rem;
+    width: 24rem;
+    max-height: 50vh;
+    border-radius: var(--radius);
+  }
+  .sheet[data-size="tall"] { max-height: 75vh; }
+  .tools { justify-content: center; }
+  .tools button { flex: 0 1 8rem; }
+}
+
+/* The train builder: a row for each kind of car, with a swatch in the colour it has on the map. */
+.cars { display: flex; flex-direction: column; gap: 0.25rem; margin: 0.2rem 0 0.6rem; }
+.car-row { display: flex; align-items: center; gap: 0.5rem; }
+.car-row .row-main { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.car-row .row-main .quiet { font-size: 0.8rem; }
+.car-row button {
+  flex: 0 0 2.75rem; width: 2.75rem; height: 2.75rem; border-radius: 0.7rem;
+  background: var(--raised); color: var(--text); font-size: 1.2rem; font-weight: 700;
+}
+.car-row button:disabled { opacity: 0.35; cursor: default; }
+.car-count { min-width: 1.5rem; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.car-swatch { flex: 0 0 auto; width: 1.1rem; height: 0.7rem; border-radius: 0.15rem; outline: 1px solid rgba(0, 0, 0, 0.4); }
+.car-mixed { background: #9aa0b4; }
+.car-coach { background: #e8d9a8; }
+.car-hopper { background: #7a6a58; }
+.car-boxcar { background: #b8583e; }

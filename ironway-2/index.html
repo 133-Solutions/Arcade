@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ironway 2</title>
+  <link rel="stylesheet" href="style.css?v=50f2cb2473">
+</head>
+<body>
+  <header class="top">
+    <div class="top-row">
+      <a class="back" href="../index.html" aria-label="Back to the Arcade">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </a>
+      <div class="facts">
+        <span class="quiet" id="date">Jan 1, Year 1</span>
+        <b id="cash">$200,000</b>
+      </div>
+      <div class="speeds" role="group" aria-label="Game speed">
+        <button type="button" id="pause" aria-label="Pause">
+          <svg class="pause-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5.5" width="4" height="13" rx="1"/><rect x="13.5" y="5.5" width="4" height="13" rx="1"/></svg>
+          <svg class="play-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+        </button>
+        <button type="button" id="speed" aria-label="Speed">1x</button>
+      </div>
+      <button type="button" id="mute" aria-label="Mute">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9h4l5-4v14l-5-4H4z"/>
+          <path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke-width="2" stroke-linecap="round"/>
+          <path class="cross" d="M16 9l5 6M21 9l-5 6" fill="none" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+    <button type="button" class="race" id="race" aria-label="How the game stands. Opens Money.">
+      <span class="bar"><span class="bar-fill" id="worth-bar"></span></span>
+      <span class="bar rival"><span class="bar-fill" id="rival-bar"></span></span>
+    </button>
+  </header>
+
+  <main class="stage">
+    <canvas id="map" aria-label="Ironway 2 map"></canvas>
+    <div class="paused" id="paused" hidden>Paused</div>
+    <button type="button" class="angles" id="angles" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path id="angles-shape" d="M5 19V7h14" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span id="angles-name">Right angles</span>
+    </button>
+    <button type="button" class="alerts-badge" id="alerts" aria-label="Alerts" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a5.5 5.5 0 0 0-5.5 5.5v3.200L5 15.5v1.5h14v-1.5l-1.5-3.300V9A5.5 5.5 0 0 0 12 3.5zM10 19a2 2 0 0 0 4 0z"/></svg>
+      <span class="count" id="alert-count" hidden></span>
+    </button>
+    <button type="button" class="alerts-badge fleet-badge" id="fleet" aria-label="Your trains" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9a4 4 0 0 1 4 4v6H4zM6.500 8.500v3h4v-3zM17 12h3v4h-3zM7 18.500a1.800 1.800 0 1 0 .01 0zM14 18.500a1.800 1.800 0 1 0 .01 0z"/></svg>
+      <span class="count" id="fleet-count" hidden></span>
+    </button>
+    <button type="button" class="alerts-badge know-badge" id="know" aria-label="Know-how" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6.500 6.500 0 0 0-3.500 12v2h7v-2A6.500 6.500 0 0 0 12 3zM9 18.500h6V20H9zM10.500 21h3v1h-3z"/></svg>
+      <span class="count good" id="know-count" hidden></span>
+    </button>
+    <button type="button" class="alerts-badge areas-badge" id="areas" aria-label="Mark the areas" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 4.500-9 4.500-9-4.500zM5 12l7 3.500 7-3.500 2 1-9 4.500L3 13zM5 15.500L12 19l7-3.500 2 1L12 21l-9-4.500z"/></svg>
+    </button>
+    <div class="says" id="says" role="status" aria-live="polite" hidden></div>
+  </main>
+
+  <section class="sheet" id="sheet" data-size="half" hidden>
+    <button type="button" class="handle" id="handle" aria-label="Make the panel smaller or taller">
+      <span class="grip"></span>
+      <span class="sheet-title" id="sheet-title"></span>
+    </button>
+    <div class="panel" id="panel"></div>
+  </section>
+
+  <nav class="tools" aria-label="Tools">
+    <button type="button" data-tool="look">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke-width="2.5"/><path d="M15 15l5.5 5.5" stroke-width="2.5" stroke-linecap="round"/></svg>
+      Look
+    </button>
+    <button type="button" data-tool="track">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18M17 3v18M4 7h16M4 12h16M4 17h16" fill="none" stroke-width="2.2" stroke-linecap="round"/></svg>
+      Track
+    </button>
+    <button type="button" data-tool="station">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9H3z" fill="none" stroke-width="2.2" stroke-linejoin="round"/><rect x="10" y="14" width="4" height="6"/></svg>
+      Station
+    </button>
+    <button type="button" data-tool="train">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="9" rx="2" fill="none" stroke-width="2.2"/><circle cx="8" cy="19" r="2"/><circle cx="16" cy="19" r="2"/><path d="M7 4h4v3H7z"/></svg>
+      Train
+    </button>
+    <button type="button" data-tool="money">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke-width="2.2"/><path d="M14.5 9.2c-.5-.9-1.4-1.3-2.5-1.3-1.5 0-2.6.8-2.6 2 0 2.9 5.3 1.3 5.3 4.2 0 1.2-1.2 2-2.7 2-1.3 0-2.3-.5-2.8-1.5M12 6v12" fill="none" stroke-width="1.8" stroke-linecap="round"/></svg>
+      Money
+    </button>
+  </nav>
+
+  <div class="curtain" id="curtain" hidden>
+    <div class="card" id="card"></div>
+  </div>
+
+  <script src="random.js?v=50f2cb2473"></script>
+  <script src="state.js?v=50f2cb2473"></script>
+  <script src="map.js?v=50f2cb2473"></script>
+  <script src="materials.js?v=50f2cb2473"></script>
+  <script src="know.js?v=50f2cb2473"></script>
+  <script src="track.js?v=50f2cb2473"></script>
+  <script src="economy.js?v=50f2cb2473"></script>
+  <script src="traffic.js?v=50f2cb2473"></script>
+  <script src="world.js?v=50f2cb2473"></script>
+  <script src="trains.js?v=50f2cb2473"></script>
+  <script src="finance.js?v=50f2cb2473"></script>
+  <script src="rival.js?v=50f2cb2473"></script>
+  <script src="unlocks.js?v=50f2cb2473"></script>
+  <script src="events.js?v=50f2cb2473"></script>
+  <script src="save.js?v=50f2cb2473"></script>
+  <script src="game.js?v=50f2cb2473"></script>
+  <script src="relief.js?v=50f2cb2473"></script>
+  <script src="sculpt.js?v=50f2cb2473"></script>
+  <script src="shaders.js?v=50f2cb2473"></script>
+  <script src="scene.js?v=50f2cb2473"></script>
+  <script src="draw.js?v=50f2cb2473"></script>
+  <script src="controls.js?v=50f2cb2473"></script>
+  <script src="sound.js?v=50f2cb2473"></script>
+  <script src="guard.js?v=50f2cb2473"></script>
+  <script src="main.js?v=50f2cb2473"></script>
+  <script src="../count.js" data-game="ironway-2"></script>
+</body>
+</html>
