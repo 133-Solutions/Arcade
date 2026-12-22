@@ -3,7 +3,7 @@
 
 const RoomDraw = (() => {
   const L = RoomLayout, B = RoomBuild, G = RoomGames, S = RoomShaders;
-  const LEVELS = [2, 1.6, 1.3, 1, 0.75]; // dots drawn for each point of the screen, best first
+  const LEVELS = [1, 0.8, 0.65, 0.5, 0.4]; // how fine the picture is, against the best this screen can use
 
   function program(gl, vertex, fragment) {
     const p = gl.createProgram();
@@ -137,7 +137,7 @@ const RoomDraw = (() => {
       return { t, b, w, h };
     }
     function resize() {
-      const dots = Math.min(LEVELS[level], Math.max(1, window.devicePixelRatio || 1));
+      const dots = LEVELS[level] * Math.min(2, Math.max(1, window.devicePixelRatio || 1));
       const w = Math.max(2, Math.round(canvas.clientWidth * dots)), h = Math.max(2, Math.round(canvas.clientHeight * dots));
       if (w === wide && h === high && targets) return;
       wide = canvas.width = w; high = canvas.height = h;
@@ -192,7 +192,7 @@ const RoomDraw = (() => {
     // `picked` is the cabinet you're standing at, `on` how far you have leaned in to it, from 0 to 1.
     function frame(pose, { time, dt, picked = -1, on = 0, still = false, resting = false }) {
       const now = performance.now();
-      if (still || resting) last = 0; else pace(now); // a page at rest draws fewer frames on purpose
+      if (resting) last = 0; else pace(now); // a page at rest draws fewer frames on purpose
       resize();
       screens(pose, picked, dt, still);
       const m = view(pose, wide / high), eye = [pose.x, pose.y, pose.z], about = [L.ROOM.half, L.ROOM.high, room.length, time];

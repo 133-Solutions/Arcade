@@ -60,11 +60,17 @@ const RoomControls = (() => {
     window.addEventListener('keydown', (event) => {
       if (event.metaKey || event.ctrlKey || event.altKey || !on.awake()) return;
       const at = document.activeElement, free = !at || at === document.body || at === canvas;
-      if (WAYS[event.code]) { down.add(event.code); event.preventDefault(); on.walk(); }
+      if (WAYS[event.code]) {
+        down.add(event.code);
+        event.preventDefault();
+        if (!free) at.blur(); // so Enter means the cabinet in front of you, not a button or a tile left behind
+        on.walk();
+      }
       else if (free && ['Enter', 'Space', 'KeyE'].includes(event.code) && !event.repeat) { event.preventDefault(); on.enter(); }
     });
-    window.addEventListener('keyup', (event) => down.delete(event.code));
-    window.addEventListener('blur', () => down.clear());
+    // A Mac doesn't say when a key is let go while Command is down, and a page left for a game hears nothing at all.
+    window.addEventListener('keyup', (event) => { if (event.key === 'Meta') down.clear(); else down.delete(event.code); });
+    for (const gone of ['blur', 'pagehide']) window.addEventListener(gone, () => { down.clear(); });
 
     return {
       keys() {

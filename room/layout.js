@@ -136,12 +136,12 @@ const RoomLayout = (() => {
     return v.map((n) => n / size);
   }
 
-  // Which cabinet a tap lands on, or -1.
+  // Which cabinet a tap lands on, or -1. The one waiting for the next game is in the way like any other.
   function pick(room, pose, aspect, sx, sy) {
     const d = ray(pose, aspect, sx, sy);
     const o = [pose.x, pose.y, pose.z];
     let best = -1, nearest = Infinity;
-    room.cabinets.forEach((c, i) => {
+    (room.spare ? [...room.cabinets, room.spare] : room.cabinets).forEach((c, i) => {
       const low = [c.x - CABINET.deep / 2, 0, c.z - CABINET.wide / 2], high = [c.x + CABINET.deep / 2, CABINET.high, c.z + CABINET.wide / 2];
       let enter = 0, leave = Infinity;
       for (let k = 0; k < 3; k += 1) {
@@ -151,7 +151,7 @@ const RoomLayout = (() => {
       }
       if (enter < leave && enter < nearest) { nearest = enter; best = i; }
     });
-    return best;
+    return best < room.cabinets.length ? best : -1;
   }
 
   return { ROOM, CABINET, SCREEN, EYE, GAP, DOOR, plan, lens, stops, along, lean, mix, nearestTurn, walk, facing, ray, pick };

@@ -64,6 +64,9 @@ const RoomRail = (() => {
       const h = Math.min(left, 1 / 120);
       rail.speed += ((rail.goal - rail.at) * stiff - rail.speed * brake) * h;
       rail.at += rail.speed * h;
+      // However hard the flick, the ends give only so far.
+      const kept = Math.max(-FEEL.give, Math.min(rail.last + FEEL.give, rail.at));
+      if (kept !== rail.at) { rail.at = kept; rail.speed = 0; }
     }
     if (Math.abs(rail.goal - rail.at) < 0.0005 && Math.abs(rail.speed) < 0.002) {
       rail.at = rail.goal;

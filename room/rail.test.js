@@ -44,6 +44,7 @@ test('the ends give a little and spring back', () => {
     for (let i = 0; i < 60; i += 1) Rail.step(rail, 1 / 60);
     assert.ok(Math.abs(rail.at - at) > 0.05 && Math.abs(rail.at - at) <= Rail.FEEL.give);
     Rail.release(rail, part * 5);
+    for (let i = 0; i < 60; i += 1) { Rail.step(rail, 1 / 60); assert.ok(Math.abs(rail.at - at) <= Rail.FEEL.give + 1e-9); }
     assert.equal(settle(rail), at);
   }
 });

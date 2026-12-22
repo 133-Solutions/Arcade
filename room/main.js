@@ -31,7 +31,7 @@
   let games = read(), draw = null, stops = [], aspect = 1, open = false;
   let pose, rail, mode = 'rail'; // rail, walk, lean (going in to a screen) or back (stepping away from one)
   let blend = null, move = null, touched = false, waiting = 0, soft = 1, picked = -1, shownPick = -2;
-  let time = 0, last = 0, quiet = 0, skip = false, looping = 0, speed = { ahead: 0, aside: 0, turn: 0 }, rolled = 0, stride = 0;
+  let time = 0, last = 0, quiet = 0, skip = false, looping = 0, speed = { ahead: 0, aside: 0, turn: 0 }, rolled = 0, stride = 0, lost = 0;
 
   function sayHint(finger) {
     hint.textContent = finger ? 'Swipe to walk the aisle. Tap a machine to play.' : 'Walk with the arrow keys or W A S D, drag to look around, and click a machine to play.';
@@ -67,7 +67,7 @@
     steer();
     const { link, game } = games[i];
     keep('sessionStorage', AT, game);
-    if (calm.matches) { location.href = link.href; return; }
+    if (calm.matches || !draw) { location.href = link.href; return; }
     const to = L.lean(draw.room.cabinets[i], aspect);
     pose.yaw = L.nearestTurn(pose.yaw, to.yaw);
     move = { from: { ...pose }, to, t: 0, long: 0.8 + 0.1 * Math.hypot(to.x - pose.x, to.z - pose.z), i, href: link.href, sent: false };
@@ -106,11 +106,12 @@
     },
     roll(steps) { if (mode === 'lean') return; steer(); toWalk(); rolled = clamp(rolled + steps * 0.45, -2.5, 2.5); },
     walk() { if (mode === 'lean') return; steer(); toWalk(); },
-    tap(x, y) { steer(); play(L.pick(draw.room, pose, aspect, x, y)); },
+    tap(x, y) { steer(); if (draw) play(L.pick(draw.room, pose, aspect, x, y)); },
     enter() { play(picked); },
   });
 
   function stroll(dt) {
+    if (dt <= 0) return;
     const keys = controls.keys(), quick = Math.min(1, dt * WALK.quick);
     for (const way of ['ahead', 'aside', 'turn']) speed[way] += (keys[way] - speed[way]) * quick;
     pose.yaw += speed.turn * WALK.turn * dt;
@@ -142,7 +143,7 @@
       const to = L.along(stops, rail.at);
       if (blend) { blend.t += dt / blend.long; pose = L.mix(blend.from, to, ease(Math.min(1, blend.t))); if (blend.t >= 1) blend = null; } else pose = to;
     } else stroll(dt);
-    if (mode === 'rail') { const near = Math.round(rail.at); picked = near > 0 && Math.abs(rail.at - near) < 0.36 ? near - 1 : -1; } else if (mode === 'walk') picked = L.facing(draw.room, pose);
+    if (mode === 'rail') { const near = Math.min(games.length, Math.round(rail.at)); picked = near > 0 && Math.abs(rail.at - near) < 0.36 ? near - 1 : -1; } else if (mode === 'walk') picked = L.facing(draw.room, pose);
     return on;
   }
 
@@ -164,7 +165,7 @@
     measure();
     const on = step(dt);
     showPick();
-    draw.frame(pose, { time, dt, picked, on, resting });
+    draw.frame(pose, { time: calm.matches ? 0 : time, dt, picked, on, resting, still: calm.matches });
   }
   function run() { if (!looping && open && draw) { last = performance.now(); looping = requestAnimationFrame(frame); } }
   function stop() { cancelAnimationFrame(looping); looping = 0; }
@@ -192,11 +193,15 @@
       if (from >= 0) { steer(); stepBack(from); }
       else if (finger) { if (calm.matches) { rail.at = rail.goal = 1; } else waiting = HOLD; }
     }
+    if (mode === 'lean') stepBack(move.i); // the picture was lost while a game was open
     requestAnimationFrame(() => { canvas.classList.add('ready'); page.classList.remove('room-soon'); });
     run();
   }
   function leave() {
     open = false; stop(); controls.clear();
+    if (move) { // called away half way in to a screen: next time you're standing in front of it
+      rail = Rail.create(games.length, move.i + 1); pose = { ...stops[move.i + 1] }; mode = 'rail'; move = null; hud.classList.remove('gone');
+    }
     page.classList.remove('in-room', 'room-soon'); canvas.classList.remove('ready');
     swap.textContent = 'Walk in';
   }
@@ -218,8 +223,12 @@
     if (draw) { draw.arrange(games); shownPick = -2; }
   });
 
-  canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); stop(); draw = null; });
-  canvas.addEventListener('webglcontextrestored', () => { if (open) enter(); });
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault(); stop(); draw = null;
+    if (mode === 'lean' && !move.sent) { move.sent = true; location.href = move.href; return; }
+    lost = setTimeout(() => { if (!draw && open) leave(); }, 4000); // the phone hasn't given the picture back: show the list
+  });
+  canvas.addEventListener('webglcontextrestored', () => { clearTimeout(lost); if (open) enter(); });
   // The browser's Back button can bring the page back just as it was left: pressed up against a screen.
   window.addEventListener('pageshow', (event) => { if (!event.persisted) return; keep('sessionStorage', AT, null); if (draw && mode === 'lean') stepBack(move.i); if (open) { stop(); run(); } });
 

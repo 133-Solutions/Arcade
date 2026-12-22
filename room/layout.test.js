@@ -97,6 +97,15 @@ test('the cabinet for the next game is solid, and a tap on it does nothing', () 
   const me = L.walk(room, { x: 0, z: s.z }, s.x, s.z);
   assert.equal(me.x, 0);
   assert.equal(L.pick(room, { x: 0, y: 1.5, z: s.z, yaw: Math.PI / 2, pitch: 0, fov: 40 }, 1, 0, 0), -1);
+  // Nor does a tap on it from the door reach the cabinet behind.
+  const door = L.stops(room, COMPUTER)[0], bare = { ...room, spare: null };
+  let behind = 0;
+  for (let sx = 0.4; sx < 1; sx += 0.02) for (let sy = -0.6; sy < 0.4; sy += 0.05) {
+    const alone = L.pick({ cabinets: [s], spare: null }, door, COMPUTER, sx, sy) === 0;
+    if (alone && L.pick(bare, door, COMPUTER, sx, sy) >= 0) behind += 1;
+    if (alone) assert.equal(L.pick(room, door, COMPUTER, sx, sy), -1);
+  }
+  assert.ok(behind > 0);
 });
 
 test('turning goes the short way round', () => {
