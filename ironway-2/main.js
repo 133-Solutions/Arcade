@@ -1266,7 +1266,9 @@
     if (!land) return '';
     const can = land.starts.some((start) => start.ok || start.reason === 'not enough cash');
     const why = land.starts[0].reason;
-    return `<h2>${land.area.name}</h2><p>${land.area.says}</p>
+    const tile = chosen.y * game.map.width + chosen.x;
+    const old = game.ruins && (game.ruinStations[tile] ? 'station' : game.ruins[tile] ? 'track' : '');
+    return `<h2>${land.area.name}</h2>${old ? `<p class="good">What the flood left of the old ${old} is here. Mending it costs half of a new ${old === 'track' ? 'line' : 'one'}: use the ${sentence(old)} tool on it.</p>` : ''}<p>${land.area.says}</p>
       ${can ? `<h3>Start a business here</h3><div class="list">${land.starts.map((start) => (
         `<button type="button" data-do="start-business" data-value="${start.kind}" ${start.ok ? '' : 'disabled'}>
           <span class="row-main"><b>${start.name}</b><span class="quiet">${{
@@ -1304,7 +1306,7 @@
     const points = Math.floor(game.know.points);
     const steel = Math.floor((game.companies.player.stock || {}).steel || 0);
     const row = (node) => {
-      const words = `<span class="row-main"><b>${node.name}</b><span class="quiet">${node.says}</span>${node.problem ? `<span class="quiet">${sentence(node.problem)}.</span>` : ''}</span>`;
+      const words = `<span class="row-main"><b>${node.name}</b><span class="quiet">${node.says}</span>${node.problem && node.problem !== `needs ${node.cost} learning` ? `<span class="quiet">${sentence(node.problem)}.</span>` : ''}</span>`;
       if (node.learned) return `<div class="row known">${words}<span class="row-side good">Known</span></div>`;
       return `<button type="button" data-do="learn" data-value="${node.id}" ${node.ready ? '' : 'disabled'}>${words}<span class="row-side"><span>${node.cost} learning</span>${node.steel ? `<span>${node.steel} steel</span>` : ''}</span></button>`;
     };
@@ -1727,7 +1729,7 @@
     const home = game.rivalHome === null || !hasRival() ? '' : ` It is setting up near ${safe(game.map.places[game.rivalHome].name)}.`;
     const map = Game.MAP_SIZES[game.size];
     const aim = Game.goal(game);
-    const goals = { story: { name: 'The story\'s own' }, ...Game.SCENARIOS };
+    const goals = { story: { name: 'Its own' }, ...Game.SCENARIOS };
     const story = Game.STORIES[game.story];
     showCard('start', `<h1>Ironway 2</h1>
       <div class="setup"><h3>Scenario</h3>${choiceRow('story', Game.STORY_IDS, Game.STORIES, game.story, 'two-a-row')}</div>

@@ -653,6 +653,8 @@ button:focus-visible, .back:focus-visible { outline: 2px solid var(--text); outl
 .card ol { margin: 0.8rem 0; padding-left: 1.3rem; text-align: left; line-height: 1.5; }
 .card .figure { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .card button { width: 100%; min-height: 3.4rem; margin-top: 1rem; font-size: 1.15rem; }
+/* The start screen is long, so Start stays in reach at the bottom of it. */
+.card.start button[data-do="start"] { position: sticky; bottom: 0; box-shadow: 0 -0.8rem 1rem 0.2rem rgba(30, 34, 45, 0.95); }
 .card button.quiet-button { background: var(--raised); color: inherit; margin-top: 0.6rem; }
 .card button.danger { background: var(--bad); color: var(--on-accent); margin-top: 0.6rem; }
 .card .rows { margin: 0.8rem 0; text-align: left; }
