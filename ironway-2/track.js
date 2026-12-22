@@ -208,7 +208,7 @@ const IronwayTrack = (() => {
     // Opens with servicing trains, so `unlock` names that feature rather than its own.
     {
       id: 'depot', name: 'Service depot', price: 12000, unlock: 'service',
-      does: 'Services each train that calls here once it is half-way to due, for the usual price.',
+      does: 'Trains are upgraded here, and each that calls is serviced once it is half-way to due, for the usual price.',
     },
   ];
 
@@ -275,7 +275,7 @@ const IronwayTrack = (() => {
 
   // The square of tiles a station serves.
   function catchmentOf(state, station) {
-    return catchmentBox(state.map, station.x, station.y, reachOf(station));
+    return catchmentBox(state.map, station.x, station.y, sizeOf(station).signals ? 8 : reachOf(station));
   }
 
   // What a station at (x, y) would be: whether it can be built, its price,

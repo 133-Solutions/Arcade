@@ -369,6 +369,9 @@ const IronwayDraw = (() => {
         c.lineCap = layer.cap || 'round';
         c.setLineDash(layer.dash || []);
         for (const tile of tiles) {
+          // Two tracks draw as one wide band with a line down the middle.
+          const two = state.second && state.second[tile.y * map.width + tile.x];
+          c.lineWidth = layer.width + (two ? 6 : 0);
           c.strokeStyle = layer.colour(tile.company);
           if (tile.joins.length === 0) {
             c.fillStyle = layer.colour(tile.company);
@@ -379,6 +382,11 @@ const IronwayDraw = (() => {
           }
           trackPath(c, tile.x, tile.y, tile.joins);
           c.stroke();
+          if (two && layer === layers[layers.length - 1]) {
+            c.lineWidth = 2.5;
+            c.strokeStyle = COLOURS[tile.company];
+            c.stroke();
+          }
         }
       }
       c.setLineDash([]);
@@ -397,13 +405,34 @@ const IronwayDraw = (() => {
         c.lineTo(mx - dy * reach, my + dx * reach);
         c.stroke();
       }
-      for (const station of state.stations) paintStation(c, station, joinsOf(state, station.x, station.y), look.stationStyle);
+      const sizes = { stop: 0.68, station: 1, large: 1.15, terminal: 1.3 };
+      for (const station of state.stations) {
+        const mx = station.x * TILE + TILE / 2;
+        const my = station.y * TILE + TILE / 2;
+        c.save();
+        c.translate(mx, my);
+        if (station.size === 'signal') {
+          // A signal cabin: a small box with a lit window, and a red and a green light over it.
+          for (const [x, y, w, h, fill] of [[-6, -7, 13, 13, 'rgba(0,0,0,0.35)'], [-7, -8, 13, 13, COLOURS.stationEdge], [-7, -10, 13, 4, COLOURS[station.owner]],
+            [-5, -4, 9, 4, '#ffe9b0'], [-5, 2, 3, 3, '#ef5350'], [1, 2, 3, 3, '#66bb6a']]) {
+            c.fillStyle = fill;
+            c.fillRect(x, y, w, h);
+          }
+          c.restore();
+          continue;
+        }
+        const scale = sizes[station.size] || 1;
+        c.scale(scale, scale);
+        c.translate(-mx, -my);
+        paintStation(c, station, joinsOf(state, station.x, station.y), look.stationStyle);
+        c.restore();
+      }
     }
 
     // The three station designs the player picks between in Settings. Each grows as the
     // station is upgraded: A, a platform and house; B, a round sign; C, a station building.
     function paintStation(c, station, joins, style) {
-      const has = (id) => (station.upgrades || []).includes(id);
+      const has = (id) => IronwayGame.stationHas(station, id);
       const colour = COLOURS[station.owner];
       const mx = station.x * TILE + TILE / 2;
       const my = station.y * TILE + TILE / 2;
@@ -798,6 +827,18 @@ const IronwayDraw = (() => {
       }
 
       if (!rich()) {
+        const held = new Set(state.trains.filter((train) => train.held).map((train) => train.path[train.at]));
+        for (const signal of IronwayGame.signalSpots(state)) {
+          const [x, y] = spotAt(signal.x + 0.84, signal.y + 0.16);
+          context.fillStyle = '#23272f';
+          context.beginPath();
+          context.arc(x, y, Math.max(3.5, camera.scale * 0.15), 0, Math.PI * 2);
+          context.fill();
+          context.fillStyle = held.has(signal.y * map.width + signal.x) ? '#ff5a4d' : '#5fe08a';
+          context.beginPath();
+          context.arc(x, y, Math.max(2.3, camera.scale * 0.1), 0, Math.PI * 2);
+          context.fill();
+        }
         for (const train of state.trains) drawCars(state, train); // under every engine
         for (const train of state.trains) drawTrain(state, train);
       }

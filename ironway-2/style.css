@@ -214,6 +214,9 @@ canvas {
   color: var(--quiet);
 }
 
+/* The train button sits under the alerts badge and opens the whole fleet. */
+.fleet-badge { top: 4.5rem; color: var(--text); }
+
 .alerts-badge svg { width: 1.35rem; height: 1.35rem; }
 
 /* The Track tool's switch between right-angle turns and diagonals, over the map's top left. */
@@ -449,6 +452,39 @@ canvas {
 }
 
 .modes button[aria-pressed="true"] { background: var(--raised); color: var(--text); }
+
+/* Six track tools or five station sizes: two rows of three, so every name fits on a phone. */
+.modes { flex-wrap: wrap; }
+.modes button { flex-basis: 28%; }
+.modes.sizes button { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.2; }
+.modes.sizes .quiet { font-size: 0.75rem; }
+
+/* The buttons that step from train to train, along the top of a train's panel. */
+.switcher { display: flex; gap: 0.4rem; margin: 0 0 0.5rem; }
+.switcher button {
+  flex: 1 1 0;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border-radius: 0.7rem;
+  background: var(--raised);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.switcher button:nth-child(-n+2) { flex: 0 0 2.75rem; }
+.switcher button[aria-pressed="true"] { background: rgba(124, 199, 234, 0.22); color: var(--accent); }
+.switcher button:disabled { opacity: 0.4; }
+
+/* Trains that could meet head-on, and the button that puts it right. */
+.risk {
+  margin: 0.6rem 0;
+  padding: 0.2rem 0.8rem 0.7rem;
+  border: 1px solid var(--bad);
+  border-radius: var(--radius);
+}
+.risk .actions { margin-top: 0.4rem; }
+.good { color: var(--good); }
+.row-main .mark { color: var(--accent); font-size: 0.8125rem; }
 
 /* Settings: a row of colour swatches, the chosen one ringed. */
 .swatches { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.25rem 0 0.6rem; }

@@ -458,6 +458,21 @@ const IronwayGame = (() => {
     };
   }
 
+  // A second track along the whole of a train's way: the line's tiles in order and its plan.
+  function planSecondAlong(state, trainId) {
+    const train = State.trainById(state, trainId);
+    if (!train) return null;
+    const stops = train.route.map((id) => State.stationById(state, id));
+    if (train.pattern === 'loop' && stops.length > 2) stops.push(stops[0]);
+    const tiles = [];
+    for (let i = 1; i < stops.length; i += 1) {
+      const path = Track.shortestPath(state, stops[i - 1], stops[i], train.owner);
+      if (!path) return null;
+      tiles.push(...path.slice(tiles.length > 0 ? 1 : 0).map((at) => ({ x: at % state.map.width, y: Math.floor(at / state.map.width) })));
+    }
+    return { tiles, ...Track.planTrack(state, tiles, train.owner, { second: true }) };
+  }
+
   const costOf = (trains, price) => ({ count: trains.length, cost: trains.reduce((sum, train) => sum + price(train), 0) });
 
   function describeMoney(state, companyId = 'player') {
@@ -532,6 +547,7 @@ const IronwayGame = (() => {
     modelsForSale: Trains.modelsForSale, routeProblem: Trains.routeProblem, trainPosition: Trains.position,
     borrow: Finance.borrow, repay: Finance.repay, netWorth: Finance.netWorth,
     date: State.date,
+    planSecondAlong,
     describePlace, describeStation, describeTrain, describeTrains, describeMoney,
   };
 })();

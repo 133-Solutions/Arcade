@@ -38,6 +38,7 @@ const IronwaySculpt = (() => {
     let cos = 1;
     let sin = 0;
     let size = 1;
+    let frame = null; // while set, all that is built is shrunk about one spot and moved to another
 
     function grow() {
       if ((corners + 64) * 5 > floats.length) {
@@ -70,6 +71,11 @@ const IronwaySculpt = (() => {
       floats[f] = ox + (x * cos - y * sin) * size;
       floats[f + 1] = oy + (x * sin + y * cos) * size;
       floats[f + 2] = oz + z * size;
+      if (frame) {
+        floats[f] = frame.toX + (floats[f] - frame.x) * frame.scale;
+        floats[f + 1] = frame.toY + (floats[f + 1] - frame.y) * frame.scale;
+        floats[f + 2] = frame.z + (floats[f + 2] - frame.z) * frame.scale;
+      }
       const long = Math.hypot(nx, ny, nz) || 1;
       signed[b + 12] = Math.round(((nx * cos - ny * sin) / long) * 127);
       signed[b + 13] = Math.round(((nx * sin + ny * cos) / long) * 127);
@@ -276,7 +282,7 @@ const IronwaySculpt = (() => {
       };
     }
 
-    return { at, box, gable, tube, disc, barrel, wheel, lump, ribbon, face, finish, size: () => count };
+    return { at, box, gable, tube, disc, barrel, wheel, lump, ribbon, face, finish, size: () => count, frame: (next) => { frame = next; } };
   }
 
   const IronwaySculptHash = (a, b) => {
@@ -439,6 +445,21 @@ const IronwaySculpt = (() => {
     m.box(-0.016, -0.016, 0.165, 0.016, 0.016, 0.2, '#ffe9b0', MAT.lamp, 1);
   }
 
+  // A town tile that a line runs through: houses wherever there is room beside the rails.
+  function townByLine(m, x, y, z, size, joins, dice, wide) {
+    const rails = runsOf(joins).flatMap(([from, to]) => line(x, y, from, to, () => 0, 8));
+    let number = 0;
+    for (const [dx, dy] of [[-0.38, -0.39], [0, -0.39], [0.38, -0.39], [0.39, 0], [0.38, 0.4], [0, 0.4], [-0.38, 0.4], [-0.39, 0]]) {
+      number += 1;
+      const px = x + 0.5 + dx;
+      const py = y + 0.5 + dy;
+      if (rails.some((p) => Math.hypot(p.x - px, p.y - py) < (wide ? 0.4 : 0.34))) continue;
+      const chance = dice(40 + number);
+      if (chance < 0.12) bush(m, px, py, z, 0.7, chance);
+      else house(m, px, py, z, 0.22, 0.15, 1 + (size >= 2 && chance > 0.4 ? 1 : 0) + (size >= 3.6 && chance > 0.6 ? 1 : 0), 'x', chance);
+    }
+  }
+
   function farm(m, x, y, z, dice) {
     m.at(x + 0.34, y + 0.4, z);
     m.box(-0.2, -0.15, -0.05, 0.2, 0.15, 0.19, '#a63a2c');
@@ -588,7 +609,14 @@ const IronwaySculpt = (() => {
 
   // One tile of track: ballast, sleepers, two steel rails, and a kerb each side in the
   // railroad's colour, so whose line it is shows from far out.
-  function track(m, x, y, joins, colour, heightAt, bridge) {
+  // `lanes`, where there is a second track, says how far apart the two run: { mid, end([dx, dy]) },
+  // each from 0 (one track) to 1 (two, side by side). Where it changes, the two draw together.
+  const LANE = 0.13; // how far each of two tracks lies from the middle
+  function track(m, x, y, joins, colour, heightAt, bridge, lanes = null) {
+    if (lanes) {
+      doubleTrack(m, x, y, joins, colour, heightAt, bridge, lanes);
+      return;
+    }
     m.at(0, 0, 0);
     const runs = runsOf(joins);
     const plain = runs.length === 1;
@@ -622,7 +650,61 @@ const IronwaySculpt = (() => {
       }
       m.at(0, 0, 0);
     });
-    if (joins.length === 1) {
+    if (joins.length === 1) buffer(m, x, y, joins, heightAt);
+  }
+
+  function doubleTrack(m, x, y, joins, colour, heightAt, bridge, lanes) {
+    m.at(0, 0, 0);
+    const runs = runsOf(joins);
+    const plain = runs.length === 1;
+    runs.forEach(([from, to], number) => {
+      const long = Math.hypot(from[0] - to[0], from[1] - to[1]) / 2;
+      const points = line(x, y, from, to, heightAt, 12);
+      const nudge = number * 0.0006;
+      const known = (way) => joins.find(([dx, dy]) => Math.sign(way[0]) === dx && Math.sign(way[1]) === dy);
+      const ends = [from, to].map((way) => (known(way) ? lanes.end(known(way)) : lanes.mid));
+      const apart = points.map((_, i) => {
+        const t = i / (points.length - 1);
+        return LANE * (t < 0.5 ? ends[0] + (lanes.mid - ends[0]) * t * 2 : lanes.mid + (ends[1] - lanes.mid) * (t * 2 - 1));
+      });
+      const moved = (side, extra) => points.map((p, i) => {
+        const off = side * (apart[i] + extra);
+        return { ...p, x: p.x + p.sx * off, y: p.y + p.sy * off };
+      });
+      if (!bridge) {
+        for (const side of [-1, 1]) {
+          const edge = moved(side, 0);
+          m.ribbon(edge, side * 0.27, side * 0.205, -0.03, 0.03 + nudge, '#7d7368', MAT.stone, [side * 0.6, 1], 0.7);
+          m.ribbon(edge, side * -0.13, side * 0.205, 0.03 + nudge + side * 0.0002, 0.03 + nudge + side * 0.0002, '#857b70', MAT.clear);
+        }
+      }
+      for (const side of [-1, 1]) {
+        const lane = moved(side, 0);
+        if (plain) {
+          m.ribbon(lane, side * 0.158, side * 0.208, 0.046, 0.046, colour, MAT.clear);
+          m.ribbon(lane, side * 0.208, side * 0.208, 0.02, 0.046, colour, MAT.clear, [side, 0], 0.7);
+        }
+        const sleepers = Math.max(4, Math.round(long * 8));
+        for (let n = 0; n < sleepers; n += 1) {
+          const p = between(lane, (n + 0.5) / sleepers);
+          m.at(p.x, p.y, p.z, Math.atan2(p.sy, p.sx) - Math.PI / 2);
+          m.box(-0.021, -0.115, 0.02, 0.021, 0.115, 0.044 + nudge, IronwaySculptHash(p.x, n) > 0.5 ? '#5a4534' : '#665040', MAT.clear);
+        }
+        m.at(0, 0, 0);
+        for (const rail of [-1, 1]) {
+          const mid = rail * GAUGE;
+          m.ribbon(lane, mid - 0.011, mid + 0.011, RAIL_TOP + nudge, RAIL_TOP + nudge, '#d7dde3', MAT.metal);
+          m.ribbon(lane, mid + 0.011, mid + 0.011, 0.04, RAIL_TOP + nudge, '#7a5a48', MAT.metal, [1, 0]);
+          m.ribbon(lane, mid - 0.011, mid - 0.011, 0.04, RAIL_TOP + nudge, '#7a5a48', MAT.metal, [-1, 0]);
+        }
+      }
+      m.at(0, 0, 0);
+    });
+    if (joins.length === 1) buffer(m, x, y, joins, heightAt);
+  }
+
+  function buffer(m, x, y, joins, heightAt) {
+    {
       // A buffer stop where a line ends.
       const [dx, dy] = joins[0];
       const long = Math.hypot(dx, dy);
@@ -701,14 +783,95 @@ const IronwaySculpt = (() => {
     m.box(x - 0.018, y - 0.018, 0.195, x + 0.018, y + 0.018, 0.232, '#ffe9b0', MAT.lamp, 1);
   }
 
+  // A signal cabin: a brick base, a glazed room for the levers, a hipped roof and an outside stair,
+  // with a tall signal beside it whose arms show from far off.
+  function signalCabin(m, x, y, z, colour) {
+    m.at(x, y, z);
+    m.box(-0.13, -0.085, -0.1, 0.13, 0.085, 0.13, '#a65f48');
+    m.box(-0.14, -0.095, 0.13, 0.14, 0.095, 0.145, '#f6f1e4');
+    m.box(-0.125, -0.08, 0.145, 0.125, 0.08, 0.25, '#f1e8d6');
+    m.box(-0.115, 0.08, 0.165, 0.115, 0.084, 0.235, '#ffe9b0', MAT.lamp, 1);
+    for (let n = -2; n <= 2; n += 1) m.box(n * 0.046 - 0.004, 0.084, 0.16, n * 0.046 + 0.004, 0.088, 0.24, '#f6f1e4', 0, 1);
+    m.gable(-0.13, -0.085, 0.13, 0.085, 0.25, 0.09, colour, '#f1e8d6', 'x', 0.035, MAT.clear);
+    for (let n = 0; n < 5; n += 1) m.box(0.13 + n * 0.022, 0.03, -0.02, 0.152 + n * 0.022, 0.085, 0.13 - n * 0.028, '#7c5a40');
+    m.at(x - 0.21, y + 0.02, z);
+    m.box(-0.009, -0.009, 0, 0.009, 0.009, 0.62, '#f6f1e4');
+    for (const [up, arm] of [[0.54, '#e5483f'], [0.42, '#e7bf5a']]) {
+      m.box(0.009, 0.004, up, 0.13, 0.012, up + 0.035, arm, 0, 1);
+      m.box(0.095, 0.012, up, 0.11, 0.014, up + 0.035, '#f6f1e4', 0, 1);
+    }
+    m.lump(0, 0, 0.635, 0.018, 0.018, 0, '#e7bf5a', MAT.metal, 0, 0.1, 0);
+  }
+
+  // A little stop: one short platform with a hut, a name board and a crane for a single business.
+  function littleStop(m, cx, cy, z, upright, turn, colour) {
+    m.at(cx, cy, z, turn);
+    const side = upright ? -1 : -1;
+    const near = side * 0.215;
+    const far = side * 0.38;
+    m.box(-0.28, far, -0.04, 0.28, near, 0.07, '#8c6a4c');
+    m.box(-0.28, far, 0.07, 0.28, near, 0.076, '#b08a63', 0, 1);
+    lampPost(m, 0.25, side * 0.34);
+    m.at(upright ? cx + 0.3 : cx - 0.1, upright ? cy - 0.1 : cy - 0.31, z + 0.076);
+    m.box(-0.08, -0.055, 0, 0.08, 0.055, 0.1, '#e9dcc0');
+    m.gable(-0.08, -0.055, 0.08, 0.055, 0.1, 0.06, colour, '#e9dcc0', 'x', 0.02, MAT.clear);
+    m.box(-0.02, 0.055, 0, 0.02, 0.058, 0.07, '#5a3a28');
+    m.at(upright ? cx + 0.3 : cx + 0.14, upright ? cy + 0.16 : cy - 0.31, z + 0.076);
+    m.box(-0.01, -0.01, 0, 0.01, 0.01, 0.2, '#5c4030');
+    m.box(-0.01, -0.008, 0.18, 0.12, 0.008, 0.2, '#5c4030');
+    m.box(0.105, -0.002, 0.08, 0.109, 0.002, 0.18, '#2c3038');
+  }
+
+  // The roof over the platforms of the two biggest sizes: a pair of awnings for a large station,
+  // and for a terminal a glazed arch right over the tracks, high enough for the trains.
+  function greatRoof(m, cx, cy, z, turn, colour, arch) {
+    m.at(cx, cy, z, turn);
+    if (!arch) {
+      for (const side of [-1, 1]) {
+        for (const post of [-0.4, -0.13, 0.13, 0.4]) m.box(post - 0.007, side * 0.3 - 0.007, 0.076, post + 0.007, side * 0.3 + 0.007, 0.25, '#3a3f49');
+        m.box(-0.46, side * 0.3 - 0.085, 0.25, 0.46, side * 0.3 + 0.085, 0.265, colour, MAT.clear);
+        m.box(-0.46, side * 0.3 - 0.09, 0.235, 0.46, side * 0.3 + 0.09, 0.25, '#f6f1e4');
+      }
+      return;
+    }
+    const steps = 10;
+    const wide = 0.4;
+    const spot = (n) => [Math.cos(Math.PI * (1 - n / steps)) * wide, 0.2 + Math.sin(Math.PI * (n / steps)) * 0.26];
+    const glass = rgb('#bcd6e2');
+    const iron = rgb(colour);
+    for (let bay = 0; bay < 5; bay += 1) {
+      const x0 = -0.47 + bay * 0.188;
+      const x1 = x0 + 0.188;
+      for (let n = 0; n < steps; n += 1) {
+        // Ribs in the railroad's colour, with the glass left out over every other bay so trains show.
+        const [y0, z0] = spot(n);
+        const [y1, z1] = spot(n + 1);
+        const out = [0, (y0 + y1) / 2 / wide, 0.9];
+        m.face([x0, y0, z0, x0 + 0.026, y0, z0, x0 + 0.026, y1, z1, x0, y1, z1], out, iron, MAT.clear, 1);
+        if (bay % 2 === 0 && (n < 3 || n > 6)) m.face([x0 + 0.026, y0, z0, x1, y0, z0, x1, y1, z1, x0 + 0.026, y1, z1], out, glass, MAT.metal, 1);
+      }
+      for (const side of [-1, 1]) m.box(x0, side * wide - 0.01, 0.07, x0 + 0.026, side * wide + 0.01, 0.2, '#3a3f49');
+    }
+  }
+
   // The three station designs, each growing with its upgrades. The line runs along x here;
   // `upright` turns the platforms to a line that runs up the map, with the buildings still
   // facing south, so their fronts always show.
-  function station(m, x, y, z, joins, style, colour, has) {
+  // `size` sets how much of it there is, from a signal cabin to a terminal under a great roof.
+  function station(m, x, y, z, joins, style, colour, has, size = 'station') {
     const upright = joins.length > 0 && joins.every(([dx]) => dx === 0);
     const cx = x + 0.5;
     const cy = y + 0.5;
     const turn = upright ? Math.PI / 2 : 0;
+    if (size === 'signal') {
+      signalCabin(m, upright ? cx + 0.36 : cx, upright ? cy : cy - 0.36, z, colour);
+      return;
+    }
+    if (size === 'stop') {
+      littleStop(m, cx, cy, z, upright, turn, colour);
+      return;
+    }
+    if (size === 'large' || size === 'terminal') greatRoof(m, cx, cy, z, turn, colour, size === 'terminal');
     const deck = '#cbbfa8';
     m.at(cx, cy, z, turn);
     for (const side of [-1, 1]) {
@@ -1002,6 +1165,15 @@ const IronwaySculpt = (() => {
     for (const [name, build] of Object.entries(ENGINES)) make(name, build);
     for (const [name, build] of Object.entries(CARS)) make(name, build);
     make('heap', heap);
+    make('signal', (m) => {
+      m.at(0, 0, 0);
+      m.box(-0.008, -0.008, 0, 0.008, 0.008, 0.3, '#e9e4d6');
+      m.box(-0.03, -0.008, 0.2, 0.03, 0.012, 0.31, '#23272f');
+    });
+    make('light', (m) => {
+      m.at(0, 0, 0);
+      m.box(-0.02, 0.012, 0, 0.02, 0.018, 0.04, '#ffffff', MAT.paint, 1);
+    });
     make('crate', crate);
     make('person', person);
     make('sails', sails);
@@ -1012,7 +1184,7 @@ const IronwaySculpt = (() => {
 
   return {
     MAT, STRIDE, RAIL_TOP, createMesh, rgb,
-    pine, leafy, bush, rock, town, farm, mine, mill, steelworks, track, bridge, station, moving,
+    LANE, townByLine, pine, leafy, bush, rock, town, farm, mine, mill, steelworks, track, bridge, station, moving,
   };
 })();
 

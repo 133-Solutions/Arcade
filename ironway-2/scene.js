@@ -359,11 +359,12 @@ const IronwayScene = (() => {
         for (let x = chunk.left - 2; x <= chunk.right + 1; x += 1) {
           const company = trackOn(x, y);
           text += company ? company[0] : '.';
+          if (company && state.second && state.second[indexOf(x, y)]) text += '2';
         }
       }
       for (const station of state.stations) {
         if (station.x >= chunk.left - 2 && station.x <= chunk.right + 1 && station.y >= chunk.top - 2 && station.y <= chunk.bottom + 1) {
-          text += `|${station.x},${station.y},${station.owner},${(station.upgrades || []).join('+')}`;
+          text += `|${station.x},${station.y},${station.owner},${(station.upgrades || []).join('+')},${station.size}`;
         }
       }
       for (const place of map.places) {
@@ -378,12 +379,51 @@ const IronwayScene = (() => {
       return Math.floor(now * 2) / 2;
     }
 
+    // How far apart the two tracks run on a tile, from 0 (a single track) to 1. The player's stations
+    // have a second track of their own, a little closer in so the platforms fit.
+    function lanesAt(x, y) {
+      if (!insideMap(x, y)) return 0;
+      const tile = indexOf(x, y);
+      const station = laneStations.get(tile);
+      if (station) return station;
+      return state.second && state.second[tile] ? 1 : 0;
+    }
+    let laneStations = new Map();
+    let signals = []; // every signal there is to see, worked out when something is built
+    // How two tracks run through a tile, for the model of it, or null for a plain single track.
+    function lanesOf(x, y) {
+      const mid = lanesAt(x, y);
+      const end = ([dx, dy]) => (mid + lanesAt(x + dx, y + dy)) / 2;
+      const near = IronwayGame.WAYS.some((way) => IronwayGame.joins(state, x, y, way.x, way.y, trackOn(x, y)) && lanesAt(x + way.x, y + way.y) > 0);
+      return mid > 0 || near ? { mid, end } : null;
+    }
+    // A business with a line through it stands beside the rails instead, at half its size: where
+    // to, or null when it has its tile to itself.
+    function besideLine(place) {
+      if (place.kind === 'town' || !trackOn(place.x, place.y)) return null;
+      const on = (dx, dy) => (trackOn(place.x + dx, place.y + dy) || placeOn(place.x + dx, place.y + dy) >= 0 ? 1 : 0);
+      const joins = IronwayGame.WAYS.filter((way) => IronwayGame.joins(state, place.x, place.y, way.x, way.y, trackOn(place.x, place.y)));
+      const sides = [[0, -1], [1, 0], [-1, 0], [0, 1]].map(([dx, dy]) => ({
+        dx, dy, cost: on(dx, dy) * 2 + (joins.some((way) => way.x * dx + way.y * dy > 0) ? 5 : 0),
+      })).sort((a, b) => a.cost - b.cost);
+      const { dx, dy } = sides[0];
+      return { x: place.x + 0.5, y: place.y + 0.5, toX: place.x + 0.5 + dx * 0.56, toY: place.y + 0.5 + dy * 0.56, z: relief.railHeight(place.x + 0.5, place.y + 0.5), scale: 0.52 };
+    }
+    // Where a spot on a business is, once it may have been moved beside a line.
+    function onPlace(place, x, y, z) {
+      const moved = besideLine(place);
+      return moved ? [moved.toX + (x - moved.x) * moved.scale, moved.toY + (y - moved.y) * moved.scale, moved.z + (z - moved.z) * moved.scale, moved.scale] : [x, y, z, 1];
+    }
+
     // Called when a game starts and whenever track or a station changes, or the look does.
     function sync(newState, look) {
       state = newState;
       if (map !== state.map) setMap(state.map);
       colours = { ...colours, ...look.colours };
       stationStyle = look.stationStyle;
+      laneStations = new Map(state.stations.filter((station) => station.owner === 'player')
+        .map((station) => [indexOf(station.x, station.y), station.size === 'signal' ? 1 : 0.7]));
+      signals = IronwayGame.signalSpots(state);
       if (trackSeen) {
         // Dust flies up where track has just been laid or taken up.
         for (let i = 0; i < state.track.length; i += 1) {
@@ -495,24 +535,26 @@ const IronwayScene = (() => {
           const place = placeOn(x, y);
           const company = trackOn(x, y);
           if (place >= 0) buildPlace(m, map.places[place], x, y, lamps);
-          else if (company) {
+          if (company) {
             const joins = IronwayGame.WAYS.filter((way) => IronwayGame.joins(state, x, y, way.x, way.y, company)).map((way) => [way.x, way.y]);
             const overWater = terrain === 'river';
             if (overWater) Sculpt.bridge(m, x, y, joins, relief.railHeight);
-            Sculpt.track(m, x, y, joins, colours[company], relief.railHeight, overWater);
+            Sculpt.track(m, x, y, joins, colours[company], relief.railHeight, overWater, lanesOf(x, y));
             const station = stationHere(x, y) ? stationOn(x, y) : null;
             if (station) {
-              const has = (id) => (station.upgrades || []).includes(id);
+              const has = (id) => IronwayGame.stationHas(station, id);
               const z = relief.railHeight(x + 0.5, y + 0.5);
-              Sculpt.station(m, x, y, z, joins, stationStyle, colours[station.owner], has);
+              Sculpt.station(m, x, y, z, joins, stationStyle, colours[station.owner], has, station.size);
               const upright = joins.length > 0 && joins.every(([dx]) => dx === 0);
-              for (const along of [-0.4, 0.4]) {
+              if (station.size === 'signal') lamps.push([upright ? x + 0.86 : x + 0.5, upright ? y + 0.6 : y + 0.24, z + 0.2, 0]);
+              else if (station.size === 'stop') lamps.push(upright ? [x + 0.84, y + 0.75, z + 0.21, 0] : [x + 0.75, y + 0.16, z + 0.21, 0]);
+              else for (const along of [-0.4, 0.4]) {
                 for (const side of [-0.3, 0.3]) {
                   lamps.push(upright ? [x + 0.5 + side, y + 0.5 + along, z + 0.21, 0] : [x + 0.5 + along, y + 0.5 + side, z + 0.21, 0]);
                 }
               }
             }
-          } else if (terrain !== 'river' && !ploughed(x, y)) plant(m, x, y, heightAt);
+          } else if (place < 0 && terrain !== 'river' && !ploughed(x, y)) plant(m, x, y, heightAt);
         }
       }
       m.at(0, 0, 0);
@@ -526,14 +568,30 @@ const IronwayScene = (() => {
       const dice = (k) => hash(x, y, 100 + k);
       if (place.kind === 'town') {
         const number = place.tiles.findIndex((tile) => tile.x === x && tile.y === y);
+        if (trackOn(x, y)) {
+          const joins = IronwayGame.WAYS.filter((way) => IronwayGame.joins(state, x, y, way.x, way.y, trackOn(x, y))).map((way) => [way.x, way.y]);
+          Sculpt.townByLine(m, x, y, z, townSize(place), joins, dice, Boolean(lanesOf(x, y)));
+          return;
+        }
         Sculpt.town(m, x, y, z, townSize(place), number, place.tiles.length, dice);
         lamps.push([x + 0.5, y + 0.58, z + 0.18, 0]);
-      } else if (place.kind === 'farm') Sculpt.farm(m, x, y, z, dice);
+        return;
+      }
+      m.frame(besideLine(place));
+      buildBusiness(m, place, x, y, z, dice, lamps);
+      m.frame(null);
+    }
+
+    function buildBusiness(m, place, x, y, z, dice, lamps) {
+      const lamp = (lx, ly, lz, hot) => { const [ax, ay, az] = onPlace(place, lx, ly, lz); lamps.push([ax, ay, az, hot]); };
+      if (place.kind === 'farm') Sculpt.farm(m, x, y, z, dice);
       else if (place.kind === 'mine') Sculpt.mine(m, x, y, z);
       else if (place.kind === 'mill') Sculpt.mill(m, x, y, z);
       else {
         Sculpt.steelworks(m, x, y, z);
-        lamps.push([x + 0.22, y + 0.7, z + 0.06, 1], [x + 0.48, y + 0.7, z + 0.06, 1], [x + 0.82, y + 0.5, z + 0.15, 1]);
+        lamp(x + 0.22, y + 0.7, z + 0.06, 1);
+        lamp(x + 0.48, y + 0.7, z + 0.06, 1);
+        lamp(x + 0.82, y + 0.5, z + 0.15, 1);
       }
     }
 
@@ -654,6 +712,23 @@ const IronwayScene = (() => {
       }
       return [x / 7, y / 7];
     }
+    // The same on a line with two tracks: over to the right, the way each train keeps.
+    function laneSpot(trail, behind) {
+      const spot = railSpot(trail, behind);
+      let apart = 0;
+      for (let n = -3; n <= 3; n += 1) {
+        const [px, py] = rawSpot(trail, behind + n / 7);
+        apart += lanesAt(Math.floor(px), Math.floor(py)) / 7;
+      }
+      if (apart < 0.01) return spot;
+      const ahead = railSpot(trail, behind - 0.15);
+      const back = railSpot(trail, behind + 0.15);
+      const dx = ahead[0] - back[0];
+      const dy = ahead[1] - back[1];
+      const long = Math.hypot(dx, dy);
+      if (long < 0.02) return spot;
+      return [spot[0] - (dy / long) * apart * Sculpt.LANE, spot[1] + (dx / long) * apart * Sculpt.LANE];
+    }
 
     function add(name, x, y, z, round, cos, sin, lean, size, colour, shine) {
       if (!trainCopies[name]) trainCopies[name] = [];
@@ -662,8 +737,9 @@ const IronwayScene = (() => {
 
     // One engine or car, sitting on the rails between its two ends. Returns where its front is.
     function stand(name, trail, behind, length, colour, round, last) {
-      const front = railSpot(trail, behind - length * 0.32);
-      const back = railSpot(trail, behind + length * 0.32);
+      const place = trail.mine ? laneSpot : railSpot; // the rival's line is all single track
+      const front = place(trail, behind - length * 0.32);
+      const back = place(trail, behind + length * 0.32);
       const frontZ = relief.railHeight(front[0], front[1]);
       const backZ = relief.railHeight(back[0], back[1]);
       let dx = front[0] - back[0];
@@ -684,6 +760,7 @@ const IronwayScene = (() => {
       for (const train of state.trains) {
         inUse.add(train.id);
         const trail = followTrain(train);
+        trail.mine = train.owner === 'player';
         // A train well out of sight only has its way kept, ready for when it comes back into view.
         const [headX, headY] = trail.points[0];
         if (headX < view.left - 9 || headX > view.right + 9 || headY < view.top - 9 || headY > view.bottom + 9) {
@@ -707,7 +784,16 @@ const IronwayScene = (() => {
             behind += CAR_LENGTH + CAR_GAP;
           }
         }
-        if (running) steam(train, trail, engine);
+        if (train.helper) stand('tinker', trail, behind + (ENGINE_LENGTH - CAR_LENGTH) / 2, ENGINE_LENGTH * 0.8, colour, trail.ran / 0.055, trail.way); // pushing at the back
+        if (train.wreck && running && Math.random() < 0.35) {
+          const tone = 0.12 + Math.random() * 0.14;
+          addPuff({
+            x: engine.x + (Math.random() - 0.5) * 0.5, y: engine.y + (Math.random() - 0.5) * 0.3, z: engine.z + 0.15,
+            up: 0.32, life: 2.4, from: 0.1, to: 0.7, colour: [tone, tone, tone], solid: 0.6,
+          });
+          glow(engine.x, engine.y, engine.z + 0.12, 0.6, [1, 0.4, 0.1], 0.25 + Math.random() * 0.25);
+        }
+        if (running && !train.wreck) steam(train, trail, engine);
         if (light.night > 0.15) {
           const front = 0.4;
           const x = engine.x + engine.dx * front;
@@ -755,11 +841,32 @@ const IronwayScene = (() => {
       for (const place of map.places) {
         if (!near(place.x, place.y)) continue;
         const z = relief.railHeight(place.x + 0.5, place.y + 0.5);
-        if (place.kind === 'mill') add('sails', place.x + 0.45, place.y + 0.652, z + 0.53, clock * 0.9 + place.id, 1, 0, 0, 1, [255, 255, 255], 0);
-        if (place.kind === 'mine') add('winding', place.x + 0.36, place.y + 0.42, z + 0.6, Math.sin(clock * 0.35 + place.id) * 9, 1, 0, 0, 1, [255, 255, 255], 0);
+        if (place.kind === 'mill') {
+          const [ax, ay, az, scale] = onPlace(place, place.x + 0.45, place.y + 0.652, z + 0.53);
+          add('sails', ax, ay, az, clock * 0.9 + place.id, 1, 0, 0, scale, [255, 255, 255], 0);
+        }
+        if (place.kind === 'mine') {
+          const [ax, ay, az, scale] = onPlace(place, place.x + 0.36, place.y + 0.42, z + 0.6);
+          add('winding', ax, ay, az, Math.sin(clock * 0.35 + place.id) * 9, 1, 0, 0, scale, [255, 255, 255], 0);
+        }
+      }
+      // Signals: red while a train is held there, green while the line ahead is free. One that a
+      // signal station runs has a second light.
+      const heldAt = new Set(state.trains.filter((train) => train.held).map((train) => train.path[train.at]));
+      for (const signal of signals) {
+        if (!near(signal.x, signal.y)) continue;
+        const tile = indexOf(signal.x, signal.y);
+        const [x, y] = laneStations.has(tile) ? [signal.x + 0.06, signal.y + 0.95] : [signal.x + 0.86, signal.y + 0.86];
+        const z = relief.railHeight(x, y);
+        const red = heldAt.has(tile);
+        const colour = red ? [255, 60, 45] : [70, 235, 110];
+        add('signal', x, y, z, 0, 1, 0, 0, 1, [255, 255, 255], 0);
+        add('light', x, y, z + 0.255, 0, 1, 0, 0, 1, colour, 0);
+        if (signal.chain) add('light', x, y, z + 0.21, 0, 1, 0, 0, 0.7, red ? [255, 190, 60] : [70, 235, 110], 0);
+        glow(x, y + 0.03, z + 0.275, 0.2, colour.map((part) => part / 255), 0.3 + light.night * 0.5);
       }
       for (const station of state.stations) {
-        if (!near(station.x, station.y) || !station.waiting) continue;
+        if (!near(station.x, station.y) || !station.waiting || station.size === 'signal') continue;
         const z = relief.railHeight(station.x + 0.5, station.y + 0.5) + 0.076;
         const mine = (dx, dy) => trackOn(station.x + dx, station.y + dy) === station.owner;
         const upright = !mine(-1, 0) && !mine(1, 0) && (mine(0, -1) || mine(0, 1));
@@ -833,7 +940,8 @@ const IronwayScene = (() => {
           const stacks = [[-0.33, 0.73], [-0.12, 0.81], [0.09, 0.69]];
           const [sx, tall] = stacks[Math.floor(Math.random() * 3)];
           const tone = 0.2 + Math.random() * 0.14;
-          addPuff({ x: place.x + 0.5 + sx, y: place.y + 0.32, z: z + tall, up: 0.3, life: 2.6, from: 0.08, to: 0.6, colour: [tone, tone * 0.96, tone * 0.95], solid: 0.55 });
+          const [ax, ay, az, scale] = onPlace(place, place.x + 0.5 + sx, place.y + 0.32, z + tall);
+          addPuff({ x: ax, y: ay, z: az, up: 0.3, life: 2.6, from: 0.08 * scale, to: 0.6 * scale, colour: [tone, tone * 0.96, tone * 0.95], solid: 0.55 });
         } else if (place.kind === 'town' && Math.random() < 0.1 + cold * 0.5) {
           const tile = place.tiles[Math.floor(Math.random() * place.tiles.length)];
           const aside = Math.random() < 0.5 ? -0.2 : 0.3;

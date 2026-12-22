@@ -25,7 +25,7 @@ const IronwayTraffic = (() => {
     nearMissDays: 2, // a near miss holds them this long
     meetDays: 5, // with crashes off, this long to back up and get past
     standoffDays: 8, // facing each other at plain signals this long, they are waved past by hand
-    longestHold: 250, // a last resort, should trains ever wait on each other for good
+    longestHold: 90, // a last resort, should trains ever wait on each other for good
     followFor: 12, // days trains may keep following each other in before one waiting the other way goes
   };
   const EXPRESS = { seen: 12, longestWait: 6, fairAfter: 20 }; // tiles ahead an express is seen coming, days others hold back for it, and days at a signal after which any train counts as one

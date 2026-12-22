@@ -25,7 +25,11 @@ test('track, bridges and stations can be built for every way the lines can meet'
     const m = Sculpt.createMesh(16);
     Sculpt.bridge(m, 3, 4, joins, () => 0);
     Sculpt.track(m, 3, 4, joins, '#4fc3f7', () => 0, mask % 2 === 0);
-    for (const style of ['A', 'B', 'C']) Sculpt.station(m, 3, 4, 0, joins, style, '#4fc3f7', () => true);
+    Sculpt.track(m, 3, 4, joins, '#4fc3f7', () => 0, false, { mid: mask % 3 / 2, end: ([dx]) => (dx > 0 ? 1 : 0) });
+    Sculpt.townByLine(m, 3, 4, 0, 1 + mask % 5, joins, (k) => (k * 0.37) % 1, mask % 2 === 0);
+    for (const style of ['A', 'B', 'C']) {
+      for (const size of ['signal', 'stop', 'station', 'large', 'terminal']) Sculpt.station(m, 3, 4, 0, joins, style, '#4fc3f7', () => true, size);
+    }
     check(m.finish(), `joins ${mask}`);
   }
 });
