@@ -311,6 +311,21 @@ const IronwayGame = (() => {
 
   // ---- What the info panels show. These only read the state. ----
 
+  // Learns something. A drafting office can put an engine on sale there and then, with the same
+  // news, and the same orders, as any other new engine.
+  function learn(state, id) {
+    const before = Trains.modelsForSale(state);
+    const result = Know.learn(state, id);
+    if (!result.ok) return result;
+    const events = result.events.slice();
+    for (const model of Trains.modelsForSale(result.state)) {
+      if (before.includes(model)) continue;
+      events.push({ type: 'newModel', model: model.id, name: model.name });
+      Trains.newEngineOnSale(result.state, events);
+    }
+    return State.done(result.state, events);
+  }
+
   // What the land adds to a place: how far it is opened, how the area suits it, what is left in
   // the ground, and what the player could do to it next.
   function landFacts(state, placeId) {
@@ -618,7 +633,7 @@ const IronwayGame = (() => {
     planSecondAlong, STORIES: State.STORIES, STORY_IDS: State.STORY_IDS, AREAS: World.AREAS, MATERIAL_PRICE: Materials.PRICE,
     engineBill: (state, modelId) => Materials.bill(state, 'player', Materials.ENGINE[modelId]),
     develop: World.develop, digDeeper: World.digDeeper, startBusiness: World.startBusiness, describeLand, areaAt: World.areaAt,
-    knowTree: Know.tree, KNOW_BRANCHES: Know.BRANCHES, learn: Know.learn, signalRange: Track.signalRange,
+    knowTree: Know.tree, KNOW_BRANCHES: Know.BRANCHES, learn, signalRange: Track.signalRange,
     describePlace, describeStation, describeTrain, describeTrains, describeMoney,
   };
 })();

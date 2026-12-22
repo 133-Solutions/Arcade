@@ -1217,7 +1217,7 @@
       </table>`;
     if (!yours) return html + details;
     const cash = game.companies.player.cash;
-    const serviceNow = train.condition !== 'works' && cash >= train.serviceCost;
+    const serviceNow = !['works', 'wreck'].includes(train.condition) && cash >= train.serviceCost;
     const newer = train.replaceWith && train.replaceWith.id !== train.model.id;
     const replaceName = newer ? `Upgrade to ${train.replaceWith.name}` : `Renew this ${train.model.name}`;
     const replace = train.upgradeOrdered
@@ -2002,6 +2002,7 @@
     flashes = [];
     modelId = null;
     planCars = null;
+    risksKnown.clear();
     alerts = [];
     unread = 0;
     trackMode = 'route';

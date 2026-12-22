@@ -552,6 +552,7 @@ const IronwayTrains = (() => {
   // starts again. Changes the state it is given.
   function overhaul(state, train) {
     train.broken = 0;
+    train.wreck = false; // or it would block the line for good
     train.works = SERVICE.days;
     train.serviced = state.day;
     train.coveredUntil = state.day + SERVICE.days + SERVICE.coverDays;
@@ -641,7 +642,7 @@ const IronwayTrains = (() => {
         spend('stuck');
       } else if (train.broken > 0) {
         spend('broken');
-        if (train.broken === 0) train.wreck = false;
+        if (train.broken === 0) train.wreck = false; // cleared away
       } else if (train.wait > 0) {
         spend('wait');
         if (train.wait === 0) {
@@ -875,6 +876,7 @@ const IronwayTrains = (() => {
     const found = ownTrain(state, trainId, companyId);
     if (!found) return State.refuse(state, 'that is not your train');
     if (found.works > 0) return State.refuse(state, 'it is already in the works');
+    if (found.wreck) return State.refuse(state, 'the crash has to be cleared away first');
     const cost = serviceCost(found);
     if (state.companies[companyId].cash < cost) return State.refuse(state, 'not enough cash');
     const next = State.clone(state);
@@ -915,6 +917,7 @@ const IronwayTrains = (() => {
     train.name = `${model.name} ${train.id}`;
     train.bought = state.day;
     train.broken = 0;
+    train.wreck = false;
     // It is a new engine: no service record, no cover and no breakdowns yet.
     train.works = 0;
     train.serviced = null;
@@ -989,7 +992,7 @@ const IronwayTrains = (() => {
   // A company's trains that are half-way to due a service, or nearer, the neediest first.
   function needService(state, companyId = 'player') {
     return state.trains
-      .filter((train) => train.owner === companyId && !(train.works > 0) && serviceShare(state, train) <= SERVICE.depotBelow)
+      .filter((train) => train.owner === companyId && !(train.works > 0) && !train.wreck && serviceShare(state, train) <= SERVICE.depotBelow)
       .sort((a, b) => serviceShare(state, a) - serviceShare(state, b));
   }
 

@@ -338,8 +338,8 @@ const IronwayTrack = (() => {
     if (state.stations.some((station) => station.x === x && station.y === y)) {
       return refuseWith('there is already a station here');
     }
-    if (size.signals && owner && WAYS.some((way) => way.x !== 0 && way.y !== 0 && joins(state, x, y, way.x, way.y, companyId))) {
-      return refuseWith('a signal station needs straight track, not a diagonal');
+    if (owner && WAYS.some((way) => way.x !== 0 && way.y !== 0 && joins(state, x, y, way.x, way.y, companyId))) {
+      return refuseWith('a station needs straight track, and a diagonal line runs through here');
     }
     if (state.companies[companyId].cash < preview.price) return refuseWith('not enough cash');
     return preview;
@@ -677,6 +677,7 @@ const IronwayTrack = (() => {
     if (!Array.isArray(tiles) || tiles.length === 0) return refusal('no tiles chosen');
     const going = [];
     let cost = 0;
+    let back = 0; // half of what it would cost to lay now, so mending and removing never pays
     for (const tile of tiles) {
       if (!Land.inside(map, tile.x, tile.y)) return refusal('that is off the map', tile);
       const at = Land.index(map, tile.x, tile.y);
@@ -691,6 +692,7 @@ const IronwayTrack = (() => {
       const tracks = (state.second || {})[at] ? 2 : 1;
       parts[kind] += tracks;
       cost += TRACK_COST[kind] * tracks;
+      back += (tilePrice(state, at, kind, companyId) + (tracks - 1) * tilePrice(state, -1, kind, companyId)) * REMOVAL_REFUND;
     }
     const spot = (at) => ({ x: at % map.width, y: Math.floor(at / map.width) });
     const after = { map, track: state.track.slice(), stations: state.stations };
@@ -713,7 +715,7 @@ const IronwayTrack = (() => {
         }
       }
     }
-    return { ok: true, refund: Math.round(cost * REMOVAL_REFUND), cost, parts, tiles: going, tracks: parts.flat + parts.hill + parts.bridge };
+    return { ok: true, refund: Math.round(back), cost, parts, tiles: going, tracks: parts.flat + parts.hill + parts.bridge };
   }
 
   // Takes up the chosen track and pays back half of what it cost to build.

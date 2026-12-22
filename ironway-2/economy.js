@@ -260,7 +260,7 @@ const IronwayEconomy = (() => {
         }
         place.received = 0;
       }
-      for (const cargo of USES[fixed.kind]) {
+      for (const cargo of USES[fixed.kind].concat(place.demand.coal === undefined ? [] : ['coal'])) {
         const before = place.demand[cargo];
         const chance = (Random.roll(state) * 2 - 1) * DEMAND.drift;
         const moved = before + (DEMAND.normal - before) * DEMAND.recovery + chance;
@@ -282,10 +282,10 @@ const IronwayEconomy = (() => {
 
   // For each cargo, the place that pays most for it now and the one that pays least.
   function priceList(state) {
-    return CARGO_TYPES.filter((cargo) => state.map.places.some((place) => USES[place.kind].includes(cargo))
+    return CARGO_TYPES.filter((cargo) => state.places.some((place) => place.demand[cargo] !== undefined)
       || ['passengers', 'grain', 'ore', 'food', 'goods'].includes(cargo)).map((cargo) => {
       const offers = state.map.places
-        .filter((place) => USES[place.kind].includes(cargo))
+        .filter((place) => state.places[place.id].demand[cargo] !== undefined)
         .map((place) => ({
           place: place.id,
           name: place.name,
