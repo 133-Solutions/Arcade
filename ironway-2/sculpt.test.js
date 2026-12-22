@@ -34,6 +34,22 @@ test('track, bridges and stations can be built for every way the lines can meet'
   }
 });
 
+test('raw resources, bigger businesses and ruins can all be built', () => {
+  const dice = (k) => (k * 0.37) % 1;
+  for (let level = 0; level <= 3; level += 1) {
+    const m = Sculpt.createMesh(16);
+    Sculpt.forest(m, 0, 0, 0, level, dice);
+    for (const kind of ['mine', 'coalfield', 'quarry']) Sculpt.outcrop(m, kind, 1, 0, 0, dice);
+    Sculpt.coalfield(m, 2, 0, 0);
+    Sculpt.quarry(m, 3, 0, 0);
+    for (const kind of ['farm', 'mine', 'mill', 'steelworks', 'coalfield', 'quarry']) Sculpt.bigger(m, kind, 4, 0, 0, level);
+    Sculpt.ruin(m, 5, 0, 0, dice);
+    for (const joins of [[], [[1, 0]], [[1, 1], [-1, 0], [0, 1]]]) Sculpt.ruinedTrack(m, 6, 0, 0, joins, dice);
+    Sculpt.ruinedStation(m, 7, 0, 0, dice);
+    check(m.finish(), `level ${level}`);
+  }
+});
+
 test('a town tile can be built at every size', () => {
   for (let size = 1; size <= 5; size += 0.5) {
     const m = Sculpt.createMesh(16);

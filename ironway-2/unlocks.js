@@ -85,7 +85,9 @@ const IronwayUnlocks = (() => {
   function check(state, events) {
     for (const feature of FEATURES) {
       if (!feature.on || state.unlocked.includes(feature.id)) continue;
+      if (state.know && !feature.when.breakdown) continue; // learned from the tree instead
       if (!reached(state, feature.when, events)) continue;
+      if (state.know && feature.id === 'service') state.know.learned.push('workshops'); // needs must: no charge
       state.unlocked.push(feature.id);
       events.push({ type: 'unlocked', company: 'player', feature: feature.id, name: feature.name, says: feature.says });
     }
@@ -94,6 +96,7 @@ const IronwayUnlocks = (() => {
   // The next unlock and what it takes, or null when everything is unlocked.
   // Features that share its milestone come with it.
   function next(state) {
+    if (state.know) return null; // the tree shows what comes next
     const locked = FEATURES.filter((feature) => feature.on && !state.unlocked.includes(feature.id));
     if (locked.length === 0) return null;
     const { when } = locked[0];

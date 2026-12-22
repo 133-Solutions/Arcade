@@ -6,6 +6,7 @@
 const IronwaySave = (() => {
   const inNode = typeof module !== 'undefined';
   const Land = inNode ? require('./map.js') : IronwayMap;
+  const World = inNode ? require('./world.js') : IronwayWorld;
 
   // Bumped whenever the state's shape changes in a way an older save can't be read into.
   // A save from another version is set aside, and the player starts a new game.
@@ -29,7 +30,7 @@ const IronwaySave = (() => {
     if (!saved || saved.version !== VERSION || !saved.state || typeof saved.state !== 'object') return null;
     const { state } = saved;
     if (typeof state.seed !== 'number' || !Array.isArray(state.track) || !Array.isArray(state.trains)) return null;
-    const map = makeMap(state.seed, state.size || 'standard');
+    const map = state.land ? World.remake(state, makeMap) : makeMap(state.seed, state.size || 'standard');
     if (state.track.length !== map.width * map.height) return null;
     // Games kept before there was a choice of size or difficulty were Standard and Normal.
     return { size: 'standard', difficulty: 'normal', ...state, map };

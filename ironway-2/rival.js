@@ -57,6 +57,7 @@ const IronwayRival = (() => {
     if (place.kind === 'town') monthly = Economy.MONTHLY_OUTPUT.town * now.size;
     else if (Economy.CONVERTS[place.kind]) monthly = now.lastOut || (isSupplied(state, place) ? UNFED_OUTPUT : 0);
     else monthly = Economy.MONTHLY_OUTPUT[place.kind];
+    monthly *= Economy.landOutput(state, place.id); // nothing from a patch nobody has opened
     const other = companyId === 'player' ? 'rival' : 'player';
     if (Economy.servedBy(state, place.id)[other]) monthly *= settingsFor(state).contested;
     // Its own trains already calling there carry their fill first; only what is left over counts.
@@ -212,7 +213,7 @@ const IronwayRival = (() => {
     const apart = Land.distance(siteA, siteB);
     const slowTiles = tiles.slice(1).reduce((sum, tile) => (
       sum + (Land.terrainAt(map, tile.x, tile.y) === 'hill' ? Trains.HILL_SLOWDOWN : 1)), 0);
-    return Trains.modelsForSale(state).map((model) => {
+    return Trains.modelsForSale(state, 'rival').map((model) => {
       const roundTrip = 2 * (slowTiles / model.speed + Trains.STOP_DAYS);
       const eachWay = model.capacity * (State.CALENDAR.daysPerMonth / roundTrip);
       const income = link.flows.reduce((sum, { to, cargo, supply: units }) => (
@@ -298,7 +299,7 @@ const IronwayRival = (() => {
     }
     if (now !== state) return { state: now, events };
     // Nothing worth building: swap its oldest worn-out train for the newest model, if it can.
-    const newest = Trains.newestModel(state);
+    const newest = Trains.newestModel(state, 'rival');
     const worn = state.trains
       .filter((train) => train.owner === 'rival' && train.model !== newest.id
         && Trains.ageInYears(state, train) >= settings.oldTrain

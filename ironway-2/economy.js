@@ -7,14 +7,19 @@ const IronwayEconomy = (() => {
   const Land = inNode ? require('./map.js') : IronwayMap;
   const Random = inNode ? require('./random.js') : IronwayRandom;
   const Track = inNode ? require('./track.js') : IronwayTrack;
+  const Materials = inNode ? require('./materials.js') : IronwayMaterials;
+  const Know = inNode ? require('./know.js') : IronwayKnow;
 
   const CARGO_TYPES = Track.CARGO_TYPES;
   // Dollars for carrying one unit one tile, when demand is normal.
-  const BASE_PRICE = { passengers: 3.4, grain: 2.8, ore: 3.2, food: 5.0, goods: 5.8 };
-  const MAKES = { town: 'passengers', farm: 'grain', mine: 'ore', mill: 'food', steelworks: 'goods' };
-  const USES = { town: ['passengers', 'food', 'goods'], mill: ['grain'], steelworks: ['ore'], farm: [], mine: [] };
+  const BASE_PRICE = { passengers: 3.4, grain: 2.8, ore: 3.2, food: 5.0, goods: 5.8, coal: 3.0 };
+  const MAKES = { town: 'passengers', farm: 'grain', mine: 'ore', mill: 'food', steelworks: 'goods', forest: 'timber', coalfield: 'coal', quarry: 'stone' };
+  const USES = { town: ['passengers', 'food', 'goods'], mill: ['grain'], steelworks: ['ore'], farm: [], mine: [], forest: [], coalfield: [], quarry: [] };
+  // Steel, for the railroad's own building, comes out of a steelworks beside its goods: from ore
+  // alone, or with full production chains only as far as there is coal to go with it.
+  const STEEL = { fromOre: 0.3, withCoal: 0.6 };
   // Units a place makes in a month. A town makes this many passengers for each point of its size.
-  const MONTHLY_OUTPUT = { town: 30, farm: 90, mine: 80 };
+  const MONTHLY_OUTPUT = { town: 30, farm: 90, mine: 80, forest: 60, coalfield: 70, quarry: 60 };
   // What a mill or steelworks makes at each month's end from what was delivered to it that month.
   const CONVERTS = {
     mill: { from: 'grain', to: 'food', ratio: 0.8 },
@@ -31,15 +36,27 @@ const IronwayEconomy = (() => {
     flood: 0.001, // what one delivered unit takes off, in a place that absorbs 1
   };
   const INDUSTRY_ABSORBS = 3; // a mill takes deliveries like a town of this size would
-  const GROWTH = { perUnit: 0.0008, largest: 5 }; // town size gained per unit of food or goods
+  const GROWTH = { perUnit: 0.0008, largest: 5, perPassenger: 0.0003, largestCity: 8 }; // the last two where towns can spread // town size gained per unit of food or goods
+
+  // What the land adds, handed in by world.js: how much of its usual output a place makes, what is
+  // dug out of a patch, and what a delivery does for a sleeping town. Without it nothing changes.
+  let land = { output: () => 1, dig: () => {}, brought: () => {} };
+  function landWith(rules) { land = rules; }
+
+  const usesCoal = (state, kind) => state.chains === 'full' && kind === 'steelworks';
 
   // The changing half of each place, kept in the state. The fixed half stays in the map.
   function startPlaces(map, holder) {
-    return map.places.map((place) => {
+    return map.places.map((place) => startPlace(place, holder));
+  }
+
+  function startPlace(place, holder) {
+    {
       const demand = {};
       for (const cargo of USES[place.kind]) {
         demand[cargo] = DEMAND.normal + (Random.roll(holder) * 2 - 1) * DEMAND.startSpread;
       }
+      if (usesCoal(holder, place.kind)) demand.coal = DEMAND.normal;
       return {
         size: place.size,
         demand, // for each cargo the place uses
@@ -50,7 +67,7 @@ const IronwayEconomy = (() => {
         pickups: { player: 0, rival: 0 }, // train visits that loaded what this place makes, this month
         lastPickups: { player: 0, rival: 0 },
       };
-    });
+    }
   }
 
   // How many units of one cargo a station will hold.
@@ -63,15 +80,30 @@ const IronwayEconomy = (() => {
 
   // The places in a station's catchment that use a cargo.
   function usersAt(state, station, cargo) {
-    return station.serves.filter((id) => USES[state.map.places[id].kind].includes(cargo));
+    return station.serves.filter((id) => {
+      const { kind } = state.map.places[id];
+      return USES[kind].includes(cargo) || (cargo === 'coal' && usesCoal(state, kind));
+    });
   }
 
   function accepts(state, station, cargo) {
-    return usersAt(state, station, cargo).length > 0;
+    return usersAt(state, station, cargo).length > 0 || stores(state, station, cargo);
+  }
+
+  // Whether a station's Materials yard takes a cargo into the railroad's own store.
+  function stores(state, station, cargo) {
+    return Boolean(state.materials) && station.owner === 'player' && Materials.KINDS.includes(cargo) && Track.hasUpgrade(station, 'stores');
+  }
+
+  // Everything a kind of place makes in this game.
+  function makesOf(state, kind) {
+    const made = [MAKES[kind]];
+    if (kind === 'steelworks' && state.land) made.push('steel');
+    return made;
   }
 
   function acceptedCargo(state, station) {
-    return CARGO_TYPES.filter((cargo) => accepts(state, station, cargo));
+    return CARGO_TYPES.filter((cargo) => usersAt(state, station, cargo).length > 0); // what it pays for
   }
 
   // What a station pays now for one unit of a cargo carried one tile, or null if it doesn't take it.
@@ -127,7 +159,7 @@ const IronwayEconomy = (() => {
   // Sends newly made cargo to the stations serving the place: split between companies by
   // their shares, then evenly between each company's stations. A full station takes no more.
   function sendOut(state, placeId, cargo, units) {
-    if (units <= 0) return;
+    if (!(units > 0)) return;
     const shares = sharesAt(state, placeId);
     for (const companyId of State.COMPANY_IDS) {
       if (shares[companyId] === 0) continue;
@@ -150,14 +182,17 @@ const IronwayEconomy = (() => {
 
   // One day of towns making passengers and farms and mines making grain and ore.
   // Changes the state it is given (the step function hands it a copy).
-  function produceDay(state) {
+  function produceDay(state, events = []) {
     if (state.stations.length === 0) return;
     const perDay = 1 / State.CALENDAR.daysPerMonth;
     state.map.places.forEach((place) => {
       const monthly = MONTHLY_OUTPUT[place.kind];
       if (!monthly) return;
       const size = place.kind === 'town' ? state.places[place.id].size : 1;
-      sendOut(state, place.id, MAKES[place.kind], monthly * size * perDay * outputScale(state, place.id));
+      const units = monthly * size * perDay * outputScale(state, place.id) * land.output(state, place.id);
+      sendOut(state, place.id, MAKES[place.kind], units);
+      const shares = state.places[place.id].reserve === undefined ? null : sharesAt(state, place.id);
+      if (shares && shares.player + shares.rival > 0) land.dig(state, place.id, units, events);
     });
   }
 
@@ -165,8 +200,14 @@ const IronwayEconomy = (() => {
   // where distance is the tiles between the two stations (across plus down, however the track runs).
   // The delivery also pushes the price down, feeds mills and steelworks, and grows towns.
   // Changes the state it is given. Returns the amount paid.
-  function deliver(state, station, lot, companyId) {
+  function deliver(state, station, lot, companyId, events = []) {
     const { cargo, units } = lot;
+    if (companyId === 'player') Know.study(state, units);
+    if (stores(state, station, cargo)) {
+      const { stock } = state.companies[companyId];
+      stock[cargo] = (stock[cargo] || 0) + units;
+      return 0;
+    }
     const tiles = Land.distance(station, { x: lot.fromX, y: lot.fromY });
     const amount = Math.round(priceAt(state, station, cargo) * units * tiles * (lot.fare === undefined ? 1 : lot.fare));
     const company = state.companies[companyId];
@@ -181,18 +222,23 @@ const IronwayEconomy = (() => {
       const share = units / users.length;
       const absorbs = kind === 'town' ? place.size : INDUSTRY_ABSORBS;
       place.demand[cargo] = Math.max(DEMAND.lowest, place.demand[cargo] - (DEMAND.flood * share) / absorbs);
-      if (CONVERTS[kind]) place.received += share;
+      if (cargo === 'coal') place.coal = (place.coal || 0) + share;
+      else if (CONVERTS[kind]) place.received += share;
       if (kind === 'town' && cargo !== 'passengers') {
-        place.size = Math.min(GROWTH.largest, place.size + GROWTH.perUnit * share);
+        place.size = Math.min(state.land ? GROWTH.largestCity : GROWTH.largest, place.size + GROWTH.perUnit * share);
+      }
+      if (kind === 'town' && cargo === 'passengers' && state.land) {
+        place.size = Math.min(GROWTH.largestCity, place.size + GROWTH.perPassenger * share);
       }
     }
+    land.brought(state, users.filter((id) => state.map.places[id].kind === 'town'), cargo, units / Math.max(1, users.length), events);
     return amount;
   }
 
   // Notes that a company's train loaded a cargo at a station, for next month's shares.
   function notePickup(state, station, cargo, companyId) {
     for (const id of station.serves) {
-      if (MAKES[state.map.places[id].kind] === cargo) state.places[id].pickups[companyId] += 1;
+      if (makesOf(state, state.map.places[id].kind).includes(cargo)) state.places[id].pickups[companyId] += 1;
     }
   }
 
@@ -205,7 +251,13 @@ const IronwayEconomy = (() => {
       const recipe = CONVERTS[fixed.kind];
       if (recipe) {
         place.lastIn = place.received;
-        place.lastOut = place.received * recipe.ratio * outputScale(state, fixed.id);
+        const scale = outputScale(state, fixed.id) * land.output(state, fixed.id);
+        place.lastOut = place.received * recipe.ratio * scale;
+        if (state.land && fixed.kind === 'steelworks') {
+          const steel = state.chains === 'full' ? Math.min(place.received, place.coal || 0) * STEEL.withCoal : place.received * STEEL.fromOre;
+          place.lastSteel = steel * scale * (Know.has(state, 'converters') ? 4 / 3 : 1);
+          place.coal = 0;
+        }
         place.received = 0;
       }
       for (const cargo of USES[fixed.kind]) {
@@ -224,12 +276,14 @@ const IronwayEconomy = (() => {
     state.map.places.forEach((fixed) => {
       const recipe = CONVERTS[fixed.kind];
       if (recipe) sendOut(state, fixed.id, recipe.to, state.places[fixed.id].lastOut);
+      if (state.places[fixed.id].lastSteel) sendOut(state, fixed.id, 'steel', state.places[fixed.id].lastSteel);
     });
   }
 
   // For each cargo, the place that pays most for it now and the one that pays least.
   function priceList(state) {
-    return CARGO_TYPES.map((cargo) => {
+    return CARGO_TYPES.filter((cargo) => state.map.places.some((place) => USES[place.kind].includes(cargo))
+      || ['passengers', 'grain', 'ore', 'food', 'goods'].includes(cargo)).map((cargo) => {
       const offers = state.map.places
         .filter((place) => USES[place.kind].includes(cargo))
         .map((place) => ({
@@ -245,7 +299,7 @@ const IronwayEconomy = (() => {
 
   return {
     CARGO_TYPES, BASE_PRICE, MAKES, USES, MONTHLY_OUTPUT, CONVERTS, WAITING_CAP, DEMAND, GROWTH,
-    startPlaces, holdsAt, accepts, acceptedCargo, priceAt, placePrice, placeTrend, trendAt,
+    landWith, startPlace, startPlaces, makesOf, stores, landOutput: (state, id) => land.output(state, id), holdsAt, accepts, acceptedCargo, priceAt, placePrice, placeTrend, trendAt,
     servedBy, sharesAt, outputScale, produceDay, deliver, notePickup, endMonth, priceList,
   };
 })();

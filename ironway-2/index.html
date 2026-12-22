@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ironway 2</title>
-  <link rel="stylesheet" href="style.css?v=5c311be791">
+  <link rel="stylesheet" href="style.css?v=97493e7d22">
 </head>
 <body>
   <header class="top">
@@ -52,6 +52,13 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9a4 4 0 0 1 4 4v6H4zM6.500 8.500v3h4v-3zM17 12h3v4h-3zM7 18.500a1.800 1.800 0 1 0 .01 0zM14 18.500a1.800 1.800 0 1 0 .01 0z"/></svg>
       <span class="count" id="fleet-count" hidden></span>
     </button>
+    <button type="button" class="alerts-badge know-badge" id="know" aria-label="Know-how" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6.500 6.500 0 0 0-3.500 12v2h7v-2A6.500 6.500 0 0 0 12 3zM9 18.500h6V20H9zM10.500 21h3v1h-3z"/></svg>
+      <span class="count good" id="know-count" hidden></span>
+    </button>
+    <button type="button" class="alerts-badge areas-badge" id="areas" aria-label="Mark the areas" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 4.500-9 4.500-9-4.500zM5 12l7 3.500 7-3.500 2 1-9 4.500L3 13zM5 15.500L12 19l7-3.500 2 1L12 21l-9-4.500z"/></svg>
+    </button>
     <div class="says" id="says" role="status" aria-live="polite" hidden></div>
   </main>
 
@@ -90,28 +97,31 @@
     <div class="card" id="card"></div>
   </div>
 
-  <script src="random.js?v=5c311be791"></script>
-  <script src="state.js?v=5c311be791"></script>
-  <script src="map.js?v=5c311be791"></script>
-  <script src="track.js?v=5c311be791"></script>
-  <script src="economy.js?v=5c311be791"></script>
-  <script src="traffic.js?v=5c311be791"></script>
-  <script src="trains.js?v=5c311be791"></script>
-  <script src="finance.js?v=5c311be791"></script>
-  <script src="rival.js?v=5c311be791"></script>
-  <script src="unlocks.js?v=5c311be791"></script>
-  <script src="events.js?v=5c311be791"></script>
-  <script src="save.js?v=5c311be791"></script>
-  <script src="game.js?v=5c311be791"></script>
-  <script src="relief.js?v=5c311be791"></script>
-  <script src="sculpt.js?v=5c311be791"></script>
-  <script src="shaders.js?v=5c311be791"></script>
-  <script src="scene.js?v=5c311be791"></script>
-  <script src="draw.js?v=5c311be791"></script>
-  <script src="controls.js?v=5c311be791"></script>
-  <script src="sound.js?v=5c311be791"></script>
-  <script src="guard.js?v=5c311be791"></script>
-  <script src="main.js?v=5c311be791"></script>
+  <script src="random.js?v=97493e7d22"></script>
+  <script src="state.js?v=97493e7d22"></script>
+  <script src="map.js?v=97493e7d22"></script>
+  <script src="materials.js?v=97493e7d22"></script>
+  <script src="know.js?v=97493e7d22"></script>
+  <script src="track.js?v=97493e7d22"></script>
+  <script src="economy.js?v=97493e7d22"></script>
+  <script src="traffic.js?v=97493e7d22"></script>
+  <script src="world.js?v=97493e7d22"></script>
+  <script src="trains.js?v=97493e7d22"></script>
+  <script src="finance.js?v=97493e7d22"></script>
+  <script src="rival.js?v=97493e7d22"></script>
+  <script src="unlocks.js?v=97493e7d22"></script>
+  <script src="events.js?v=97493e7d22"></script>
+  <script src="save.js?v=97493e7d22"></script>
+  <script src="game.js?v=97493e7d22"></script>
+  <script src="relief.js?v=97493e7d22"></script>
+  <script src="sculpt.js?v=97493e7d22"></script>
+  <script src="shaders.js?v=97493e7d22"></script>
+  <script src="scene.js?v=97493e7d22"></script>
+  <script src="draw.js?v=97493e7d22"></script>
+  <script src="controls.js?v=97493e7d22"></script>
+  <script src="sound.js?v=97493e7d22"></script>
+  <script src="guard.js?v=97493e7d22"></script>
+  <script src="main.js?v=97493e7d22"></script>
   <script src="../count.js" data-game="ironway-2"></script>
 </body>
 </html>

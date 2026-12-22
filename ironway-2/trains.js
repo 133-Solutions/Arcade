@@ -8,6 +8,8 @@ const IronwayTrains = (() => {
   const Random = inNode ? require('./random.js') : IronwayRandom;
   const Track = inNode ? require('./track.js') : IronwayTrack;
   const Economy = inNode ? require('./economy.js') : IronwayEconomy;
+  const Materials = inNode ? require('./materials.js') : IronwayMaterials;
+  const Know = inNode ? require('./know.js') : IronwayKnow;
   const Traffic = inNode ? require('./traffic.js') : IronwayTraffic;
 
   // Speed is tiles a day on flat track. Upkeep is dollars a month when new.
@@ -64,10 +66,10 @@ const IronwayTrains = (() => {
   // load holds more of it but nothing else. Each car left off makes the train a little faster.
   // A full train of Mixed cars carries and runs exactly as trains did before there were cars.
   const CAR_KINDS = {
-    mixed: { name: 'Mixed', carries: ['passengers', 'grain', 'ore', 'food', 'goods'], holds: 10 },
+    mixed: { name: 'Mixed', carries: Economy.CARGO_TYPES, holds: 10 },
     coach: { name: 'Coach', carries: ['passengers'], holds: 13 },
-    hopper: { name: 'Hopper', carries: ['grain', 'ore'], holds: 13 },
-    boxcar: { name: 'Boxcar', carries: ['food', 'goods'], holds: 13 },
+    hopper: { name: 'Hopper', carries: ['grain', 'ore', 'coal', 'stone'], holds: 13 },
+    boxcar: { name: 'Boxcar', carries: ['food', 'goods', 'timber', 'steel'], holds: 13 },
   };
   const CAR_KIND_IDS = ['mixed', 'coach', 'hopper', 'boxcar'];
   const CAR_UNITS = 10; // capacity per car slot an engine has
@@ -156,13 +158,21 @@ const IronwayTrains = (() => {
   }
 
   // The models on sale this year, oldest first.
-  function modelsForSale(state) {
+  function modelsForSale(state, companyId = 'player') {
     const { year } = State.date(state);
-    return MODELS.filter((model) => model.year <= year);
+    return MODELS.filter((model) => saleYear(state, model, companyId) <= year);
   }
 
-  function newestModel(state) {
-    const forSale = modelsForSale(state);
+  // The year an engine goes on sale: a story can move it, and a drafting office brings it forward.
+  function saleYear(state, model, companyId = 'player') {
+    const story = State.STORIES[state.story];
+    const year = (story && story.engines && story.engines[model.id]) || model.year;
+    return companyId === 'player' && year > 1 && Know.has(state, 'drafting') ? year - 1 : year;
+  }
+
+  // The newest model on sale.
+  function newestModel(state, companyId = 'player') {
+    const forSale = modelsForSale(state, companyId);
     return forSale[forSale.length - 1];
   }
 
@@ -200,7 +210,7 @@ const IronwayTrains = (() => {
     if (covered(state, train)) return 0;
     const years = Math.floor((state.day - lastOverhaul(train)) / State.DAYS_PER_YEAR + 1e-9);
     const chance = BREAKDOWN.chancePerDay + BREAKDOWN.morePerYear * years;
-    return train.owner === 'player' ? chance * State.rules(state).breakdowns : chance;
+    return train.owner === 'player' ? chance * State.rules(state).breakdowns * (Know.has(state, 'castings') ? 2 / 3 : 1) : chance;
   }
 
   // The day a train is due its next service: a year after its last one, or after it was bought.
@@ -363,8 +373,8 @@ const IronwayTrains = (() => {
     const others = callsAt(state, train).filter((id) => id !== station.id).map((id) => State.stationById(state, id));
     return station.serves.some((id) => {
       const { kind } = state.map.places[id];
-      const cargo = Economy.MAKES[kind] || (Economy.CONVERTS[kind] && Economy.CONVERTS[kind].to);
-      return cargo && roomFor(train, cargo) >= 1 && others.some((other) => Economy.accepts(state, other, cargo));
+      return Economy.landOutput(state, id) > 0 && Economy.makesOf(state, kind).some((cargo) => (
+        roomFor(train, cargo) >= 1 && others.some((other) => Economy.accepts(state, other, cargo))));
     });
   }
 
@@ -396,7 +406,15 @@ const IronwayTrains = (() => {
         staying.push(lot);
         continue;
       }
-      const amount = Economy.deliver(state, station, lot, train.owner);
+      const kept = Economy.stores(state, station, lot.cargo);
+      const amount = Economy.deliver(state, station, lot, train.owner, events);
+      if (kept) {
+        events.push({
+          type: 'materialsStored', company: train.owner, train: train.id, station: station.id,
+          cargo: lot.cargo, units: lot.units, x: station.x, y: station.y,
+        });
+        continue;
+      }
       const { year } = State.date(state);
       if (train.earnedIn !== year) {
         // The first delivery of a new year: what was earned before becomes last year's.
@@ -586,19 +604,24 @@ const IronwayTrains = (() => {
     setOff(train, path);
   }
 
+  // A train's speed on the flat in this game, with what its railroad has learned.
+  function speedIn(state, train) {
+    return speedOf(train) * (train.owner === 'player' && Know.has(state, 'boilers') ? 1.1 : 1);
+  }
+
   // How many times as long a train takes over a hill tile.
-  function hillSlowdown(train) {
+  function hillSlowdown(state, train) {
     if (train.owner !== 'player') return HILL_SLOWDOWN;
     if (train.helper) return HELPER.slowdown;
-    return carried(train) >= HEAVY.load ? HEAVY.slowdown : HILL_SLOWDOWN;
+    return (carried(train) >= HEAVY.load ? HEAVY.slowdown : HILL_SLOWDOWN) * (Know.has(state, 'cuttings') ? 0.75 : 1);
   }
 
   // How many days a train takes to cross from one tile onto the next. A diagonal is longer.
   function daysToCross(state, train, from, tile) {
-    const slow = state.map.terrain[tile] === 'hill' ? hillSlowdown(train) : 1;
+    const slow = state.map.terrain[tile] === 'hill' ? hillSlowdown(state, train) : 1;
     const { width } = state.map;
     const diagonal = from % width !== tile % width && Math.floor(from / width) !== Math.floor(tile / width);
-    return (slow * (diagonal ? Track.DIAGONAL_LENGTH : 1)) / speedOf(train);
+    return (slow * (diagonal ? Track.DIAGONAL_LENGTH : 1)) / speedIn(state, train);
   }
 
   // Moves one train forward by `days`. Changes the state it is given. With `where` (the player's
@@ -714,16 +737,17 @@ const IronwayTrains = (() => {
   // goes back and forth and calls only at its listed stops.
   function buyTrain(state, route, modelId, companyId = 'player', settings = {}) {
     if (state.phase !== 'playing') return State.refuse(state, 'the game is over');
-    const model = modelId ? modelById(modelId) : newestModel(state);
+    const model = modelId ? modelById(modelId) : newestModel(state, companyId);
     if (!model) return State.refuse(state, 'there is no such model');
-    if (!modelsForSale(state).includes(model)) return State.refuse(state, 'that model is not on sale yet');
+    if (!modelsForSale(state, companyId).includes(model)) return State.refuse(state, 'that model is not on sale yet');
     const chosen = settingsFor(settings);
     if (!chosen) return State.refuse(state, 'there is no such route setting');
     const cars = settings.cars === undefined ? { ...carsOf({ model: model.id }) } : checkCars(settings.cars, model);
     if (!cars) return State.refuse(state, `a ${model.name} pulls from 1 to ${carSlots(model)} cars`);
     const problem = routeProblem(state, route, companyId, chosen.pattern);
     if (problem) return State.refuse(state, problem);
-    if (state.companies[companyId].cash < model.price) return State.refuse(state, 'not enough cash');
+    const materials = Materials.bill(state, companyId, Materials.ENGINE[model.id]);
+    if (state.companies[companyId].cash < model.price + materials.cost) return State.refuse(state, 'not enough cash');
     const next = State.clone(state);
     const first = State.stationById(next, route[0]);
     const train = {
@@ -769,10 +793,11 @@ const IronwayTrains = (() => {
     };
     next.nextTrainId += 1;
     next.trains.push(train);
-    next.companies[companyId].cash -= model.price;
+    next.companies[companyId].cash -= model.price + materials.cost;
+    Materials.use(next.companies[companyId], materials);
     load(next, train, first);
     return State.done(next, [{
-      type: 'trainBought', company: companyId, train: train.id, model: model.id, cost: model.price,
+      type: 'trainBought', company: companyId, train: train.id, model: model.id, cost: model.price + materials.cost,
       x: first.x, y: first.y,
     }]);
   }
@@ -866,17 +891,17 @@ const IronwayTrains = (() => {
   // whole year of age, and a service sees to breakdowns, so a newest-model train under a year
   // old would gain nothing.
   function worthReplacing(state, train) {
-    return train.model !== newestModel(state).id || ageInYears(state, train) >= 1;
+    return train.model !== newestModel(state, train.owner).id || ageInYears(state, train) >= 1;
   }
 
   // What swapping a train for the newest model would cost: the new price less the old one's value.
   function replaceCost(state, train) {
-    return newestModel(state).price - value(state, train);
+    return newestModel(state, train.owner).price - value(state, train);
   }
 
   // Puts the newest engine on a train's route in place of the old one. Changes the state it is given.
   function renew(state, train) {
-    const model = newestModel(state);
+    const model = newestModel(state, train.owner);
     // The new engine keeps the train's cars, and any slots it has to spare get Mixed cars.
     const cars = carsOf(train);
     const slots = carSlots(model);
@@ -927,7 +952,7 @@ const IronwayTrains = (() => {
 
   // A company's trains with an older engine and no upgrade ordered yet.
   function outdated(state, companyId = 'player') {
-    const newest = newestModel(state).id;
+    const newest = newestModel(state, companyId).id;
     return state.trains.filter((train) => train.owner === companyId && train.model !== newest && !train.upgrade);
   }
 
@@ -1119,7 +1144,7 @@ const IronwayTrains = (() => {
 
   return {
     CAR_KINDS, CAR_KIND_IDS, CAR_UNITS, CAR_PRICE, SPARE_CAR_SPEEDUP,
-    carSlots, carsOf, carCount, checkCars, capacityOf, roomFor, speedOf, addCar, removeCar,
+    carSlots, carsOf, carCount, checkCars, capacityOf, roomFor, speedOf, speedIn, saleYear, addCar, removeCar,
     MODELS, HILL_SLOWDOWN, STOP_DAYS, AGEING, BREAKDOWN, SERVICE, PATTERNS, CALLS,
     modelById, modelsForSale, newestModel, ageInYears, upkeep, value, breakdownChance, covered, serviceCost,
     serviceDue, serviceShare,

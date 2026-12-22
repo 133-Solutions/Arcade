@@ -562,6 +562,184 @@ const IronwaySculpt = (() => {
     }
   }
 
+  // ---- Raw resources, ruins, and what a business adds as it grows ----
+
+  // A stake with a flag, on ground that has been marked out but not opened.
+  function stake(m, x, y, z) {
+    m.at(x, y, z);
+    m.box(-0.007, -0.007, 0, 0.007, 0.007, 0.26, '#efe6d3');
+    m.face([0.007, 0, 0.17, 0.11, 0, 0.21, 0.007, 0, 0.25, 0.007, 0, 0.25], [0, 1, 0.2], rgb('#e8a33c'), 0, 1);
+  }
+
+  function heapOf(m, x, y, z, wide, tall, hex, chance) {
+    m.at(x, y, z);
+    m.lump(0, 0, 0, wide, tall, 1, hex, MAT.stone, 0.35, chance, chance, 0.6);
+  }
+
+  // Ore, coal or stone showing at the surface: what a patch looks like before it is opened.
+  const SHOWING = { mine: ['#a5532f', '#8a4f37'], coalfield: ['#26272c', '#33343a'], quarry: ['#b9b3a6', '#a39c8e'] };
+  function outcrop(m, kind, x, y, z, dice) {
+    const colours = SHOWING[kind];
+    for (let n = 0; n < 7; n += 1) {
+      const turn = n * 2.4;
+      const out = 0.05 + n * 0.055;
+      heapOf(m, x + 0.5 + Math.cos(turn) * out, y + 0.5 + Math.sin(turn) * out, z, 0.075 + dice(n) * 0.07, 0.05 + dice(n + 9) * 0.09, colours[n % 2], dice(n + 20));
+    }
+    stake(m, x + 0.84, y + 0.8, z);
+  }
+
+  // A lumber camp: standing pines until it is opened, then a saw shed, stumps and stacks of logs.
+  function forest(m, x, y, z, level, dice) {
+    const trees = [[0.14, 0.14], [0.4, 0.1], [0.66, 0.15], [0.88, 0.12], [0.12, 0.42], [0.9, 0.42], [0.36, 0.36], [0.64, 0.4], [0.14, 0.72], [0.4, 0.66], [0.66, 0.68], [0.88, 0.7], [0.28, 0.9], [0.56, 0.92]];
+    const standing = level === 0 ? trees.length : 6 - level;
+    trees.slice(0, standing).forEach(([dx, dy], n) => pine(m, x + dx, y + dy, z, 0.85 + dice(n) * 0.35, dice(n + 30)));
+    if (level === 0) {
+      stake(m, x + 0.8, y + 0.9, z);
+      return;
+    }
+    m.at(x + 0.5, y + 0.44, z);
+    m.box(-0.2, -0.1, -0.05, 0.2, 0.1, 0.15, '#9a7350');
+    m.gable(-0.2, -0.1, 0.2, 0.1, 0.15, 0.11, '#6b4c38', '#9a7350', 'x', 0.035);
+    m.box(-0.13, 0.1, 0, 0.13, 0.106, 0.12, '#4a3426');
+    logs(m, x + 0.3, y + 0.78, z, 3);
+    if (level > 1) logs(m, x + 0.72, y + 0.8, z, 3);
+    if (level > 2) house(m, x + 0.86, y + 0.52, z, 0.2, 0.18, 1, 'x', 0.42);
+    for (const [dx, dy] of [[0.1, 0.62], [0.52, 0.66], [0.9, 0.9], [0.1, 0.92]]) {
+      m.at(x + dx, y + dy, z);
+      m.tube(0, 0, -0.02, 0.035, 0.032, 0.028, 7, '#7a5a40');
+      m.disc(0, 0, 0.036, 0.028, 7, '#d8b98a');
+    }
+  }
+  function logs(m, x, y, z, wide) {
+    for (let row = 0; row < wide; row += 1) {
+      for (let n = 0; n < wide - row; n += 1) {
+        m.at(x, y + (n - (wide - row - 1) / 2) * 0.052, z);
+        m.barrel(-0.14, 0.14, 0, 0.026 + row * 0.045, 0.025, 0.025, 7, row % 2 ? '#a67c55' : '#94683f');
+      }
+    }
+  }
+
+  // A coalfield: the same headframe as a mine, over black heaps, with a chute to load from.
+  function coalfield(m, x, y, z) {
+    m.at(x + 0.36, y + 0.42, z);
+    for (const [ax, ay] of [[-0.14, 0.1], [0.13, 0.1], [-0.14, -0.12], [0.13, -0.12]]) {
+      for (const [n, side] of [[[0, 1, 0.1], [0.014, 0]], [[1, 0, 0.1], [0, 0.014]]]) {
+        const bx = ax * 0.36;
+        const by = ay * 0.36;
+        m.face([ax - side[0], ay - side[1], -0.03, ax + side[0], ay + side[1], -0.03, bx + side[0], by + side[1], 0.55, bx - side[0], by - side[1], 0.55], n, rgb('#4a5058'), 0, 0.8);
+      }
+    }
+    m.box(-0.09, -0.07, 0.54, 0.09, 0.07, 0.565, '#3a3f46');
+    m.box(-0.05, -0.05, -0.05, 0.05, 0.05, 0.16, '#2b2d31');
+    m.at(x + 0.74, y + 0.36, z);
+    m.box(-0.13, -0.11, -0.05, 0.13, 0.11, 0.24, '#5d646f');
+    m.gable(-0.13, -0.11, 0.13, 0.11, 0.24, 0.09, '#3f444c', '#5d646f', 'y');
+    windows(m, -0.11, 0.11, 0.11, 0.1, 3, 1, 0.1, 0.4);
+    heapOf(m, x + 0.27, y + 0.8, z, 0.19, 0.15, '#1f2024', 0.3);
+    heapOf(m, x + 0.56, y + 0.84, z, 0.13, 0.1, '#292a2f', 0.7);
+    heapOf(m, x + 0.8, y + 0.78, z, 0.12, 0.08, '#1f2024', 0.5);
+  }
+
+  // A quarry: pale steps cut into the ground, cut blocks, and a timber crane.
+  function quarry(m, x, y, z) {
+    m.at(x + 0.42, y + 0.36, z);
+    for (const [size, tall, hex] of [[0.36, 0.09, '#a9a294'], [0.27, 0.19, '#beb7a8'], [0.17, 0.28, '#d0c9ba']]) {
+      m.box(-size, -0.3, -0.05, size * 0.8, -0.3 + size * 1.1, tall, hex, MAT.stone);
+    }
+    m.at(x + 0.8, y + 0.62, z);
+    m.box(-0.012, -0.012, 0, 0.012, 0.012, 0.5, '#7b5a3e');
+    m.box(-0.3, -0.009, 0.44, 0.06, 0.009, 0.46, '#7b5a3e');
+    m.box(-0.25, -0.004, 0.2, -0.242, 0.004, 0.44, '#33343a');
+    m.box(-0.29, -0.035, 0.13, -0.2, 0.035, 0.2, '#d8d1c2', MAT.stone);
+    for (const [dx, dy, up] of [[0.2, 0.82, 0], [0.32, 0.83, 0], [0.26, 0.82, 0.06], [0.46, 0.86, 0], [0.62, 0.86, 0]]) {
+      m.at(x + dx, y + dy, z + up);
+      m.box(-0.052, -0.04, 0, 0.052, 0.04, 0.058, up ? '#d8d1c2' : '#c5bdad', MAT.stone);
+    }
+  }
+
+  // What a bigger business has more of, in the corners its first buildings leave free.
+  function bigger(m, kind, x, y, z, level) {
+    if (level < 2) return;
+    const silo = (dx, dy, hex) => {
+      m.at(x + dx, y + dy, z);
+      m.tube(0, 0, -0.05, 0.34, 0.058, 0.058, 11, hex, MAT.metal);
+      m.tube(0, 0, 0.34, 0.41, 0.06, 0.01, 11, '#7f898e', MAT.metal);
+    };
+    const shed = (dx, dy, wall, roof) => {
+      m.at(x + dx, y + dy, z);
+      m.box(-0.1, -0.07, -0.05, 0.1, 0.07, 0.13, wall);
+      m.gable(-0.1, -0.07, 0.1, 0.07, 0.13, 0.07, roof, wall, 'x');
+    };
+    if (kind === 'farm') {
+      silo(0.52, 0.18, '#d9dcdc');
+      if (level > 2) { silo(0.08, 0.2, '#cfd3d4'); shed(0.88, 0.52, '#a63a2c', '#7d3329'); }
+    } else if (kind === 'mine' || kind === 'coalfield' || kind === 'quarry') {
+      shed(0.14, 0.16, '#8a6a50', '#565d68');
+      if (level > 2) { shed(0.88, 0.1, '#8a6a50', '#565d68'); silo(0.94, 0.86, '#8f989c'); }
+    } else if (kind === 'mill') {
+      silo(0.72, 0.24, '#e3d9c4');
+      if (level > 2) { silo(0.87, 0.24, '#d9cdb4'); shed(0.14, 0.14, '#efe6d3', '#7d4532'); }
+    } else if (kind === 'steelworks') {
+      silo(0.95, 0.66, '#646b76');
+      if (level > 2) { silo(0.95, 0.82, '#737a86'); shed(0.8, 0.9, '#8a5648', '#5d646f'); }
+    }
+  }
+
+  // Broken walls, fallen beams and rubble, with green growing back through them.
+  function ruin(m, x, y, z, dice) {
+    const wall = '#a08b78';
+    m.at(x + 0.45, y + 0.42, z);
+    m.box(-0.26, -0.18, -0.05, -0.22, 0.18, 0.2, wall);
+    m.box(-0.22, -0.18, -0.05, -0.02, -0.145, 0.13, wall);
+    m.box(0.06, -0.18, -0.05, 0.24, -0.145, 0.24, wall);
+    m.box(0.21, -0.145, -0.05, 0.245, 0.04, 0.16, wall);
+    m.box(-0.22, 0.145, -0.05, -0.06, 0.18, 0.09, wall);
+    for (const [dx, dy, turn] of [[-0.05, 0.02, 0.5], [0.09, -0.03, 2.2], [0.02, 0.1, 1.2]]) {
+      m.at(x + 0.45 + dx, y + 0.42 + dy, z, turn);
+      m.box(-0.17, -0.013, 0.01, 0.17, 0.013, 0.036, '#5c4636');
+    }
+    for (let n = 0; n < 6; n += 1) rock(m, x + 0.15 + dice(n) * 0.7, y + 0.6 + dice(n + 7) * 0.3, z, 0.35 + dice(n + 14) * 0.4, dice(n + 21));
+    for (let n = 0; n < 4; n += 1) bush(m, x + 0.2 + dice(n + 30) * 0.6, y + 0.25 + dice(n + 34) * 0.6, z, 0.5 + dice(n + 38) * 0.5, dice(n + 42));
+  }
+
+  // What the flood left of a tile of track: rotten sleepers and a few lengths of bent, rusty rail.
+  function ruinedTrack(m, x, y, z, joins, dice) {
+    const runs = joins.length > 0 ? joins.slice(0, 2) : [[1, 0], [-1, 0]];
+    runs.forEach(([dx, dy], side) => {
+      const turn = Math.atan2(dy, dx);
+      const far = Math.hypot(dx, dy) / 2;
+      for (let n = 0; n < 4; n += 1) {
+        const chance = dice(side * 10 + n);
+        if (chance < 0.25) continue;
+        const along = far * ((n + 0.5) / 4);
+        m.at(x + 0.5 + Math.cos(turn) * along, y + 0.5 + Math.sin(turn) * along, z, turn + (chance - 0.6) * 0.9);
+        m.box(-0.022, -0.125, 0.004, 0.022, 0.125, 0.024, '#46352a');
+      }
+      for (const rail of [-0.078, 0.078]) {
+        if (dice(side * 10 + 5 + (rail > 0 ? 1 : 0)) < 0.35) continue;
+        m.at(x + 0.5 + Math.cos(turn) * far * 0.5, y + 0.5 + Math.sin(turn) * far * 0.5, z, turn + (dice(side + 40) - 0.5) * 0.3);
+        m.box(-far * 0.48, rail - 0.01, 0.024, far * 0.4, rail + 0.01, 0.042, '#b3592f');
+      }
+    });
+    if (dice(50) > 0.5) bush(m, x + 0.3 + dice(51) * 0.4, y + 0.3 + dice(52) * 0.4, z, 0.45, dice(53));
+  }
+
+  // An old station: a cracked platform and half a building, with its sign still hanging on.
+  function ruinedStation(m, x, y, z, dice) {
+    m.at(x + 0.5, y + 0.76, z);
+    m.box(-0.4, -0.1, -0.05, 0.08, 0.1, 0.05, '#a9a497', MAT.stone);
+    m.box(0.16, -0.1, -0.05, 0.38, 0.08, 0.035, '#a9a497', MAT.stone);
+    m.at(x + 0.42, y + 0.22, z);
+    m.box(-0.2, -0.1, -0.05, 0.02, -0.07, 0.22, '#c4b59b');
+    m.box(-0.2, -0.07, -0.05, -0.17, 0.1, 0.17, '#c4b59b');
+    m.box(0.08, -0.1, -0.05, 0.2, -0.07, 0.1, '#c4b59b');
+    m.at(x + 0.78, y + 0.6, z, 0, 1);
+    m.box(-0.008, -0.008, 0, 0.008, 0.008, 0.24, '#5c4636');
+    m.at(x + 0.78, y + 0.61, z, 0.12);
+    m.box(-0.1, -0.006, 0.18, 0.1, 0.006, 0.24, '#e5dcc6');
+    for (let n = 0; n < 4; n += 1) bush(m, x + 0.15 + dice(n) * 0.7, y + 0.2 + dice(n + 5) * 0.65, z, 0.45 + dice(n + 9) * 0.3, dice(n + 13));
+  }
+
   // ---- The railway ----
 
   // The middle line of a tile's track between two edges (or from the middle to one edge), as points.
@@ -1184,7 +1362,7 @@ const IronwaySculpt = (() => {
 
   return {
     MAT, STRIDE, RAIL_TOP, createMesh, rgb,
-    LANE, townByLine, pine, leafy, bush, rock, town, farm, mine, mill, steelworks, track, bridge, station, moving,
+    LANE, townByLine, pine, leafy, bush, rock, town, farm, mine, mill, steelworks, forest, coalfield, quarry, outcrop, bigger, ruin, ruinedTrack, ruinedStation, track, bridge, station, moving,
   };
 })();
 

@@ -57,7 +57,7 @@ const IronwayScene = (() => {
   };
   const SEASON_ORDER = ['winter', 'spring', 'summer', 'autumn'];
 
-  const CARGO_COLOURS = { grain: '#e0b13e', ore: '#8a4f37', food: '#d9a066', goods: '#7f93a8' };
+  const CARGO_COLOURS = { grain: '#e0b13e', ore: '#8a4f37', food: '#d9a066', goods: '#7f93a8', coal: '#2b2c31', timber: '#b08a5c', stone: '#c5bdad', steel: '#aab4c0' };
   const COATS = ['#b5483d', '#3f6f9a', '#d8a63c', '#4f7d56', '#7a5a88', '#e6dccb', '#2f3a4a'];
   const CAR_ORDER = ['coach', 'boxcar', 'hopper', 'mixed']; // from the engine back
   const ENGINE_LENGTH = 0.8;
@@ -331,7 +331,7 @@ const IronwayScene = (() => {
         discard(chunk.solid);
       }
       map = newMap;
-      relief = Relief.create(map);
+      relief = Relief.create(map); // from the land alone, so it holds while towns and businesses come and go
       across = Math.ceil(map.width / CHUNK);
       down = Math.ceil(map.height / CHUNK);
       chunks = [];
@@ -359,6 +359,8 @@ const IronwayScene = (() => {
         for (let x = chunk.left - 2; x <= chunk.right + 1; x += 1) {
           const company = trackOn(x, y);
           text += company ? company[0] : '.';
+          if (map !== map.origin && placeOn(x, y) >= 0) text += 'p';
+          if (!company && ruinOn(x, y)) text += ruinOn(x, y);
           if (company && state.second && state.second[indexOf(x, y)]) text += '2';
         }
       }
@@ -368,12 +370,28 @@ const IronwayScene = (() => {
         }
       }
       for (const place of map.places) {
+        if (place.kind !== 'town' && place.x >= chunk.left - 2 && place.x <= chunk.right + 1 && place.y >= chunk.top - 2 && place.y <= chunk.bottom + 1) {
+          text += `|p${place.id}:${levelOf(place)}`;
+        }
         if (place.kind === 'town' && place.tiles.some((tile) => tile.x >= chunk.left && tile.x < chunk.right && tile.y >= chunk.top && tile.y < chunk.bottom)) {
-          text += `|t${place.id}:${townSize(place)}`;
+          text += `|t${place.id}:${townSize(place)}${asleep(place) ? 'z' : ''}`;
         }
       }
       return text;
     }
+    // How far a business is opened: 0 for a patch nobody has, -1 for a ruin, and 1 to 3 at work.
+    function levelOf(place) {
+      const now = state.places && state.places[place.id];
+      return !now || now.level === undefined ? 1 : now.ruin ? -1 : now.level;
+    }
+    const asleep = (place) => Boolean(state.places && state.places[place.id] && state.places[place.id].asleep);
+    // What is left of the old railroad on a tile: 's' a station, 'r' track, or nothing.
+    function ruinOn(x, y) {
+      if (!state.ruins || !insideMap(x, y) || placeOn(x, y) >= 0) return '';
+      const tile = indexOf(x, y);
+      return state.ruinStations[tile] ? 's' : state.ruins[tile] ? 'r' : '';
+    }
+    const areaOn = (x, y) => (map.areas && insideMap(x, y) ? map.areas[indexOf(x, y)] : 'open');
     function townSize(place) {
       const now = state.places && state.places[place.id] ? state.places[place.id].size : place.size;
       return Math.floor(now * 2) / 2;
@@ -418,6 +436,8 @@ const IronwayScene = (() => {
     // Called when a game starts and whenever track or a station changes, or the look does.
     function sync(newState, look) {
       state = newState;
+      // A town that grew or a business that opened gives the map a new copy of the same land.
+      if (map && map !== state.map && state.map.origin && state.map.origin === map.origin) map = state.map;
       if (map !== state.map) setMap(state.map);
       colours = { ...colours, ...look.colours };
       stationStyle = look.stationStyle;
@@ -453,13 +473,16 @@ const IronwayScene = (() => {
       const levelled = (x, y) => Boolean(trackOn(x, y)) || placeOn(x, y) >= 0;
       const isBuilt = (x, y) => (placeOn(x, y) >= 0 && map.places[placeOn(x, y)].kind !== 'farm') || Boolean(stationHere(x, y));
       const railway = (x, y) => Boolean(trackOn(x, y));
+      const oldLine = (x, y) => ruinOn(x, y) !== ''; // its bed still shows through the grass
       const stationsHere = new Set(state.stations.map((station) => station.y * map.width + station.x));
       function stationHere(x, y) { return insideMap(x, y) && stationsHere.has(indexOf(x, y)); }
       const clearedAt = (x, y) => Math.min(1, relief.blend(x, y, levelled) * 1.9);
-      const farms = map.places.filter((place) => place.kind === 'farm');
+      const farms = map.places.filter((place) => place.kind === 'farm' && levelOf(place) > 0);
       // Which tiles are ploughed: most of the open ones round a farm.
       const ploughed = (x, y) => insideMap(x, y) && map.terrain[indexOf(x, y)] === 'flat' && !trackOn(x, y) && placeOn(x, y) < 0
-        && farms.some((farm) => Math.max(Math.abs(farm.x - x), Math.abs(farm.y - y)) === 1 && hash(x, y, 31) < 0.8);
+        && !ruinOn(x, y)
+        && ((areaOn(x, y) === 'farmland' && hash(x, y, 33) < 0.3)
+          || farms.some((farm) => Math.max(Math.abs(farm.x - x), Math.abs(farm.y - y)) === 1 && hash(x, y, 31) < 0.8));
 
       // The ground: a net of corners, each knowing its height, its slope and what grows there.
       const spare = 1; // one more corner all round, for the slopes at the edges
@@ -501,7 +524,7 @@ const IronwayScene = (() => {
           const water = waters[k];
           bytes[b + 16] = relief.hilliness(x, y) * 255;
           bytes[b + 17] = Math.min(255, (water.distance / 1.6) * 255);
-          bytes[b + 18] = Math.min(255, relief.blend(x, y, railway) * 1.5 * 255);
+          bytes[b + 18] = Math.min(255, Math.max(relief.blend(x, y, railway) * 1.5, relief.blend(x, y, oldLine) * 1.1) * 255);
           bytes[b + 19] = Math.min(255, relief.blend(x, y, isBuilt) * 1.5 * 255);
           const tileX = Math.floor(x);
           const tileY = Math.floor(y);
@@ -554,6 +577,12 @@ const IronwayScene = (() => {
                 }
               }
             }
+          } else if (ruinOn(x, y)) {
+            const z = relief.railHeight(x + 0.5, y + 0.5);
+            const dice = (k) => hash(x, y, 200 + k);
+            const joins = IronwayGame.WAYS.filter((way) => ruinOn(x + way.x, y + way.y) && (way.x === 0 || way.y === 0)).map((way) => [way.x, way.y]);
+            if (ruinOn(x, y) === 's') Sculpt.ruinedStation(m, x, y, z, dice);
+            Sculpt.ruinedTrack(m, x, y, z, joins, dice);
           } else if (place < 0 && terrain !== 'river' && !ploughed(x, y)) plant(m, x, y, heightAt);
         }
       }
@@ -574,7 +603,7 @@ const IronwayScene = (() => {
           return;
         }
         Sculpt.town(m, x, y, z, townSize(place), number, place.tiles.length, dice);
-        lamps.push([x + 0.5, y + 0.58, z + 0.18, 0]);
+        if (!asleep(place)) lamps.push([x + 0.5, y + 0.58, z + 0.18, 0]);
         return;
       }
       m.frame(besideLine(place));
@@ -584,7 +613,20 @@ const IronwayScene = (() => {
 
     function buildBusiness(m, place, x, y, z, dice, lamps) {
       const lamp = (lx, ly, lz, hot) => { const [ax, ay, az] = onPlace(place, lx, ly, lz); lamps.push([ax, ay, az, hot]); };
+      const level = levelOf(place);
+      if (level < 0) {
+        Sculpt.ruin(m, x, y, z, dice);
+        return;
+      }
+      if (level === 0 && place.kind !== 'forest') {
+        Sculpt.outcrop(m, place.kind, x, y, z, dice);
+        return;
+      }
+      Sculpt.bigger(m, place.kind, x, y, z, level);
       if (place.kind === 'farm') Sculpt.farm(m, x, y, z, dice);
+      else if (place.kind === 'forest') Sculpt.forest(m, x, y, z, level, dice);
+      else if (place.kind === 'coalfield') Sculpt.coalfield(m, x, y, z);
+      else if (place.kind === 'quarry') Sculpt.quarry(m, x, y, z);
       else if (place.kind === 'mine') Sculpt.mine(m, x, y, z);
       else if (place.kind === 'mill') Sculpt.mill(m, x, y, z);
       else {
@@ -604,6 +646,9 @@ const IronwayScene = (() => {
       if (hills > 0.35) trees = wood > 0.42 ? 3 + Math.floor(hash(x, y, 23) * 4) : Math.floor(hash(x, y, 23) * 2.2);
       else if (grove > 0.69) trees = 2 + Math.floor(hash(x, y, 23) * 4);
       else trees = hash(x, y, 24) < 0.2 ? 1 : 0;
+      const area = areaOn(x, y);
+      if (area === 'woods') trees = Math.max(trees, 4 + Math.floor(hash(x, y, 25) * 4));
+      else if (area !== 'open') trees = Math.min(trees, 1);
       for (let n = 0; n < trees; n += 1) {
         const px = x + 0.1 + hash(x, y, 40 + n * 4) * 0.8;
         const py = y + 0.1 + hash(x, y, 41 + n * 4) * 0.8;
@@ -611,9 +656,20 @@ const IronwayScene = (() => {
         const chance = hash(x, y, 42 + n * 4);
         const size = 0.72 + hash(x, y, 43 + n * 4) * 0.42;
         const z = heightAt(px, py);
-        const needles = hills > 0.35 ? chance > 0.12 : chance > 0.86;
+        const needles = hills > 0.35 ? chance > 0.12 : chance > (area === 'woods' ? 0.35 : 0.86);
         if (needles) Sculpt.pine(m, px, py, z, size, chance);
         else Sculpt.leafy(m, px, py, z, size, chance);
+      }
+      // An ore ridge shows its rock, and a works district its cinders and clay.
+      if ((area === 'ridge' && hash(x, y, 26) < 0.75) || (area === 'works' && hash(x, y, 26) < 0.4)) {
+        const shades = area === 'ridge' ? ['#a5583a', '#8f8478', '#6f655c'] : ['#5f5a55', '#8b6a54', '#77706a'];
+        for (let n = 0; n < 4; n += 1) {
+          const px = x + 0.1 + hash(x, y, 90 + n * 2) * 0.8;
+          const py = y + 0.1 + hash(x, y, 91 + n * 2) * 0.8;
+          if (relief.river(px, py).distance < 0.5) continue;
+          m.at(px, py, heightAt(px, py));
+          m.lump(0, 0, 0, 0.05 + hash(x, y, 70 + n) * 0.07, area === 'ridge' ? 0.05 + hash(x, y, 75 + n) * 0.07 : 0.025, 0, shades[n % 3], Sculpt.MAT.stone, 0.6, hash(x, y, 80 + n), 0.5, 0.6);
+        }
       }
       const extras = hills > 0.4 ? 3 : hash(x, y, 60) < 0.35 ? 1 : 0;
       for (let n = 0; n < extras; n += 1) {
@@ -775,7 +831,7 @@ const IronwayScene = (() => {
         const cars = IronwayGame.carsOf(train);
         const load = {};
         for (const lot of train.cargo || []) load[lot.cargo] = (load[lot.cargo] || 0) + lot.units;
-        const bulk = load.ore > 0 ? 'ore' : load.grain > 0 ? 'grain' : null;
+        const bulk = ['ore', 'coal', 'stone', 'grain'].find((cargo) => load[cargo] > 0);
         let behind = ENGINE_LENGTH / 2 + CAR_GAP + CAR_LENGTH / 2;
         for (const kind of CAR_ORDER) {
           for (let i = 0; i < cars[kind]; i += 1) {
@@ -839,13 +895,13 @@ const IronwayScene = (() => {
     function placeOthers(view) {
       const near = (x, y) => x > view.left - 1 && x < view.right + 1 && y > view.top - 1 && y < view.bottom + 2;
       for (const place of map.places) {
-        if (!near(place.x, place.y)) continue;
+        if (!near(place.x, place.y) || levelOf(place) < 1) continue; // nothing turns at a ruin or an unopened patch
         const z = relief.railHeight(place.x + 0.5, place.y + 0.5);
         if (place.kind === 'mill') {
           const [ax, ay, az, scale] = onPlace(place, place.x + 0.45, place.y + 0.652, z + 0.53);
           add('sails', ax, ay, az, clock * 0.9 + place.id, 1, 0, 0, scale, [255, 255, 255], 0);
         }
-        if (place.kind === 'mine') {
+        if (place.kind === 'mine' || place.kind === 'coalfield') {
           const [ax, ay, az, scale] = onPlace(place, place.x + 0.36, place.y + 0.42, z + 0.6);
           add('winding', ax, ay, az, Math.sin(clock * 0.35 + place.id) * 9, 1, 0, 0, scale, [255, 255, 255], 0);
         }
@@ -879,7 +935,7 @@ const IronwayScene = (() => {
           add('person', x, y, z, 0, Math.cos(sway), Math.sin(sway), 0, 1, Sculpt.rgb(COATS[Math.floor(dice(3) * COATS.length)]), 0);
         }
         let slot = 0;
-        for (const cargo of ['grain', 'ore', 'food', 'goods']) {
+        for (const cargo of ['grain', 'ore', 'food', 'goods', 'coal', 'timber', 'stone', 'steel']) {
           const piles = Math.min(4, Math.ceil((station.waiting[cargo] || 0) / 15));
           for (let n = 0; n < piles && slot < 10; n += 1) {
             const [x, y] = put(-0.42 + (slot % 5) * 0.07, (upright ? 0.25 : -0.25) + Math.floor(slot / 5) * (upright ? 0.055 : -0.055));
@@ -935,6 +991,7 @@ const IronwayScene = (() => {
       const cold = season ? season.snow : 0;
       for (const place of map.places) {
         if (place.x < view.left - 2 || place.x > view.right + 1 || place.y < view.top - 2 || place.y > view.bottom + 2) continue;
+        if (levelOf(place) < 1 || asleep(place)) continue; // no fires lit
         const z = relief.railHeight(place.x + 0.5, place.y + 0.5);
         if (place.kind === 'steelworks') {
           const stacks = [[-0.33, 0.73], [-0.12, 0.81], [0.09, 0.69]];
@@ -1249,7 +1306,8 @@ const IronwayScene = (() => {
     function draw(newState, camera, { grid = 0, seconds = 0, loupe = null, keepLoupe = null } = {}) {
       if (lost || gl.isContextLost()) return false;
       state = newState;
-      const sizes = map.places.map((place) => (place.kind === 'town' ? townSize(place) : '')).join();
+      if (map !== state.map && state.map.origin && state.map.origin === map.origin) map = state.map;
+      const sizes = map.places.map((place) => (place.kind === 'town' ? `${townSize(place)}/${place.tiles.length}` : levelOf(place))).join();
       if (sizes !== sizesSeen) {
         sizesSeen = sizes;
         for (const chunk of chunks) {

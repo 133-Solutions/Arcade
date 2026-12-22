@@ -11,8 +11,9 @@
   const SHEET_DRAG_SLOP = 6; // pixels the handle moves before it counts as a drag
   const LONGEST_PLAN = 150; // tiles in one planned line of track
   const TRAIN_REACH = 0.9; // a tap this close to a train (in tiles) picks the train
-  const CARGO_NAMES = { passengers: 'Passengers', grain: 'Grain', ore: 'Ore', food: 'Food', goods: 'Goods' };
-  const KIND_NAMES = { town: 'Town', farm: 'Farm', mine: 'Mine', mill: 'Mill', steelworks: 'Steelworks' };
+  const CARGO_NAMES = { passengers: 'Passengers', grain: 'Grain', ore: 'Ore', food: 'Food', goods: 'Goods', coal: 'Coal', timber: 'Timber', stone: 'Stone', steel: 'Steel' };
+  const KIND_NAMES = { town: 'Town', farm: 'Farm', mine: 'Mine', mill: 'Mill', steelworks: 'Steelworks', forest: 'Lumber camp', coalfield: 'Coalfield', quarry: 'Quarry' };
+  const LEVEL_NAMES = ['Not opened yet', 'Small', 'Bigger', 'As big as it gets'];
   const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const TOOL_HINTS = {
     station: 'Tap empty land or your own track to place a station.',
@@ -56,7 +57,7 @@
 
   let game = null;
   let tool = 'look';
-  let chosen = null; // what Look mode is showing: { kind: 'station' | 'train' | 'place', id }
+  let chosen = null; // what Look mode is showing: { kind: 'station' | 'train' | 'place', id } or { kind: 'land', x, y }
   let trackMode = 'route'; // Track mode: 'route', 'freehand', 'connect' or 'remove'
   let plan = []; // Track mode: the tiles of the line being planned, in order
   let planBeforeStroke = []; // the plan as it was when the current drag began
@@ -74,6 +75,8 @@
   let spot = null; // Station mode: the tile tapped for a new station
   let stationSize = 'station'; // Station mode: the size picked for the next station
   let fleetOpen = false; // the sheet is showing the whole fleet
+  let knowOpen = false; // the sheet is showing what the railroad can learn
+  let areasShown = false; // the map is marking its areas
   let fleetFilter = 'all';
   let fleetSort = 'name';
   let following = false; // the map keeps the chosen train in the middle
@@ -174,6 +177,7 @@
   function openAlerts() {
     if (!game || game.phase !== 'playing') return;
     fleetOpen = false;
+    knowOpen = false;
     alertsOpen = true;
     unread = 0;
     editing = null;
@@ -186,10 +190,36 @@
     if (!game || game.phase !== 'playing') return;
     if (tool !== 'look') setTool('look');
     alertsOpen = false;
+    knowOpen = false;
     editing = null;
     fleetOpen = true;
     setSheet('tall');
     refreshPanel();
+  }
+
+  function openKnow() {
+    if (!game || game.phase !== 'playing') return;
+    if (tool !== 'look') setTool('look');
+    alertsOpen = false;
+    fleetOpen = false;
+    editing = null;
+    knowOpen = true;
+    setSheet('tall');
+    refreshPanel();
+  }
+
+  // The know-how button, with how many things can be learned right now, and the one that marks areas.
+  let readyKnown = 0;
+  function refreshLandButtons() {
+    const playing = Boolean(game && game.phase === 'playing');
+    byId('know').hidden = !playing || !game.know;
+    byId('areas').hidden = !playing || !game.land;
+    byId('areas').setAttribute('aria-pressed', String(areasShown));
+    const ready = playing && game.know ? Game.knowTree(game).filter((node) => node.ready).length : 0;
+    if (ready > readyKnown) say('There is something new to learn.', 'good');
+    readyKnown = ready;
+    show('know-count', String(ready));
+    byId('know-count').hidden = ready === 0;
   }
 
   // The train button over the map, with how many trains need a look.
@@ -306,7 +336,7 @@
     let flashesHere = 0;
     for (const event of events) {
       const mine = event.company === 'player';
-      if (['trackBuilt', 'stationBuilt', 'trackRemoved', 'stationUpgraded', 'stationEnlarged', 'signalsPlaced', 'signalRemoved'].includes(event.type)) landChanged = true;
+      if (['trackBuilt', 'stationBuilt', 'trackRemoved', 'stationUpgraded', 'stationEnlarged', 'signalsPlaced', 'signalRemoved', 'developed', 'businessStarted', 'townSpread', 'townWoke'].includes(event.type)) landChanged = true;
       if (event.type === 'trackBuilt' && mine) sound.play('trackBuilt');
       if (event.type === 'trackRemoved' && mine) sound.play('money', event.refund);
       if (event.type === 'stationBuilt' && mine) sound.play('stationBuilt');
@@ -320,6 +350,32 @@
         say(`${event.name} is upgraded.`, 'good');
       }
       if (event.type === 'upgradeShort' && mine) alert(`${trainName(event.train)} is at a Service depot, but its upgrade costs ${money(event.cost)}. It will try again next time.`, 'warning', event.train);
+      if (event.type === 'materialsStored' && mine) {
+        flashes.push({ x: event.x, y: event.y - flashesHere * 0.5, text: `+${Math.round(event.units)} ${CARGO_NAMES[event.cargo].toLowerCase()}`, age: 0 });
+        flashesHere += 1;
+      }
+      if (event.type === 'developed') {
+        sound.play('stationBuilt');
+        say(`${event.name} ${{ open: 'is open', repair: 'is mended and working again', expand: 'is bigger', dig: 'has been dug deeper' }[event.does]}.`, 'good');
+      }
+      if (event.type === 'businessStarted') {
+        sound.play('stationBuilt');
+        say(`${event.name} is open.`, 'good');
+      }
+      if (event.type === 'patchLow') alert(`${event.name} is running low: about ${plural(event.months, 'month')} left at this rate. Dig deeper, or open another one.`, 'warning');
+      if (event.type === 'patchEmpty') alert(`${event.name} is worked out and gives only a trickle now. Dig deeper, or open another one.`, 'warning');
+      if (event.type === 'townSpread' && event.first) alert(`${event.name} is growing onto new land.`, 'good');
+      if (event.type === 'townWoke') {
+        sound.play('newModel');
+        flashes.push({ x: event.x, y: event.y, text: `+${money(event.amount)}`, age: 0 });
+        const words = game.story === 'frontier' ? `${event.name} has taken root as a town` : `${event.name} is awake again`;
+        alert(`${words}, and gives you ${money(event.amount)} in thanks.`, 'good');
+        say(`${words}!`, 'good');
+      }
+      if (event.type === 'learned') {
+        sound.play('newModel');
+        say(`Learned: ${event.name}.`, 'good');
+      }
       if (event.type === 'spurPaid' && mine) {
         sound.play('money', event.amount);
         flashes.push({ x: event.x, y: event.y, text: `+${money(event.amount)}`, age: 0 });
@@ -433,6 +489,7 @@
     editing = null;
     alertsOpen = false;
     fleetOpen = false;
+    knowOpen = false;
     following = false;
     if (trackMode === 'connect' && game && !Game.isUnlocked(game, 'connect')) trackMode = 'route';
     // A building tool starts folded down to a slim strip, so the map keeps the screen;
@@ -589,6 +646,7 @@
     if (game.phase !== 'playing') return;
     alertsOpen = false;
     fleetOpen = false;
+    knowOpen = false;
     if (tool === 'track' && trackMode === 'signals') {
       tappedForSignal(at);
       refreshPanel();
@@ -624,6 +682,7 @@
       if (train) chosen = { kind: 'train', id: train.id };
       else if (station) chosen = { kind: 'station', id: station.id };
       else if (placeId !== -1 && placeId !== undefined) chosen = { kind: 'place', id: placeId };
+      else if (game.land && Game.describeLand(game, at.x, at.y) && !game.track[at.y * game.map.width + at.x]) chosen = { kind: 'land', x: at.x, y: at.y };
       else chosen = null;
     }
     // In Straight and Freehand a tap on its own does nothing: only a drag plans track.
@@ -665,6 +724,11 @@
 
   const trackOptions = () => ({ second: trackMode === 'second' });
 
+  // What a build takes out of the store, and what has to be bought because it isn't there.
+  function materialRows(bill) {
+    return bill.lines.map((line) => `<tr><td>${CARGO_NAMES[line.kind]} &times; ${line.units}<br><span class="quiet">${line.have} from your store${line.buy > 0 ? `, ${line.buy} to buy` : ''}</span></td><td>${line.buy > 0 ? money(line.cost) : 'Yours'}</td></tr>`).join('');
+  }
+
   function plannedTrack() {
     if (plan.length === 0) return '';
     const cost = Game.planTrack(game, plan, 'player', trackOptions());
@@ -672,8 +736,10 @@
       ? `<tr><td>${name} &times; ${part.tiles}</td><td>${money(part.cost)}</td></tr>` : '');
     let html = '<h2>Planned track</h2>';
     if (cost.ok) {
-      html += `<table class="rows">${row('Flat', cost.parts.flat)}${row('Hill', cost.parts.hill)}${row('Bridge', cost.parts.bridge)}${row('Second track', cost.parts.second)}${row('Diagonal extra', cost.parts.diagonal)}${row('Through a town', cost.parts.through)}
+      html += `<table class="rows">${row('Flat', cost.parts.flat)}${row('Hill', cost.parts.hill)}${row('Bridge', cost.parts.bridge)}${row('Second track', cost.parts.second)}${row('Diagonal extra', cost.parts.diagonal)}${row('Through a town', cost.parts.through)}${materialRows(cost.materials)}
         <tr class="total"><td>Total</td><td>${money(cost.total)}</td></tr></table>`;
+      const mended = game.ruins ? plan.filter((tile) => game.ruins[tile.y * game.map.width + tile.x] && !game.track[tile.y * game.map.width + tile.x]).length : 0;
+      if (mended > 0) html += `<p class="good">${plural(mended, 'tile')} of it mends old track, for half the price.</p>`;
       if (cost.parts.spur.tiles > 0) html += `<p class="good">${plural(cost.parts.spur.tiles, 'business').replace('businesss', 'businesses')} will pay ${money(cost.parts.spur.pays)} for a rail spur, once this line joins one of your stations.</p>`;
       if (!cost.affordable) html += '<p class="warn">Not enough cash for this line.</p>';
     } else {
@@ -702,8 +768,8 @@
     const prices = trackMode === 'remove'
       ? 'Track under a station, or track a train needs for its route, has to stay.'
       : trackMode === 'signals'
-        ? `A signal costs ${money(Game.SIGNAL_PRICE)}. Within ${Game.SIGNAL_RANGE} tiles of a signal station, signals look all the way to the next passing place, and any that are missing are added.`
-      : `Flat land ${money(Game.TRACK_COST.flat)} a tile, hills ${money(Game.TRACK_COST.hill)}, bridges over rivers ${money(Game.TRACK_COST.bridge)}. A tile through a town costs ${money(Game.THROUGH_COST.town)} more. A farm, mine or factory pays you ${money(Game.SPUR_PAYS)} for its first spur.`;
+        ? `A signal costs ${money(Game.SIGNAL_PRICE)}. Within ${Game.signalRange(game)} tiles of a signal station, signals look all the way to the next passing place, and any that are missing are added.`
+      : `Flat land ${money(Game.TRACK_COST.flat)} a tile, hills ${money(Game.TRACK_COST.hill)}, bridges over rivers ${money(Game.TRACK_COST.bridge)}. A tile through a town costs ${money(Game.THROUGH_COST.town)} more. A farm, mine or factory pays you ${money(Game.SPUR_PAYS)} for its first spur.${game.materials ? ' Each tile also takes steel and timber from your store, and whatever is missing is bought for you.' : ''}`;
     return `${modes}<p>${mode.hint}</p><p class="quiet">${prices} Two fingers move the map.</p>`;
   }
 
@@ -721,8 +787,9 @@
     const preview = Game.stationPreview(game, spot.x, spot.y, 'player', stationSize);
     let html = `<h2>New ${size.name.toLowerCase()}</h2>${sizeChoices()}`;
     if (!preview.ok) html += `<p class="warn">${safe(sentence(preview.reason))}.</p>`;
+    if (preview.old) html += '<p class="good">An old station stands here. Mending it costs half.</p>';
     if (preview.trackCost > 0) {
-      html += `<table class="rows"><tr><td>${size.name}</td><td>${money(size.price)}</td></tr>
+      html += `<table class="rows"><tr><td>${size.name}</td><td>${money(preview.stationCost)}</td></tr>
         <tr><td>One tile of track under it</td><td>${money(preview.trackCost)}</td></tr>
         <tr class="total"><td>Total</td><td>${money(preview.price)}</td></tr></table>`;
     }
@@ -902,7 +969,10 @@
       html += settingsChoices(routeSettings);
       html += `<h3>Priority</h3>${expressChoice(routeSettings.express)}`;
     }
-    if (route.length >= 2 && !problem && game.companies.player.cash >= model.price) {
+    const bill = Game.engineBill(game, model.id);
+    const total = model.price + bill.cost;
+    if (bill.lines.length > 0) html += `<table class="rows"><tr><td>${model.name}</td><td>${money(model.price)}</td></tr>${materialRows(bill)}</table>`;
+    if (route.length >= 2 && !problem && game.companies.player.cash >= total) {
       const after = Game.buyTrain(game, route, model.id, 'player', { ...routeSettings, cars });
       if (after.ok) {
         const newest = after.state.trains[after.state.trains.length - 1].id;
@@ -911,23 +981,36 @@
         }
       }
     }
-    const canBuy = route.length >= 2 && !problem && game.companies.player.cash >= model.price;
+    const canBuy = route.length >= 2 && !problem && game.companies.player.cash >= total;
     if (route.length >= 2 && !problem && !canBuy) html += '<p class="warn">Not enough cash for this train.</p>';
     return `${html}<div class="actions">
-      <button type="button" class="main" data-do="buy-train" data-model="${model.id}" ${canBuy ? '' : 'disabled'}>Buy ${money(model.price)}</button>
+      <button type="button" class="main" data-do="buy-train" data-model="${model.id}" ${canBuy ? '' : 'disabled'}>Buy ${money(total)}</button>
       <button type="button" data-do="cancel" ${route.length > 0 ? '' : 'disabled'}>Clear route</button></div>`;
   }
 
   // How far Ironway has got toward this game's goal, in the goal's own terms.
   function progressText(progress) {
     if (progress.unit === 'worth' || progress.unit === 'free') return `worth ${money(progress.now)}`;
-    return `${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')} ${progress.unit}`;
+    const unit = progress.unit === 'awake' ? 'towns awake' : progress.unit;
+    return `${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')} ${unit}`;
   }
+  // Whether another railroad is playing: not in a story played for its own goal.
+  const hasRival = () => game.rivalActive !== false;
+  const rivalRow = () => (hasRival() ? `<tr><td>${safe(game.companies.rival.name)}</td><td>${money(Game.netWorth(game, 'rival'))}</td></tr>` : '');
+
+  // The materials in store, and what each costs to buy.
+  function storeTable(stock) {
+    if (!stock) return '';
+    return `<h3>Building materials in store</h3>
+      <table class="rows">${stock.map((line) => `<tr><td>${CARGO_NAMES[line.kind]}<br><span class="quiet">${money(line.price)} each to buy</span></td><td>${line.units.toLocaleString('en-US')}</td></tr>`).join('')}</table>
+      <p class="quiet">Track and engines take these first, and buy only what is missing. To gather your own, add a Materials yard to a station and have trains bring steel and timber${game.chains === 'full' ? ' and stone' : ''} there.</p>`;
+  }
+
   // A row for goals that aren't about worth: towns reached, or units delivered.
   function goalRow() {
     const progress = Game.goalProgress(game);
     if (progress.unit === 'worth' || progress.unit === 'free') return '';
-    const label = progress.unit === 'towns' ? 'Towns your trains call at' : 'Food and goods delivered';
+    const label = { towns: 'Towns your trains call at', awake: 'Towns awake', people: 'People in all the towns' }[progress.unit] || 'Food and goods delivered';
     return `
         <tr><td>${label}</td><td>${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')}</td></tr>`;
   }
@@ -958,8 +1041,9 @@
       <p class="quiet">${Game.goal(game).says}</p>
       <table class="rows">${goalRow()}
         <tr><td>Ironway is worth</td><td>${money(facts.netWorth)}</td></tr>
-        <tr><td>${safe(game.companies.rival.name)}</td><td>${money(Game.netWorth(game, 'rival'))}</td></tr>
+        ${rivalRow()}
       </table>
+      ${storeTable(facts.stock)}
       ${unlock}
       <h3>Last month</h3>
       <table class="rows">
@@ -991,6 +1075,7 @@
         `<button type="button" data-do="station-style" data-value="${id}" aria-pressed="${id === look.stationStyle}">${STATION_STYLE_NAMES[id]}</button>`)).join('')}</div>
       <h3>This game</h3>
       <table class="rows">
+        ${game.story ? `<tr><td>Scenario</td><td>${Game.STORIES[game.story].name}</td></tr>` : ''}
         <tr><td>Goal</td><td>${Game.goal(game).name}</td></tr>
         <tr><td>Difficulty</td><td>${Game.DIFFICULTIES[game.difficulty].name}</td></tr>
         <tr><td>Map</td><td>${Game.MAP_SIZES[game.size].name}</td></tr>
@@ -1014,10 +1099,11 @@
       : '<p class="quiet">Nothing. Trains can only load here.</p>';
     const owned = station.upgrades.filter((upgrade) => upgrade.owned);
     // Upgrades that are still locked don't show at all.
-    const offered = !station.takesUpgrades ? [] : station.upgrades.filter((upgrade) => !upgrade.owned && Game.isUnlocked(game, upgrade.unlock));
+    const offered = station.upgrades.filter((upgrade) => !upgrade.owned
+      && (upgrade.id === 'stores' ? !station.size.noCargo : station.takesUpgrades && Game.isUnlocked(game, upgrade.unlock)));
     if (station.size.noCargo) {
       return `<h2>${safe(station.name)} <small class="owner-${station.owner}">${yours ? 'yours' : safe(game.companies.rival.name)}</small></h2>
-        <p>Signal station. It runs every signal within ${Game.SIGNAL_RANGE} tiles by itself, adds the ones that are missing, and lets trains pass each other here.</p>
+        <p>Signal station. It runs every signal within ${Game.signalRange(game)} tiles by itself, adds the ones that are missing, and lets trains pass each other here.</p>
         <p class="quiet">Its range is outlined on the map. Trains don't stop here.</p>`;
     }
     let upgrades = '';
@@ -1147,8 +1233,10 @@
       else where = `<p class="${train.upgradeOrdered ? 'warn' : 'quiet'}">An upgrade needs a station with a Service depot. A Terminal has one built in${Game.isUnlocked(game, 'service') ? '' : ', and depots for other stations open with your first breakdown'}.</p>`;
     }
     const doubled = Game.planSecondAlong(game, id);
+    const another = Game.modelsForSale(game).slice(-1)[0];
+    const anotherCost = another.price + Game.engineBill(game, another.id).cost;
     const more = `<h3>More for this train</h3><div class="actions">
-      <button type="button" data-do="copy-train" data-train="${id}" ${cash >= Game.modelsForSale(game).slice(-1)[0].price ? '' : 'disabled'}>Buy another like it ${money(Game.modelsForSale(game).slice(-1)[0].price)}</button>
+      <button type="button" data-do="copy-train" data-train="${id}" ${cash >= anotherCost ? '' : 'disabled'}>Buy another like it ${money(anotherCost)}</button>
       ${train.helper ? '' : `<button type="button" data-do="helper" data-train="${id}" ${cash >= Game.HELPER.price ? '' : 'disabled'}>Add a helper engine ${money(Game.HELPER.price)}</button>`}
       ${doubled && doubled.ok ? `<button type="button" data-do="double-line" data-train="${id}" ${doubled.affordable ? '' : 'disabled'}>Second track all along its way ${money(doubled.total)}</button>` : ''}</div>
       <p class="quiet">${train.helper ? 'Its helper engine takes it over hills well, even full.' : 'A full train is slow on hills. A helper engine takes it over them well.'}</p>`;
@@ -1172,19 +1260,75 @@
       ${details}`;
   }
 
+  // An empty tile: what the land there suits, and the businesses that could be started on it.
+  function landInfo() {
+    const land = Game.describeLand(game, chosen.x, chosen.y);
+    if (!land) return '';
+    const can = land.starts.some((start) => start.ok || start.reason === 'not enough cash');
+    const why = land.starts[0].reason;
+    return `<h2>${land.area.name}</h2><p>${land.area.says}</p>
+      ${can ? `<h3>Start a business here</h3><div class="list">${land.starts.map((start) => (
+        `<button type="button" data-do="start-business" data-value="${start.kind}" ${start.ok ? '' : 'disabled'}>
+          <span class="row-main"><b>${start.name}</b><span class="quiet">${{
+    farm: 'Grows grain for a mill.', mill: 'Turns grain into food.', steelworks: `Turns ore into goods, and makes steel${game.chains === 'full' ? ' if it has coal too' : ''}.`,
+  }[start.kind]}${start.boost > 1 ? ` <b class="good">${percent(start.boost - 1)} more here.</b>` : ''}</span></span>
+          <span class="row-side"><span>${money(start.cost)}</span></span>
+        </button>`)).join('')}</div>` : `<p class="quiet">No business can be started here: ${why}.</p>`}`;
+  }
+
+  // What the land adds to a place's panel: how far it is opened, what is left, and what can be done.
+  function landRows(place) {
+    if (place.level === undefined) return '';
+    if (place.kind === 'town') {
+      const { wakes, brought } = place;
+      if (!wakes) return '';
+      const words = game.story === 'frontier' ? 'Only a camp so far. It takes root as a town once trains bring' : 'Asleep since the flood. It wakes once trains bring';
+      const supplies = wakes.supplies > 0 ? ` and ${wakes.supplies} food or goods (${Math.min(brought.supplies, wakes.supplies)} so far)` : '';
+      return `<p>${words} ${wakes.people} passengers (${Math.min(brought.people, wakes.people)} so far)${supplies}. In thanks it gives you ${money(wakes.thanks)}.</p>`;
+    }
+    const left = place.left === null ? '' : `<tr><td>Left in the ground</td><td>${percent(place.left)}${place.level > 0 ? `<br><span class="quiet">${place.monthsLeft > 0 ? `about ${place.monthsLeft >= 24 ? `${Math.round(place.monthsLeft / 12)} years` : plural(place.monthsLeft, 'month')} at this rate` : 'worked out, only a trickle'}</span>` : ''}</td></tr>`;
+    const names = { open: 'Open it', repair: 'Mend it', expand: 'Make it bigger' };
+    const cash = game.companies.player.cash;
+    const buttons = [];
+    if (place.step) buttons.push(`<button type="button" class="main" data-do="develop" data-place="${place.id}" ${cash >= place.step.total ? '' : 'disabled'}>${names[place.step.does]} ${money(place.step.total)}</button>`);
+    if (place.dig !== null) buttons.push(`<button type="button" data-do="dig" data-place="${place.id}" ${cash >= place.dig ? '' : 'disabled'}>Dig deeper ${money(place.dig)}</button>`);
+    return `<table class="rows"><tr><td>Size</td><td>${place.ruin ? 'In ruins' : LEVEL_NAMES[place.level]}</td></tr>
+        <tr><td>Area</td><td>${place.area.name}${place.boost > 1 ? `<br><span class="good">makes ${percent(place.boost - 1)} more</span>` : ''}</td></tr>${left}
+        ${place.step && place.step.bill.lines.length > 0 ? materialRows(place.step.bill) : ''}</table>
+      ${buttons.length > 0 ? `<div class="actions">${buttons.join('')}</div>` : ''}`;
+  }
+
+  // What the railroad knows and what it can learn next, branch by branch.
+  function knowPanel() {
+    const nodes = Game.knowTree(game);
+    const points = Math.floor(game.know.points);
+    const steel = Math.floor((game.companies.player.stock || {}).steel || 0);
+    const row = (node) => {
+      const words = `<span class="row-main"><b>${node.name}</b><span class="quiet">${node.says}</span>${node.problem ? `<span class="quiet">${sentence(node.problem)}.</span>` : ''}</span>`;
+      if (node.learned) return `<div class="row known">${words}<span class="row-side good">Known</span></div>`;
+      return `<button type="button" data-do="learn" data-value="${node.id}" ${node.ready ? '' : 'disabled'}>${words}<span class="row-side"><span>${node.cost} learning</span>${node.steel ? `<span>${node.steel} steel</span>` : ''}</span></button>`;
+    };
+    return `<h2>${game.story === 'rebuild' ? 'Lost know-how' : 'Know-how'}</h2>
+      <p><b>${points} learning</b> to spend${game.chains === 'full' ? `, and ${steel} steel in store` : ''}. Every load your trains deliver teaches the railroad more.</p>
+      ${Game.KNOW_BRANCHES.map((branch) => `<h3>${branch.name}</h3><div class="list">${nodes.filter((node) => node.branch === branch.id).map(row).join('')}</div>`).join('')}`;
+  }
+
   function placeInfo(id) {
     const place = Game.describePlace(game, id);
     const served = place.servedBy.player && place.servedBy.rival ? 'you and the rival'
       : place.servedBy.player ? 'you' : place.servedBy.rival ? 'the rival' : 'nobody yet';
     let html = `<h2>${safe(place.name)} <small>${KIND_NAMES[place.kind]}</small></h2>`;
     if (place.kind === 'town') html += `<p>Population ${Math.round(place.size * 1000).toLocaleString('en-US')}. Makes passengers; grows when food and goods arrive.</p>`;
-    if (place.kind === 'farm' || place.kind === 'mine') html += `<p>Makes ${place.makes} every month.</p>`;
+    if (!place.recipe && place.kind !== 'town') html += `<p>${place.level === 0 ? 'Would make' : 'Makes'} ${place.makes} every month.</p>`;
+    html += landRows(place);
     if (place.recipe) {
       html += `<p>Turns ${place.recipe.from} into ${place.recipe.to}, but only what trains deliver.</p>
         <table class="rows">
           <tr><td>Took in last month</td><td>${Math.round(place.lastIn)} ${place.recipe.from}</td></tr>
           <tr><td>Made last month</td><td>${Math.round(place.lastOut)} ${place.recipe.to}</td></tr>
+          ${place.alsoMakes.includes('steel') ? `<tr><td>Steel made last month</td><td>${Math.round(place.lastSteel)}</td></tr>` : ''}
         </table>`;
+      if (place.alsoMakes.includes('steel')) html += `<p class="quiet">Steel is for your own building. ${game.chains === 'full' ? 'It takes coal as well as ore.' : 'It comes with the goods.'} Send it to a station with a Materials yard.</p>`;
     }
     html += `<p>Served by ${served}.${place.shared ? ` Its output is shared: you ${percent(place.shares.player)}, rival ${percent(place.shares.rival)}.` : ''}</p>`;
     if (place.uses.length > 0) html += `<h3>Pays for</h3><table class="rows">${cargoRows(place.uses)}</table>`;
@@ -1207,13 +1351,14 @@
     if (editing && !game.trains.some((train) => train.id === editing.train)) editing = null; // the train is gone
     if (alertsOpen) return '<button type="button" class="close" data-do="close" aria-label="Close">&times;</button>' + alertsPanel();
     if (fleetOpen) return '<button type="button" class="close" data-do="close" aria-label="Close">&times;</button>' + fleetPanel();
+    if (knowOpen && game.know) return '<button type="button" class="close" data-do="close" aria-label="Close">&times;</button>' + knowPanel();
     if (tool === 'track') return trackPanel();
     if (tool === 'station') return stationPanel();
     if (tool === 'train') return trainPanel();
     const close = '<button type="button" class="close" data-do="close" aria-label="Close">&times;</button>';
     if (tool === 'money') return close + moneyPanel();
     if (!chosen) return '';
-    const info = { station: stationInfo, train: trainInfo, place: placeInfo }[chosen.kind](chosen.id);
+    const info = { station: stationInfo, train: trainInfo, place: placeInfo, land: landInfo }[chosen.kind](chosen.id);
     return info ? close + info : '';
   }
 
@@ -1296,6 +1441,17 @@
     fleetOpen = false;
     refreshPanel();
   }
+  byId('know').addEventListener('click', () => {
+    if (!knowOpen) openKnow();
+    else {
+      knowOpen = false;
+      refreshPanel();
+    }
+  });
+  byId('areas').addEventListener('click', () => {
+    areasShown = !areasShown;
+    say(areasShown ? 'Coloured land suits some businesses better. Tap it to see which.' : 'Areas hidden.');
+  });
   byId('angles').addEventListener('click', () => {
     diagonals = !diagonals;
     try { window.localStorage.setItem(ANGLES_KEY, diagonals ? 'diagonals' : 'right'); } catch (error) { /* plays on */ }
@@ -1360,6 +1516,12 @@
       return;
     }
     const { value } = button.dataset;
+    if (action === 'develop') take(Game.develop(game, Number(button.dataset.place)));
+    if (action === 'dig') take(Game.digDeeper(game, Number(button.dataset.place)));
+    if (action === 'learn') take(Game.learn(game, value));
+    if (action === 'start-business' && take(Game.startBusiness(game, value, chosen.x, chosen.y))) {
+      chosen = { kind: 'place', id: game.map.places.length - 1 };
+    }
     if (action === 'station-size') stationSize = value;
     if (action === 'enlarge') take(Game.enlargeStation(game, Number(button.dataset.station), value));
     if (action === 'step-train') {
@@ -1440,8 +1602,9 @@
       newGameAsked = true;
     }
     if (action === 'close') {
-      if (alertsOpen || fleetOpen) {
+      if (alertsOpen || fleetOpen || knowOpen) {
         alertsOpen = false;
+        knowOpen = false;
         fleetOpen = false;
       } else {
         if (tool === 'money') setTool('look');
@@ -1463,6 +1626,7 @@
 
   function refreshTopBar() {
     refreshFleetBadge();
+    refreshLandButtons();
     const date = Game.date(game);
     const rivalWorth = Game.netWorth(game, 'rival');
     show('date', dateText(date));
@@ -1470,7 +1634,7 @@
     show('speed', `${game.speed}x`);
     const aim = Game.goal(game);
     const progress = Game.goalProgress(game);
-    const race = `${aim.name}: Ironway ${progressText(progress)}, ${game.companies.rival.name} worth ${money(rivalWorth)}. Opens Money.`;
+    const race = `${aim.name}: Ironway ${progressText(progress)}${hasRival() ? `, ${game.companies.rival.name} worth ${money(rivalWorth)}` : ''}. Opens Money.`;
     if (shown.race !== race) byId('race').setAttribute('aria-label', shown.race = race);
     byId('cash').classList.toggle('warn', game.companies.player.cash < 0);
     const width = (share) => `${(Math.max(0, Math.min(1, share)) * 100).toFixed(1)}%`;
@@ -1481,6 +1645,7 @@
     const theirs = width(aim.rivalWorth && !Game.openEnded(game) ? rivalWorth / aim.rivalWorth : rivalWorth / scale);
     if (shown.worthBar !== mine) byId('worth-bar').style.width = shown.worthBar = mine;
     if (shown.rivalBar !== theirs) byId('rival-bar').style.width = shown.rivalBar = theirs;
+    byId('rival-bar').parentElement.hidden = !hasRival();
     const running = game.phase === 'playing' && !game.paused;
     byId('pause').setAttribute('aria-pressed', String(!running));
     byId('pause').setAttribute('aria-label', running ? 'Pause' : 'Play');
@@ -1513,6 +1678,7 @@
     byId('curtain').hidden = false;
   }
 
+  const PATCH_CHOICES = { finite: { name: 'Run out slowly' }, forever: { name: 'Last forever' } };
   const EVENT_CHOICES = { on: { name: 'On' }, off: { name: 'Off' } };
 
   // A row of choices on the start screen, one of them picked.
@@ -1558,17 +1724,23 @@
 
   function showStart() {
     const rival = safe(game.companies.rival.name);
-    const home = game.rivalHome === null ? '' : ` It is setting up near ${safe(game.map.places[game.rivalHome].name)}.`;
+    const home = game.rivalHome === null || !hasRival() ? '' : ` It is setting up near ${safe(game.map.places[game.rivalHome].name)}.`;
     const map = Game.MAP_SIZES[game.size];
     const aim = Game.goal(game);
+    const goals = { story: { name: 'The story\'s own' }, ...Game.SCENARIOS };
+    const story = Game.STORIES[game.story];
     showCard('start', `<h1>Ironway 2</h1>
-      <p>${aim.says.replace('the rival', `the ${rival}`)}${home}</p>
+      <div class="setup"><h3>Scenario</h3>${choiceRow('story', Game.STORY_IDS, Game.STORIES, game.story, 'two-a-row')}</div>
+      <p>${story ? story.says : ''}</p>
+      <p><b>Goal:</b> ${aim.says.replace('the rival', `the ${rival}`)}${home}</p>
       <div class="setup">
-        <h3>Goal</h3>${choiceRow('scenario', Game.SCENARIO_IDS, Game.SCENARIOS, game.scenario, 'three-a-row')}${customRows()}
+        <h3>Goal</h3>${choiceRow('scenario', ['story', ...Game.SCENARIO_IDS], goals, game.scenario, 'three-a-row')}${customRows()}
+        <h3>Raw resources</h3>${choiceRow('patches', ['finite', 'forever'], PATCH_CHOICES, game.patches)}
+        <p class="quiet">${game.patches === 'forever' ? 'Mines and other diggings never run out.' : 'Mines and other diggings run out over years. You are told in good time, and there is always somewhere new to dig.'}</p>
         <h3>Events</h3>${choiceRow('events', ['on', 'off'], EVENT_CHOICES, game.events ? 'on' : 'off')}
-        <p class="quiet">${game.events ? 'Booms, slumps, bumper harvests, strikes and storms, now and then.' : 'A steady world: nothing happens but what the two railroads do.'}</p>
+        <p class="quiet">${game.events ? 'Booms, slumps, bumper harvests, strikes and storms, now and then.' : 'A steady world: nothing happens but what the railroads do.'}</p>
         <h3>Difficulty</h3>${choiceRow('difficulty', Game.DIFFICULTY_IDS, Game.DIFFICULTIES, game.difficulty)}
-        <p class="quiet">${Game.DIFFICULTIES[game.difficulty].says}</p>${hardRows()}
+        <p class="quiet">${hasRival() ? Game.DIFFICULTIES[game.difficulty].says : Game.DIFFICULTIES[game.difficulty].alone}</p>${hardRows()}
         <h3>Map</h3>${choiceRow('size', Game.MAP_SIZE_IDS, Game.MAP_SIZES, game.size)}
         <p class="quiet">${map.width} by ${map.height} tiles, ${plural(game.map.places.filter((place) => place.kind === 'town').length, 'town')}.</p>
         <h3>Map seed</h3>
@@ -1585,7 +1757,8 @@
         <li><b>Train:</b> tap two or more stations, then Buy.</li>
       </ol>
       <p class="quiet">Two trains meeting on a single track ${Game.rules(game).crashes ? 'crash' : 'lose days'}. A signal station${Game.rules(game).handSignals ? ', signals' : ''} or a second track keeps them apart, and the game warns you first.</p>
-      <p class="quiet">Farms feed mills and mines feed steelworks; towns want passengers, food and goods. Longer trips pay more.</p>
+      <p class="quiet">Farms feed mills and mines feed steelworks; towns want passengers, food and goods, and grow onto new land as they get them. Longer trips pay more.</p>
+      <p class="quiet">Track and engines take steel and timber. You start with some, and can buy more or bring your own to a Materials yard. Tap a patch to open it, or empty land to start a business.</p>
       <p class="quiet">Hold a finger on the map for a magnifier. More tools open up as your railroad grows.</p>
       <button type="button" data-do="start">Start</button>`);
   }
@@ -1600,7 +1773,7 @@
       <table class="rows">
         <tr><td>Goal</td><td>${Game.goal(game).name}</td></tr>${goalRow()}
         <tr><td>Ironway is worth</td><td>${money(Game.netWorth(game, 'player'))}</td></tr>
-        <tr><td>${rival}</td><td>${money(Game.netWorth(game, 'rival'))}</td></tr>
+        ${rivalRow()}
         ${date.yearsLeft === null ? '' : `<tr><td>Time left</td><td>${date.yearsLeft.toFixed(1)} years</td></tr>`}
       </table>
       <button type="button" data-do="start">Carry on</button>
@@ -1631,11 +1804,11 @@
     if (game.goalReached) aim = row('Goal', 'Reached');
     else if (progress.unit === 'worth') aim = row('Goal', `${money(progress.now)} of ${money(progress.of)}`);
     else if (progress.unit !== 'free') {
-      aim = row('Goal', `${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')} ${progress.unit === 'towns' ? 'towns' : 'units'}`);
+      aim = row('Goal', `${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')} ${{ towns: 'towns', awake: 'towns awake', people: 'people' }[progress.unit] || 'units'}`);
     }
     const standing = `<h3>Net worth</h3><table class="rows">
         ${row('Ironway', money(review.netWorth))}
-        ${row(rival, money(review.rivalWorth), 'rival')}
+        ${hasRival() ? row(rival, money(review.rivalWorth), 'rival') : ''}
         ${aim}</table>`;
     showCard('review', `<h1>Year ${year} in review</h1>
       <div class="review">${books}${deliveries}${trains}${standing}</div>
@@ -1658,11 +1831,15 @@
     const reached = progress.of === null ? '' : {
       worth: `Ironway is worth more than ${money(progress.of)}`,
       towns: `Ironway's trains call at all ${progress.of} towns`,
+      awake: `${progress.of} towns are awake again, and the trains are running`,
+      people: `${progress.of.toLocaleString('en-US')} people live where there was open country`,
       units: `Ironway has delivered ${progress.of.toLocaleString('en-US')} units of food and goods`,
     }[progress.unit];
     const shortOf = progress.of === null ? '' : {
       worth: `Ironway fell short of ${money(progress.of)}`,
       towns: `Ironway's trains reached ${progress.now} of ${progress.of} towns`,
+      awake: `${progress.now} of ${progress.of} towns woke`,
+      people: `the towns grew to ${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')} people`,
       units: `Ironway delivered ${progress.now.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')} units`,
     }[progress.unit];
     const spare = date.yearsLeft === null ? '.' : `, with ${date.yearsLeft.toFixed(1)} years to spare.`;
@@ -1676,8 +1853,8 @@
     showCard(playOn ? 'won' : 'lost', `<h1>${headline}</h1>
       <p>${story}</p>
       <p class="figure">${money(Game.netWorth(game, 'player'))}</p>
-      <p class="quiet">${playOn ? 'Net worth' : 'Final net worth'} on ${MONTH_NAMES[date.month - 1]} ${date.day}, Year ${date.year}<br>
-        ${rival}: ${money(Game.netWorth(game, 'rival'))}</p>
+      <p class="quiet">${playOn ? 'Net worth' : 'Final net worth'} on ${MONTH_NAMES[date.month - 1]} ${date.day}, Year ${date.year}${hasRival() ? `<br>
+        ${rival}: ${money(Game.netWorth(game, 'rival'))}` : ''}</p>
       ${playOn ? `<button type="button" data-do="keep-playing">Keep playing</button>
       <p class="quiet">Carry on with the same railroad, with no time limit.</p>` : ''}
       <button type="button" class="${playOn ? 'quiet-button' : ''}" data-do="again">Play again</button>`);
@@ -1735,11 +1912,14 @@
       byId('card').scrollTop = top;
       return;
     }
-    if (['difficulty', 'size', 'scenario', 'events'].includes(button.dataset.do)) {
+    if (['difficulty', 'size', 'scenario', 'events', 'story', 'patches'].includes(button.dataset.do)) {
       // The map stays on the same seed: a new difficulty keeps the map, a new size redraws it.
       setup[button.dataset.do] = button.dataset.do === 'events' ? button.dataset.value === 'on' : button.dataset.value;
+      if (button.dataset.do === 'story') setup.scenario = 'story'; // each story comes with its goal
       keepSetup();
+      const top = byId('card').scrollTop;
       makeGame(game.seed);
+      byId('card').scrollTop = top;
       return;
     }
     if (button.dataset.do === 'another-map') {
@@ -1763,12 +1943,14 @@
 
   // The last choices are remembered, so the next new game starts from them.
   const SETUP_KEY = 'ironway-2-setup';
-  let setup = { difficulty: 'normal', size: 'standard', scenario: 'race', events: true, custom: {}, hard: {} };
+  let setup = { difficulty: 'normal', size: 'standard', story: 'rebuild', scenario: 'story', patches: 'finite', events: true, custom: {}, hard: {} };
   try {
     const stored = JSON.parse(window.localStorage.getItem(SETUP_KEY) || '{}');
     if (Game.DIFFICULTIES[stored.difficulty]) setup.difficulty = stored.difficulty;
     if (Game.MAP_SIZES[stored.size]) setup.size = stored.size;
-    if (Game.SCENARIOS[stored.scenario]) setup.scenario = stored.scenario;
+    if (Game.STORIES[stored.story]) setup.story = stored.story;
+    if (Game.SCENARIOS[stored.scenario] && stored.story) setup.scenario = stored.scenario;
+    if (stored.patches === 'forever') setup.patches = 'forever';
     if (typeof stored.events === 'boolean') setup.events = stored.events;
     if (stored.custom && typeof stored.custom === 'object') setup.custom = stored.custom;
     if (stored.hard && typeof stored.hard === 'object') setup.hard = stored.hard;
@@ -1803,7 +1985,7 @@
     }
     setUpGame(Game.pause(kept).state);
     setup = {
-      difficulty: game.difficulty || 'normal', size: game.size || 'standard', scenario: game.scenario || 'race', events: game.events === true,
+      difficulty: game.difficulty || 'normal', size: game.size || 'standard', story: game.story || setup.story, scenario: game.story ? game.scenario : setup.scenario, patches: game.patches || setup.patches, events: game.events === true,
       custom: game.custom || setup.custom,
       hard: game.hard || setup.hard,
     };
@@ -1821,6 +2003,8 @@
     alerts = [];
     unread = 0;
     trackMode = 'route';
+    areasShown = false;
+    readyKnown = state.know ? Game.knowTree(state).filter((node) => node.ready).length : 0;
     loupe = null;
     byId('says').hidden = true;
     said = null;
@@ -1945,6 +2129,8 @@
       }
     }
     if (tool === 'look' && chosen && chosen.kind === 'place') overlay.marks = game.map.places[chosen.id].tiles;
+    if (tool === 'look' && chosen && chosen.kind === 'land') overlay.marks = [{ x: chosen.x, y: chosen.y }];
+    overlay.areas = areasShown && Boolean(game.land);
     return overlay;
   }
 

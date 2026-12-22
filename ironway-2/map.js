@@ -170,6 +170,8 @@ const IronwayMap = (() => {
     if (scale(map) >= 2 && dice.random() < 0.6) addRiver(map, dice, 'y'); // a big map can have a third
   }
 
+  const nameFrom = (dice) => dice.pick(NAME_STARTS) + dice.pick(NAME_ENDS);
+
   // A name no other place on the map has.
   function freshName(map, dice) {
     for (;;) {
@@ -249,7 +251,7 @@ const IronwayMap = (() => {
 
   return {
     WIDTH, HEIGHT, CATCHMENT, SIZES, SIZE_IDS,
-    generate, blank, addPlace, handmade,
+    nameFrom, generate, blank, addPlace, handmade,
     index, inside, terrainAt, placeAt, distance, squareDistance, distanceToPlace, placesInCatchment,
   };
 })();

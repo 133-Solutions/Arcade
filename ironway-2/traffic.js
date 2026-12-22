@@ -44,14 +44,14 @@ const IronwayTraffic = (() => {
       stations.set(station.y * width + station.x, station);
       if (Track.sizeOf(station).signals) boxes.push(station);
     }
-    return { width, stations, boxes, second: state.second || {}, signals: state.signals || {} };
+    return { width, range: Track.signalRange(state), stations, boxes, second: state.second || {}, signals: state.signals || {} };
   }
 
   // Whether a tile is inside the range of one of the company's signal stations.
   function inRange(where, tile) {
     const x = tile % where.width;
     const y = (tile - x) / where.width;
-    return where.boxes.some((box) => Math.abs(box.x - x) <= SIGNAL_RANGE && Math.abs(box.y - y) <= SIGNAL_RANGE);
+    return where.boxes.some((box) => Math.abs(box.x - x) <= where.range && Math.abs(box.y - y) <= where.range);
   }
 
   const isPassingPlace = (where, tile) => where.stations.has(tile) || Boolean(where.second[tile]);
@@ -412,7 +412,7 @@ const IronwayTraffic = (() => {
       const { x, y } = at(tile);
       if (!straightHere(state, x, y, companyId) || state.stations.some((station) => station.x === x && station.y === y)) continue;
       const away = places.map((place) => Math.max(Math.abs(at(place).x - x), Math.abs(at(place).y - y)));
-      const covers = away.filter((far) => far <= SIGNAL_RANGE).length;
+      const covers = away.filter((far) => far <= Track.signalRange(state)).length;
       const spread = away.reduce((sum, far) => sum + far * far, 0); // near the middle, among equals
       if (covers > 0 && (!best || covers > best.covers || (covers === best.covers && spread < best.spread))) best = { x, y, covers, spread };
     }

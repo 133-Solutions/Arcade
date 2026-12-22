@@ -19,18 +19,21 @@ const IronwayState = (() => {
   const DIFFICULTIES = {
     easy: {
       name: 'Easy',
+      alone: 'More cash to start, short chains and a short tree to learn, and trains that meet stop instead of crashing.',
       says: 'More cash to start, a slow, careful rival, and trains that meet stop instead of crashing.',
       cash: { player: 250000, rival: 200000 },
       rival: { firstMonth: 6, everyMonths: 9, longestPayback: 28, patientPayback: 36 },
     },
     normal: {
       name: 'Normal',
+      alone: 'Short chains and a short tree to learn. Trains can crash, but the first near miss is only a warning.',
       says: 'An even start against a steady rival. Trains can crash, but the first near miss is only a warning.',
       cash: { player: 200000, rival: 200000 },
       rival: {},
     },
     hard: {
       name: 'Hard',
+      alone: 'Less cash, full production chains, more breakdowns, dearer crashes, and signals you place by hand. Change any part of it below.',
       says: 'Less cash, a sharper rival, more breakdowns, dearer crashes, and signals you place by hand. Change any part of it below.',
       cash: { player: 150000, rival: 300000 },
       rival: {
@@ -51,6 +54,10 @@ const IronwayState = (() => {
     crashes: {
       name: 'Crashes', choices: ['on', 'off'], usual: 'on', off: 'off', words: ['On', 'Off'],
       says: 'Off, trains that meet stop and lose 5 days.',
+    },
+    chains: {
+      name: 'Production and know-how', choices: ['full', 'simple'], usual: 'full', off: 'simple', words: ['Full', 'Simple'],
+      says: 'Full: steel needs coal as well as ore, track needs stone, and there is more to learn, some of it for steel.',
     },
     warning: {
       name: 'First near miss', choices: ['none', 'first'], usual: 'none', off: 'first', words: ['Is a crash', 'Is a warning'],
@@ -143,6 +150,43 @@ const IronwayState = (() => {
   };
   const SCENARIO_IDS = ['race', 'sprint', 'towns', 'haul', 'free', 'custom'];
 
+  // The stories a game can be set in. Each has its own goal, and world.js sets its map up. To add
+  // one, give it an entry here and, if its map starts out differently, a `prepare` there; to drop
+  // one, take its entry out. `engines` moves the years new engines go on sale.
+  const STORIES = {
+    rebuild: {
+      name: 'Rebuild',
+      says: 'Years ago a great flood broke the old railroad. Grass has grown over the rails and the towns have gone quiet. Mend what can be saved, and wake them up again.',
+      goal: {
+        name: 'Rebuild', says: 'Wake 6 towns within 12 years. A town wakes once your trains have brought it 200 passengers, and 40 units of food or goods.',
+        task: { kind: 'wake', towns: 6 }, years: 12,
+      },
+      // What wakes a town, what it gives the railroad in thanks, and how busy it is until then.
+      wakes: { people: 200, supplies: 40, thanks: 40000, output: 1 },
+    },
+    frontier: {
+      name: 'Frontier',
+      says: 'Open country, with a few camps of settlers. Where your line goes, a camp takes root and becomes a town.',
+      goal: {
+        name: 'Frontier', says: 'Bring the towns to 24,000 people in all within 10 years. They grow as passengers, food and goods arrive.',
+        task: { kind: 'people', people: 24000 }, years: 10,
+      },
+      wakes: { people: 60, supplies: 0, thanks: 15000, output: 1, grows: 0.4 }, // a camp takes root as a town
+    },
+    family: {
+      name: 'Family railway',
+      says: 'Your great-grandparent left you a short line and one old engine that still runs. Take it through the ages of steam.',
+      goal: { name: 'Family railway', says: 'Make the family line worth $1,500,000 within 20 years. New engines arrive in years 6 and 12.', worth: 1500000, years: 20 },
+      engines: { brightwater: 6, stormcrest: 12 },
+    },
+    open: {
+      name: 'New country',
+      says: 'A fresh map and no history. Build it your way.',
+      goal: { name: 'New country', says: 'Be worth $1,000,000 within 10 years.', worth: 1000000, years: 10 },
+    },
+  };
+  const STORY_IDS = Object.keys(STORIES);
+
   // The parts of a Custom goal, each switched on or off. null means off. New parts (one day,
   // shares) join this list as they arrive. `usual` is the choice a new Custom game starts with.
   const CUSTOM_PARTS = {
@@ -190,6 +234,7 @@ const IronwayState = (() => {
   // The goal this game is played for. Games from before there was a choice are the race.
   function goal(state) {
     if (state.scenario === 'custom') return customGoal(state.custom);
+    if (state.scenario === 'story' && STORIES[state.story]) return STORIES[state.story].goal;
     return SCENARIOS[state.scenario] || SCENARIOS.race;
   }
 
@@ -278,7 +323,7 @@ const IronwayState = (() => {
   return {
     CALENDAR, GOAL, COMPANY_IDS, DAYS_PER_YEAR, DIFFICULTIES, DIFFICULTY_IDS, SCENARIOS, SCENARIO_IDS,
     CUSTOM_PARTS, CUSTOM_PART_IDS, customChoices, customGoal,
-    HARD_PARTS, HARD_PART_IDS, hardChoices, rules,
+    HARD_PARTS, HARD_PART_IDS, hardChoices, rules, STORIES, STORY_IDS,
     difficulty, goal, openEnded, clone, done, refuse, emptyLedger, newCompany, date, dateOn, stationById, trainById,
   };
 })();

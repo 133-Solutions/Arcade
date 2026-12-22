@@ -104,8 +104,8 @@ test('track drawn afterwards joins stations that went down first', () => {
 // Station upgrades (#45).
 
 test('each upgrade costs its price, and the money counts as building', () => {
-  assert.deepEqual(Game.STATION_UPGRADES.map((upgrade) => upgrade.price), [15000, 8000, 6000, 10000, 18000, 12000]);
-  for (const upgrade of Game.STATION_UPGRADES) {
+  assert.deepEqual(Game.STATION_UPGRADES.map((upgrade) => upgrade.price), [15000, 8000, 6000, 10000, 18000, 4000, 12000]);
+  for (const upgrade of Game.STATION_UPGRADES.filter((each) => !each.materials)) { // a Materials yard is only for games with materials
     const { state, west } = twoTownsJoined();
     const before = state.companies.player;
     const worthBefore = Game.netWorth(state);

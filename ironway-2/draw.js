@@ -24,6 +24,11 @@ const IronwayDraw = (() => {
     millMark: '#f4f5fa',
     steelworks: '#ab47bc',
     steelworksMark: '#4a2456',
+    forest: '#2e5d3c',
+    coalfield: '#3a3d45',
+    quarry: '#b7b0a2',
+    ruin: '#8d7f70',
+    rust: '#9a5536',
     trackBed: '#1d2030',
     bridge: '#8d6e63',
     player: '#4fc3f7',
@@ -49,6 +54,8 @@ const IronwayDraw = (() => {
     { id: 'mint', name: 'Mint', colour: '#69f0ae' },
     { id: 'silver', name: 'Silver', colour: '#e0e4ec' },
   ];
+  // How each area is marked: a wash of colour when the player asks for the areas to be shown.
+  const AREA_COLOURS = { farmland: [242, 200, 70], ridge: [214, 106, 66], woods: [48, 170, 96], works: [186, 128, 226] };
   const STATION_STYLES = ['A', 'B', 'C'];
   const TILE = 32; // pixels a tile on the hidden canvas; the screen scales this up or down
   const MOST_SHARPNESS = 2; // screens sharper than this are drawn at this, to stay smooth
@@ -232,6 +239,11 @@ const IronwayDraw = (() => {
       }
       c.fillStyle = (x + y) % 2 === 0 ? COLOURS.flat : COLOURS.flatAlt;
       c.fillRect(left, top, TILE, TILE);
+      const wash = AREA_COLOURS[map.areas && map.areas[y * map.width + x]];
+      if (wash) {
+        c.fillStyle = `rgba(${wash.join()}, 0.14)`;
+        c.fillRect(left, top, TILE, TILE);
+      }
       // A few tufts of grass, placed by the tile's own dice.
       for (let n = 0; n < 4; n += 1) {
         const tx = left + 3 + speck(x, y, n * 2) * (TILE - 8);
@@ -243,8 +255,29 @@ const IronwayDraw = (() => {
     }
 
     // Each kind of place has its own simple shape, so it reads without a label.
-    function paintPlace(place) {
+    function paintPlace(place, now) {
       const c = landContext;
+      const heaps = (left, top, colours) => {
+        [[5, 17, 8], [14, 9, 9], [17, 20, 8]].forEach(([dx, dy, r], n) => {
+          c.fillStyle = colours[n % colours.length];
+          c.beginPath();
+          c.arc(left + dx + r / 2, top + dy + r / 2, r, 0, Math.PI * 2);
+          c.fill();
+        });
+      };
+      if (now && now.ruin) {
+        const left = place.x * TILE;
+        const top = place.y * TILE;
+        c.fillStyle = COLOURS.ruin;
+        for (const [dx, dy, wide, tall] of [[4, 6, 4, 18], [8, 6, 8, 4], [20, 6, 7, 4], [24, 10, 4, 9], [8, 22, 7, 3]]) c.fillRect(left + dx, top + dy, wide, tall);
+        c.fillStyle = COLOURS.flat;
+        c.fillRect(left + 13, top + 13, 5, 5);
+        return;
+      }
+      if (now && now.level === 0 && place.kind !== 'forest') {
+        heaps(place.x * TILE, place.y * TILE, { mine: ['#a5532f', '#8a4f37'], coalfield: ['#26272c', '#3a3d45'], quarry: ['#b9b3a6', '#a39c8e'] }[place.kind] || [COLOURS.mine]);
+        return;
+      }
       for (const tile of place.tiles) {
         const left = tile.x * TILE;
         const top = tile.y * TILE;
@@ -288,6 +321,31 @@ const IronwayDraw = (() => {
           c.moveTo(left + 27, top + 3);
           c.lineTo(left + 5, top + 21);
           c.stroke();
+        } else if (place.kind === 'forest') {
+          const trees = [[8, 4], [20, 3], [5, 14], [24, 14], [14, 16]].slice(0, now && now.level > 0 ? 3 : 5);
+          for (const [dx, dy] of trees) {
+            c.fillStyle = COLOURS.forest;
+            c.beginPath();
+            c.moveTo(left + dx - 6, top + dy + 13);
+            c.lineTo(left + dx, top + dy - 2);
+            c.lineTo(left + dx + 6, top + dy + 13);
+            c.fill();
+          }
+          if (now && now.level > 0) {
+            c.fillStyle = '#a67c55';
+            for (const [dx, dy] of [[12, 26], [12, 22]]) c.fillRect(left + dx, top + dy, 16, 3);
+          }
+        } else if (place.kind === 'coalfield') {
+          heaps(left, top, ['#1f2024', COLOURS.coalfield]);
+          c.fillStyle = '#737a86';
+          c.fillRect(left + 13, top + 3, 5, 14);
+        } else if (place.kind === 'quarry') {
+          c.fillStyle = COLOURS.quarry;
+          c.fillRect(left + 3, top + 18, 26, 11);
+          c.fillStyle = '#cbc4b5';
+          c.fillRect(left + 7, top + 11, 18, 8);
+          c.fillStyle = '#ddd6c8';
+          c.fillRect(left + 11, top + 5, 10, 7);
         } else {
           c.fillStyle = COLOURS.steelworks;
           c.fillRect(left + 3, top + 14, 26, 16);
@@ -325,6 +383,29 @@ const IronwayDraw = (() => {
           const [ex, ey] = edge(join);
           c.moveTo(mx, my);
           c.lineTo(ex, ey);
+        }
+      }
+    }
+
+    // What is left of the old railroad: broken lengths of rusty line, and the footings of stations.
+    function paintRuins(state) {
+      const c = landContext;
+      for (const key of Object.keys(state.ruins || {})) {
+        const tile = Number(key);
+        if (state.track[tile] || map.placeOn[tile] >= 0) continue;
+        const x = tile % map.width;
+        const y = Math.floor(tile / map.width);
+        const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => state.ruins[(y + dy) * map.width + x + dx]);
+        c.strokeStyle = COLOURS.rust;
+        c.lineWidth = 3;
+        c.setLineDash([5, 4]);
+        trackPath(c, x, y, near.length > 0 ? near : [[1, 0], [-1, 0]]);
+        c.stroke();
+        c.setLineDash([]);
+        if (state.ruinStations[tile]) {
+          c.fillStyle = COLOURS.ruin;
+          c.fillRect(x * TILE + 5, y * TILE + 20, 22, 6);
+          c.fillRect(x * TILE + 8, y * TILE + 5, 4, 10);
         }
       }
     }
@@ -562,6 +643,7 @@ const IronwayDraw = (() => {
     // Called when a game starts and whenever track or a station is built, track is taken up,
     // or the look changes.
     function paintLand(state) {
+      if (map && state.map.origin && state.map.origin === map.origin) map = state.map; // the same land, with something new on it
       if (map !== state.map) showMap(state.map);
       latest = state;
       landStale = true;
@@ -576,7 +658,8 @@ const IronwayDraw = (() => {
       for (let y = 0; y < map.height; y += 1) {
         for (let x = 0; x < map.width; x += 1) paintTerrain(x, y, map.terrain[y * map.width + x]);
       }
-      for (const place of map.places) paintPlace(place);
+      paintRuins(state);
+      for (const place of map.places) paintPlace(place, state.places && state.places[place.id]);
       paintTrack(state);
     }
 
@@ -624,10 +707,10 @@ const IronwayDraw = (() => {
       context.setLineDash([]);
     }
 
-    const KIND_MARKS = { town: '#f3e3bd', farm: '#f2bf45', mine: '#93a4b3', mill: '#ff9e74', steelworks: '#cf86dd' };
+    const KIND_MARKS = { town: '#f3e3bd', farm: '#f2bf45', mine: '#93a4b3', mill: '#ff9e74', steelworks: '#cf86dd', forest: '#4fae6c', coalfield: '#6d727d', quarry: '#d0c9ba' };
     const widths = new Map(); // how wide each name is, so it is measured only once
     // A name on a small dark plate, with a dot in the colour of the kind of place it is.
-    function drawPlate(text, x, y, pixels, mark, strong) {
+    function drawPlate(text, x, y, pixels, mark, strong, quietly = false) {
       context.font = `${strong ? 700 : 600} ${pixels}px system-ui, -apple-system, "Segoe UI", sans-serif`;
       const key = `${pixels}${text}`;
       if (!widths.has(key)) widths.set(key, context.measureText(text).width);
@@ -646,19 +729,21 @@ const IronwayDraw = (() => {
       context.fill();
       context.textAlign = 'left';
       context.textBaseline = 'middle';
-      context.fillStyle = COLOURS.label;
+      context.fillStyle = quietly ? '#b3b8c4' : COLOURS.label; // a ruin, a patch nobody has opened, or a town asleep
       context.fillText(text, left + pixels * 1.2, top + tall / 2 + 0.5);
     }
 
-    function drawNames() {
+    function drawNames(state) {
       for (const place of map.places) {
+        const now = state.places && state.places[place.id];
+        const quietly = Boolean(now && (now.level === 0 || now.asleep));
         const isTown = place.kind === 'town';
         if (!isTown && camera.scale < NAMES_FROM) continue;
         const left = Math.min(...place.tiles.map((tile) => tile.x));
         const right = Math.max(...place.tiles.map((tile) => tile.x)) + 1;
         const bottom = Math.max(...place.tiles.map((tile) => tile.y)) + 1;
         const [x, y] = spotAt((left + right) / 2, bottom);
-        drawPlate(place.name, x, y + 3, isTown ? 12 : 10, KIND_MARKS[place.kind], isTown);
+        drawPlate(place.name, x, y + 3, isTown ? 12 : 10, quietly ? '#6f7683' : KIND_MARKS[place.kind], isTown, quietly);
       }
     }
 
@@ -777,6 +862,60 @@ const IronwayDraw = (() => {
       }
     }
 
+    // The areas, washed over the land in their colours, each named once in its middle.
+    let areaNames = { origin: null, list: [] };
+    function paintAreas() {
+      const { areas } = map;
+      if (!areas) return;
+      const left = Math.max(0, Math.floor(camera.x));
+      const right = Math.min(map.width - 1, Math.ceil(camera.x + size.width / camera.scale));
+      const top = Math.max(0, Math.floor(camera.y));
+      const bottom = Math.min(map.height - 1, Math.ceil(camera.y + size.height / camera.scale) + 1);
+      for (let y = top; y <= bottom; y += 1) {
+        for (let x = left; x <= right; x += 1) {
+          const wash = AREA_COLOURS[areas[y * map.width + x]];
+          if (!wash) continue;
+          const corners = [spotAt(x, y), spotAt(x + 1, y), spotAt(x + 1, y + 1), spotAt(x, y + 1)];
+          context.fillStyle = `rgba(${wash.join()}, 0.36)`;
+          context.beginPath();
+          corners.forEach(([px, py], n) => (n === 0 ? context.moveTo(px, py) : context.lineTo(px, py)));
+          context.fill();
+        }
+      }
+      if (areaNames.origin !== (map.origin || map)) areaNames = { origin: map.origin || map, list: middlesOf(areas) };
+      for (const { x, y, area } of areaNames.list) {
+        if (x < left - 2 || x > right + 2 || y < top - 2 || y > bottom + 2) continue;
+        const [px, py] = spotAt(x, y);
+        drawPlate(IronwayGame.AREAS[area].name, px, py, 12, `rgb(${AREA_COLOURS[area].join()})`, true);
+      }
+    }
+    // The middle of each block of one area, small scraps left out.
+    function middlesOf(areas) {
+      const seen = new Set();
+      const list = [];
+      areas.forEach((area, start) => {
+        if (!AREA_COLOURS[area] || seen.has(start)) return;
+        const block = [start];
+        seen.add(start);
+        for (let i = 0; i < block.length; i += 1) {
+          const x = block[i] % map.width;
+          for (const [step, fits] of [[1, x < map.width - 1], [-1, x > 0], [map.width, true], [-map.width, true]]) {
+            const next = block[i] + step;
+            if (!fits || areas[next] !== area || seen.has(next)) continue;
+            seen.add(next);
+            block.push(next);
+          }
+        }
+        if (block.length < 8) return;
+        list.push({
+          area,
+          x: block.reduce((sum, tile) => sum + (tile % map.width), 0) / block.length + 0.5,
+          y: block.reduce((sum, tile) => sum + Math.floor(tile / map.width), 0) / block.length + 0.5,
+        });
+      });
+      return list;
+    }
+
     // The track being planned or taken up: its tiles, and the line itself from tile to tile, so
     // its straight and diagonal runs show as they will be laid.
     function paintPlan(plan) {
@@ -817,6 +956,7 @@ const IronwayDraw = (() => {
       }
       else paintFlat(state, width, height);
 
+      if (showing.areas) paintAreas();
       if (showing.plan) paintPlan(showing.plan);
       if (showing.catchment) {
         const { left, top, right, bottom } = showing.catchment;
@@ -902,7 +1042,7 @@ const IronwayDraw = (() => {
       context.clip();
       context.translate(centre.x - radius, centre.y - radius);
       paintScene(state, showing, radius * 2, radius * 2, true);
-      drawNames();
+      drawNames(state);
       outlineTiles(loupe.tile.x, loupe.tile.y, loupe.tile.x, loupe.tile.y, COLOURS.outline, false);
       context.restore();
       Object.assign(camera, usual);
@@ -958,7 +1098,7 @@ const IronwayDraw = (() => {
       context.setTransform(sharpness, 0, 0, sharpness, 0, 0);
       paintScene(state, showing, size.width, size.height);
 
-      drawNames();
+      drawNames(state);
 
       for (const flash of showing.flashes || []) {
         // A payment rises from its station and fades.

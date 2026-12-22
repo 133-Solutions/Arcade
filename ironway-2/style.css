@@ -217,6 +217,10 @@ canvas {
 /* The train button sits under the alerts badge and opens the whole fleet. */
 .fleet-badge { top: 4.5rem; color: var(--text); }
 
+.know-badge { top: 7.75rem; color: var(--text); }
+.areas-badge { top: 11rem; color: var(--text); }
+.areas-badge[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
 .alerts-badge svg { width: 1.35rem; height: 1.35rem; }
 
 /* The Track tool's switch between right-angle turns and diagonals, over the map's top left. */
@@ -535,6 +539,10 @@ canvas {
 .list .row { background: none; min-height: 0; padding: 0.3rem 0.8rem; }
 .list button:disabled { opacity: 0.4; cursor: default; }
 
+/* Something the railroad has already learned. */
+.list .row.known { opacity: 0.75; }
+.alerts-badge .count.good { background: var(--good); }
+
 .row-main, .row-side { display: flex; flex-direction: column; }
 .row-main { min-width: 0; }
 .row-main .quiet { font-size: 0.8125rem; }
@@ -671,6 +679,8 @@ button:focus-visible, .back:focus-visible { outline: 2px solid var(--text); outl
 /* Six goals wrap to two rows of three, so each name fits on a phone. */
 .card .modes.three-a-row { flex-wrap: wrap; }
 .card .modes.three-a-row button { flex: 1 1 30%; }
+/* Four scenarios: two rows of two, since their names are longer. */
+.card .modes.two-a-row button { flex: 1 1 45%; }
 /* A Custom goal's parts sit indented under the goals, each with its own small heading. */
 .custom-parts { margin: 0.4rem 0 0 0.6rem; padding-left: 0.6rem; border-left: 2px solid var(--raised); }
 .custom-parts h4 { margin: 0.5rem 0 0.25rem; font-size: 0.8rem; font-weight: 600; color: var(--quiet); }

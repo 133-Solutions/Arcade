@@ -28,10 +28,11 @@ const IronwayEvents = (() => {
     { kind: 'strike', weight: 2 },
     { kind: 'storm', weight: 3 },
   ];
-  const CARGO_NAMES = { passengers: 'passengers', grain: 'grain', ore: 'ore', food: 'food', goods: 'goods' };
+  const CARGO_NAMES = { passengers: 'passengers', grain: 'grain', ore: 'ore', food: 'food', goods: 'goods', coal: 'coal' };
 
   const pick = (state, list) => list[Math.floor(Random.roll(state) * list.length)];
-  const placesOf = (state, kinds) => state.map.places.filter((place) => kinds.includes(place.kind));
+  const placesOf = (state, kinds) => state.map.places.filter((place) => (
+    kinds.includes(place.kind) && state.places[place.id].level !== 0 && !state.places[place.id].asleep)); // not a patch nobody has opened
   // Places a railroad serves come first, so an event is more often one that matters.
   function served(state, places) {
     const busy = places.filter((place) => state.stations.some((station) => station.serves.includes(place.id)));
@@ -43,14 +44,14 @@ const IronwayEvents = (() => {
     const town = pick(state, served(state, placesOf(state, ['town'])));
     if (!town) return null;
     const place = state.places[town.id];
-    place.size = Math.min(Economy.GROWTH.largest, place.size + EVENTS.boomGrowth);
+    place.size = Math.min(state.land ? Economy.GROWTH.largestCity : Economy.GROWTH.largest, place.size + EVENTS.boomGrowth);
     for (const cargo of Object.keys(place.demand)) place.demand[cargo] = Economy.DEMAND.highest;
     return { kind: 'boom', place: town.id, says: `Boom in ${town.name}! It has grown, and pays top prices for now.` };
   }
 
   // A cargo slumps: every place that takes it pays less for a while (prices recover month by month).
   function slump(state) {
-    const cargo = pick(state, Economy.CARGO_TYPES);
+    const cargo = pick(state, Economy.CARGO_TYPES.filter((each) => state.places.some((place) => place.demand[each] !== undefined)));
     for (const place of state.places) {
       if (place.demand[cargo] !== undefined) {
         place.demand[cargo] = Math.max(Economy.DEMAND.lowest, place.demand[cargo] * EVENTS.slump);
@@ -116,7 +117,7 @@ const IronwayEvents = (() => {
         (farm) => `A bumper harvest at ${farm.name}: it makes twice the grain for ${EVENTS.bumper.months} months.`);
     }
     if (kind === 'strike') {
-      happened = change(state, 'strike', placesOf(state, ['mine', 'steelworks']), EVENTS.strike,
+      happened = change(state, 'strike', placesOf(state, ['mine', 'coalfield', 'quarry', 'steelworks']), EVENTS.strike,
         (place) => `A strike at ${place.name}: it makes nothing for ${EVENTS.strike.months} months.`);
     }
     if (kind === 'storm') happened = storm(state);

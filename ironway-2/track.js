@@ -6,6 +6,8 @@ const IronwayTrack = (() => {
   const inNode = typeof module !== 'undefined';
   const State = inNode ? require('./state.js') : IronwayState;
   const Land = inNode ? require('./map.js') : IronwayMap;
+  const Materials = inNode ? require('./materials.js') : IronwayMaterials;
+  const Know = inNode ? require('./know.js') : IronwayKnow;
 
   // What one tile of track costs to build, by what it crosses. A river tile needs a bridge.
   const TRACK_COST = { flat: 1000, hill: 3000, bridge: 8000 };
@@ -15,9 +17,10 @@ const IronwayTrack = (() => {
   // A line through a farm, mine or factory costs only the track, and the business pays for the rail
   // spur it gets: once ever for each business, when its track is joined to one of the player's stations.
   const SPUR_PAYS = 8000;
+  const RUIN_SHARE = 0.5; // building on what is left of an old line or station costs this share
   const STATION_PRICE = 10000;
   const REMOVAL_REFUND = 0.5; // the share of a tile's build cost that taking it up pays back
-  const CARGO_TYPES = ['passengers', 'grain', 'ore', 'food', 'goods'];
+  const CARGO_TYPES = ['passengers', 'grain', 'ore', 'food', 'goods', 'coal', 'timber', 'stone', 'steel'];
   const NEIGHBOURS = [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }];
   // The eight ways track can leave a tile, clockwise from up. The odd ones are diagonals,
   // which cross a tile corner to corner.
@@ -57,6 +60,14 @@ const IronwayTrack = (() => {
     return place && place.kind === 'town' ? THROUGH_COST.town : 0;
   }
 
+  // What a tile's track costs a company today: old rails left lying there halve it, and what the
+  // player has learned makes bridges and hills cheaper.
+  function tilePrice(state, at, kind, companyId) {
+    if (companyId !== 'player') return TRACK_COST[kind];
+    const known = (kind === 'bridge' && Know.has(state, 'trusses')) || (kind === 'hill' && Know.has(state, 'cuttings'));
+    return Math.round(TRACK_COST[kind] * (known ? 2 / 3 : 1) * (state.ruins && state.ruins[at] ? RUIN_SHARE : 1));
+  }
+
   // Works out what a line of track would cost, without building it.
   // `tiles` is the line in order, each tile joined to the next. Tiles the company already has
   // track on are free, so a new line can run along an old one.
@@ -78,6 +89,8 @@ const IronwayTrack = (() => {
     const newTiles = [];
     const secondTiles = [];
     let secondBridges = 0;
+    let kept = 0; // what of it counts toward net worth: the plain price of the track
+    const grounds = { flat: 0, hill: 0, bridge: 0 }; // tiles of track to lay on each, for the materials
     for (let i = 0; i < tiles.length; i += 1) {
       const tile = tiles[i];
       if (!Land.inside(map, tile.x, tile.y)) return refusal('that is off the map', tile);
@@ -102,7 +115,9 @@ const IronwayTrack = (() => {
       if (second && !(state.second || {})[at] && !secondTiles.includes(at) && !stationOn(state, tile.x, tile.y)) {
         secondTiles.push(at);
         parts.second.tiles += 1;
-        parts.second.cost += TRACK_COST[kind];
+        parts.second.cost += tilePrice(state, -1, kind, companyId);
+        kept += TRACK_COST[kind];
+        grounds[kind] += 1;
         if (kind === 'bridge') secondBridges += 1;
         parts.through.cost += through;
         if (through && owner) parts.through.tiles += 1;
@@ -114,7 +129,9 @@ const IronwayTrack = (() => {
         parts.through.cost += through;
       }
       parts[kind].tiles += 1;
-      parts[kind].cost += TRACK_COST[kind];
+      parts[kind].cost += tilePrice(state, at, kind, companyId);
+      kept += TRACK_COST[kind];
+      grounds[kind] += 1;
       if (step && step.x !== 0 && step.y !== 0) {
         parts.diagonal.tiles += 1;
         parts.diagonal.cost += Math.round(TRACK_COST[kind] * DIAGONAL_EXTRA);
@@ -125,8 +142,9 @@ const IronwayTrack = (() => {
       const businesses = new Set(newTiles.map((at) => map.placeOn[at]).filter((id) => id !== -1 && map.places[id].kind !== 'town' && !(state.spurs || {})[id]));
       parts.spur = { tiles: businesses.size, pays: businesses.size * SPUR_PAYS };
     }
-    const total = parts.flat.cost + parts.hill.cost + parts.bridge.cost + parts.diagonal.cost + parts.second.cost + parts.through.cost;
-    return { ok: true, total, parts, newTiles, secondTiles, secondBridges, affordable: total <= state.companies[companyId].cash };
+    const materials = Materials.bill(state, companyId, Materials.forTrack(grounds));
+    const total = materials.cost + parts.flat.cost + parts.hill.cost + parts.bridge.cost + parts.diagonal.cost + parts.second.cost + parts.through.cost;
+    return { ok: true, total, parts, newTiles, secondTiles, secondBridges, kept, materials, affordable: total <= state.companies[companyId].cash };
   }
 
   // Pays the player for each business whose new spur has just been joined to one of their stations.
@@ -161,8 +179,10 @@ const IronwayTrack = (() => {
     next.second = next.second || {};
     for (const at of plan.secondTiles) next.second[at] = true;
     company.cash -= plan.total;
-    // The diagonal and through-town extras are spent, not kept: taking the track up later refunds its plain cost.
-    company.built += plan.total - plan.parts.diagonal.cost - plan.parts.through.cost;
+    // Extras (diagonals, going through a town, materials) are spent, not kept: taking the track up
+    // later refunds its plain cost.
+    company.built += plan.kept;
+    Materials.use(company, plan.materials);
     company.month.building += plan.total;
     company.trackTiles += plan.newTiles.length + plan.secondTiles.length; // a second track is kept up like the first
     company.bridges += plan.parts.bridge.tiles + plan.secondBridges;
@@ -205,6 +225,7 @@ const IronwayTrack = (() => {
     { id: 'loading', name: 'Fast loading', price: 6000, stopShare: 0.5, does: 'Trains stand here for half as long.' },
     { id: 'platforms', name: 'More platforms', price: 10000, platforms: 2, does: 'Two more trains can load here at once.' },
     { id: 'yard', name: 'Switch yard', price: 18000, does: 'Trains that find every platform full wait off the main line, so a busy stop no longer takes twice as long.' },
+    { id: 'stores', name: 'Materials yard', price: 4000, materials: true, does: 'Steel, timber and stone brought here go into your own store, for building track and trains.' },
     // Opens with servicing trains, so `unlock` names that feature rather than its own.
     {
       id: 'depot', name: 'Service depot', price: 12000, unlock: 'service',
@@ -257,6 +278,11 @@ const IronwayTrack = (() => {
     return sizeOf(station).platforms + (hasUpgrade(station, 'platforms') ? upgradeById('platforms').platforms : 0);
   }
 
+  // How many tiles each way a signal station runs the signals.
+  function signalRange(state) {
+    return Know.has(state, 'telegraph') ? 12 : 8;
+  }
+
   // How many tiles a station's catchment stretches.
   function reachOf(station) {
     const { reach } = sizeOf(station);
@@ -275,7 +301,7 @@ const IronwayTrack = (() => {
 
   // The square of tiles a station serves.
   function catchmentOf(state, station) {
-    return catchmentBox(state.map, station.x, station.y, sizeOf(station).signals ? 8 : reachOf(station));
+    return catchmentBox(state.map, station.x, station.y, sizeOf(station).signals ? signalRange(state) : reachOf(station));
   }
 
   // What a station at (x, y) would be: whether it can be built, its price,
@@ -294,12 +320,16 @@ const IronwayTrack = (() => {
     const place = Land.placeAt(map, x, y);
     const onRiver = !owner && Land.terrainAt(map, x, y) === 'river';
     const trackCost = owner || place || onRiver ? 0 : TRACK_COST[trackKind(map, x, y)];
+    const old = Boolean(companyId === 'player' && state.ruinStations && state.ruinStations[Land.index(map, x, y)]);
+    const price = Math.round(size.price * (old ? RUIN_SHARE : 1));
     const preview = {
       ok: true,
-      price: size.price + trackCost,
+      old, // an old station's walls still stand here
+      stationCost: price,
+      price: price + trackCost,
       trackCost,
       serves: size.noCargo ? [] : Land.placesInCatchment(map, x, y, reach),
-      catchment: catchmentBox(map, x, y, size.signals ? 8 : reach),
+      catchment: catchmentBox(map, x, y, size.signals ? signalRange(state) : reach),
     };
     const refuseWith = (reason) => ({ ...preview, ok: false, reason });
     if (place) return refuseWith(`a station cannot go on ${place.kind === 'town' ? 'a town' : `a ${place.kind}`}`);
@@ -358,9 +388,9 @@ const IronwayTrack = (() => {
     const found = State.stationById(state, stationId);
     if (!found || found.owner !== companyId) return State.refuse(state, 'that is not your station');
     const upgrade = upgradeById(upgradeId);
-    if (!upgrade) return State.refuse(state, 'there is no such upgrade');
+    if (!upgrade || (upgrade.materials && !state.materials)) return State.refuse(state, 'there is no such upgrade');
     if (hasUpgrade(found, upgradeId)) return State.refuse(state, 'the station already has that upgrade');
-    if (!takesUpgrades(found)) return State.refuse(state, `a ${sizeOf(found).name.toLowerCase()} takes no upgrades`);
+    if (!takesUpgrades(found) && !(upgradeId === 'stores' && !sizeOf(found).noCargo)) return State.refuse(state, `a ${sizeOf(found).name.toLowerCase()} takes no upgrades`);
     if (state.companies[companyId].cash < upgrade.price) return State.refuse(state, 'not enough cash');
     const next = State.clone(state);
     const station = State.stationById(next, stationId);
@@ -504,7 +534,7 @@ const IronwayTrack = (() => {
       if (map.placeOn[at] !== -1 && companyId !== 'player') return Infinity;
       const x = at % map.width;
       const y = Math.floor(at / map.width);
-      return (TRACK_COST[trackKind(map, x, y)] + throughCost(map, x, y)) * DOLLAR + 1;
+      return (tilePrice(state, at, trackKind(map, x, y), companyId) + throughCost(map, x, y)) * DOLLAR + 1;
     };
     const start = Land.index(map, from.x, from.y);
     const goal = Land.index(map, to.x, to.y);
@@ -708,7 +738,7 @@ const IronwayTrack = (() => {
   }
 
   return {
-    TRACK_COST, THROUGH_COST, SPUR_PAYS, STATION_PRICE, platformsAt, STATION_UPGRADES, REMOVAL_REFUND, CARGO_TYPES, NEIGHBOURS,
+    signalRange, RUIN_SHARE, TRACK_COST, THROUGH_COST, SPUR_PAYS, STATION_PRICE, platformsAt, STATION_UPGRADES, REMOVAL_REFUND, CARGO_TYPES, NEIGHBOURS,
     STATION_SIZES, sizeOf, takesUpgrades, enlargePrice, enlargeStation,
     WAYS, DIAGONAL_LENGTH, DIAGONAL_EXTRA, joins, trackKind, planTrack, buildTrack, stationPreview, buildStation, shortestPath,
     upgradeById, hasUpgrade, reachOf, catchmentOf, upgradeStation,
