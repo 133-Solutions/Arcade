@@ -73,7 +73,7 @@ const IronwayDraw = (() => {
     lift: 46, // the gap between the finger and the magnifier's rim
     edge: 6, // it keeps this far inside the map's edges
   };
-  const NAMES_FROM = 17; // industries are named once tiles are at least this many pixels
+  const NAMES_FROM = 52; // businesses are named once tiles are at least this many pixels
 
   function createView(canvas) {
     const context = canvas.getContext('2d');
@@ -147,6 +147,7 @@ const IronwayDraw = (() => {
     // Starts a new map zoomed in a little, looking at its middle.
     function showMap(newMap) {
       map = newMap;
+      spotsTaken.clear();
       camera.scale = Math.min(ZOOM.closest, Math.max(ZOOM.start, size.width / ZOOM.tilesAcrossAtStart, farthestOut()));
       centreOn(map.width / 2, map.height / 2);
     }
@@ -709,42 +710,108 @@ const IronwayDraw = (() => {
 
     const KIND_MARKS = { town: '#f3e3bd', farm: '#f2bf45', mine: '#93a4b3', mill: '#ff9e74', steelworks: '#cf86dd', forest: '#4fae6c', coalfield: '#6d727d', quarry: '#d0c9ba' };
     const widths = new Map(); // how wide each name is, so it is measured only once
-    // A name on a small dark plate, with a dot in the colour of the kind of place it is.
-    function drawPlate(text, x, y, pixels, mark, strong, quietly = false) {
-      context.font = `${strong ? 700 : 600} ${pixels}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+    const NAME_FONT = (pixels) => `600 ${pixels}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+    function widthOf(text, pixels) {
       const key = `${pixels}${text}`;
-      if (!widths.has(key)) widths.set(key, context.measureText(text).width);
-      const wide = widths.get(key) + pixels * 1.75;
-      const tall = pixels * 1.55;
-      const left = Math.round(x - wide / 2);
-      const top = Math.round(y);
-      context.fillStyle = 'rgba(14, 17, 24, 0.7)';
-      context.beginPath();
-      if (context.roundRect) context.roundRect(left, top, wide, tall, tall / 2);
-      else context.rect(left, top, wide, tall);
-      context.fill();
-      context.fillStyle = mark;
-      context.beginPath();
-      context.arc(left + pixels * 0.72, top + tall / 2, pixels * 0.24, 0, Math.PI * 2);
-      context.fill();
+      if (!widths.has(key)) {
+        context.font = NAME_FONT(pixels);
+        widths.set(key, context.measureText(text).width);
+      }
+      return widths.get(key);
+    }
+    // A name straight on the map: light letters with a thin soft edge, so it reads over snow,
+    // fields and roofs alike and hides next to nothing.
+    function drawName(text, left, middle, pixels, colour, strength = 1) {
+      context.font = NAME_FONT(pixels);
       context.textAlign = 'left';
       context.textBaseline = 'middle';
-      context.fillStyle = quietly ? '#b3b8c4' : COLOURS.label; // a ruin, a patch nobody has opened, or a town asleep
-      context.fillText(text, left + pixels * 1.2, top + tall / 2 + 0.5);
+      context.lineJoin = 'round';
+      context.globalAlpha = strength;
+      context.lineWidth = pixels * 0.29;
+      context.strokeStyle = 'rgba(14, 17, 24, 0.78)';
+      context.strokeText(text, left, middle);
+      context.fillStyle = colour;
+      context.fillText(text, left, middle);
+      context.globalAlpha = 1;
     }
 
-    function drawNames(state) {
-      for (const place of map.places) {
-        const now = state.places && state.places[place.id];
-        const quietly = Boolean(now && (now.level === 0 || now.asleep));
-        const isTown = place.kind === 'town';
-        if (!isTown && camera.scale < NAMES_FROM) continue;
-        const left = Math.min(...place.tiles.map((tile) => tile.x));
-        const right = Math.max(...place.tiles.map((tile) => tile.x)) + 1;
-        const bottom = Math.max(...place.tiles.map((tile) => tile.y)) + 1;
-        const [x, y] = spotAt((left + right) / 2, bottom);
-        drawPlate(place.name, x, y + 3, isTown ? 12 : 10, quietly ? '#6f7683' : KIND_MARKS[place.kind], isTown, quietly);
+    // Boxes on the screen that names keep clear of: every tile with track, where the trains run
+    // too, and every station.
+    function trackBoxes(state) {
+      const boxes = [];
+      const left = Math.max(0, Math.floor(camera.x) - 1);
+      const right = Math.min(map.width - 1, Math.ceil(camera.x + size.width / camera.scale) + 1);
+      const top = Math.max(0, Math.floor(camera.y) - 1);
+      const bottom = Math.min(map.height - 1, Math.ceil(camera.y + size.height / camera.scale) + 2);
+      const stations = new Set(state.stations.map((station) => station.y * map.width + station.x));
+      for (let y = top; y <= bottom; y += 1) {
+        for (let x = left; x <= right; x += 1) {
+          const tile = y * map.width + x;
+          if (!state.track[tile]) continue;
+          const spare = stations.has(tile) ? 0 : 0.2; // the rails run down the middle of a tile
+          const [l, t] = spotAt(x + spare, y + spare);
+          const [r, b] = spotAt(x + 1 - spare, y + 1 - spare);
+          boxes.push({ left: l, top: t - (rich() ? camera.scale * 0.12 : 0), right: r, bottom: b });
+        }
       }
+      return boxes;
+    }
+
+    const spotsTaken = new Map(); // where each name was last put, so it doesn't hop about
+    // The names of the places. Towns always have theirs. A business has a small dot in its colour,
+    // and its name once the map is close, or while it is tapped or served by what is being looked at.
+    function drawNames(state, showing, closeUp = false) {
+      const screen = closeUp ? { width: LOUPE.radius * 2, height: LOUPE.radius * 2 } : size;
+      const marked = new Set((showing.marks || []).map((tile) => map.placeOn[tile.y * map.width + tile.x]));
+      const seen = [];
+      for (const place of map.places) {
+        const xs = place.tiles.map((tile) => tile.x);
+        const ys = place.tiles.map((tile) => tile.y);
+        const [left, top] = spotAt(Math.min(...xs), Math.min(...ys));
+        const [right, bottom] = spotAt(Math.max(...xs) + 1, Math.max(...ys) + 1);
+        if (right < 8 || left > screen.width - 8 || bottom < 8 || top > screen.height - 8) continue; // out of sight
+        const now = state.places && state.places[place.id];
+        seen.push({
+          place, box: { left, top, right, bottom }, isTown: place.kind === 'town', must: marked.has(place.id),
+          quietly: Boolean(now && (now.level === 0 || now.asleep)), // a ruin, a patch nobody has opened, or a town asleep
+        });
+      }
+      const keep = trackBoxes(state).concat(closeUp ? [] : showing.buttons || []);
+      const named = camera.scale >= NAMES_FROM;
+      // The tapped place picks its spot first, then the towns.
+      seen.sort((a, b) => (b.must - a.must) || (b.isTown - a.isTown) || a.place.id - b.place.id);
+      const strength = showing.following ? 0.55 : 1; // quieter still while the map follows a train
+      for (const { place, box, isTown, must, quietly } of seen) {
+        if (!isTown && !must && (!named || showing.following)) {
+          if (!showing.following) drawDot(box, quietly ? '#a4aab6' : KIND_MARKS[place.kind]);
+          continue;
+        }
+        const pixels = isTown ? (camera.scale < 30 ? 11 : camera.scale < 56 ? 12 : 13) : 10.5;
+        const wide = widthOf(place.name, pixels);
+        const tall = pixels * 1.15;
+        const chosen = IronwayLabels.choose({
+          place: box, wide, tall, inside: isTown, screen, keep, must,
+          avoid: seen.filter((other) => other.place !== place).map((other) => other.box),
+          last: closeUp ? null : spotsTaken.get(place.id),
+        });
+        if (!chosen) {
+          if (!isTown) drawDot(box, quietly ? '#a4aab6' : KIND_MARKS[place.kind]);
+          continue;
+        }
+        if (!closeUp) spotsTaken.set(place.id, chosen.spot);
+        keep.push(chosen.box);
+        drawName(place.name, chosen.box.left, (chosen.box.top + chosen.box.bottom) / 2, pixels, quietly ? '#e3e6ec' : '#ffffff', must ? 1 : strength);
+      }
+    }
+    // A business with no name showing: a small dot at the foot of its own tile.
+    function drawDot(box, colour) {
+      context.beginPath();
+      context.arc((box.left + box.right) / 2, box.bottom - 2, Math.max(2.2, Math.min(3, camera.scale * 0.075)), 0, Math.PI * 2);
+      context.fillStyle = colour;
+      context.strokeStyle = 'rgba(14, 17, 24, 0.6)';
+      context.lineWidth = 2;
+      context.stroke();
+      context.fill();
     }
 
     // The colour of each kind of car, so a glance tells what a train is built to carry.
@@ -886,7 +953,9 @@ const IronwayDraw = (() => {
       for (const { x, y, area } of areaNames.list) {
         if (x < left - 2 || x > right + 2 || y < top - 2 || y > bottom + 2) continue;
         const [px, py] = spotAt(x, y);
-        drawPlate(IronwayGame.AREAS[area].name, px, py, 12, `rgb(${AREA_COLOURS[area].join()})`, true);
+        const { name } = IronwayGame.AREAS[area];
+        const light = AREA_COLOURS[area].map((part) => Math.round(part + (255 - part) * 0.55));
+        drawName(name, px - widthOf(name, 12) / 2, py, 12, `rgb(${light.join()})`);
       }
     }
     // The middle of each block of one area, small scraps left out.
@@ -1042,7 +1111,7 @@ const IronwayDraw = (() => {
       context.clip();
       context.translate(centre.x - radius, centre.y - radius);
       paintScene(state, showing, radius * 2, radius * 2, true);
-      drawNames(state);
+      drawNames(state, showing, true);
       outlineTiles(loupe.tile.x, loupe.tile.y, loupe.tile.x, loupe.tile.y, COLOURS.outline, false);
       context.restore();
       Object.assign(camera, usual);
@@ -1098,7 +1167,7 @@ const IronwayDraw = (() => {
       context.setTransform(sharpness, 0, 0, sharpness, 0, 0);
       paintScene(state, showing, size.width, size.height);
 
-      drawNames(state);
+      drawNames(state, showing);
 
       for (const flash of showing.flashes || []) {
         // A payment rises from its station and fades.
