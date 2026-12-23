@@ -90,6 +90,22 @@ h1 {
 }
 
 /* Critical Path: a crane's arm and hook over a stack of floors, against a morning sky. */
+.tile-art-cold-call {
+  background:
+    radial-gradient(circle, #f4faff 0 60%, transparent 66%) 30% 53% / 7% 11% no-repeat,
+    radial-gradient(circle, #f4faff 0 60%, transparent 66%) 40% 55% / 9% 13% no-repeat,
+    radial-gradient(circle, #f4faff 0 60%, transparent 66%) 52% 53% / 8% 12% no-repeat,
+    linear-gradient(#4db8ff, #4db8ff) 50% 56% / 66% 8% no-repeat,
+    linear-gradient(#4db8ff, #4db8ff) 17% 47% / 5% 26% no-repeat,
+    linear-gradient(#ff6a33, #ff6a33) 50% 16% / 62% 8% no-repeat,
+    linear-gradient(#ff6a33, #ff6a33) 82% 28% / 5% 30% no-repeat,
+    radial-gradient(circle, #11181e 0 66%, transparent 69%) 14% 28% / 20% 32% no-repeat,
+    linear-gradient(#d7e0e5, #d7e0e5) 50% 40% / 84% 5% no-repeat,
+    linear-gradient(#9fb0ba, #6f7f89) 80% 100% / 24% 38% no-repeat,
+    linear-gradient(#eef3f5, #c3ced4) 50% 100% / 84% 62% no-repeat,
+    linear-gradient(#0e1a26, #2c4555);
+}
+
 .tile-art-critical-path {
   background:
     linear-gradient(#f2b632, #f2b632) 50% 12% / 86% 5% no-repeat,
