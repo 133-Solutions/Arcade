@@ -2092,6 +2092,20 @@
 
   // ---- What the map shows on top of the land ----
 
+  // The buttons that lie over the map, as boxes on it, so the names keep clear of them. Measured
+  // now and then rather than every frame, since measuring makes the browser lay the page out.
+  let buttonsSeen = { at: -1, boxes: [] };
+  function buttonBoxes() {
+    if (clock - buttonsSeen.at < 0.3 && clock >= buttonsSeen.at) return buttonsSeen.boxes;
+    const map = canvas.getBoundingClientRect();
+    const boxes = [...document.querySelectorAll('.alerts-badge, .angles, .says, .paused')].filter((each) => !each.hidden).map((each) => {
+      const box = each.getBoundingClientRect();
+      return { left: box.left - map.left - 3, top: box.top - map.top - 3, right: box.right - map.left + 3, bottom: box.bottom - map.top + 3 };
+    });
+    buttonsSeen = { at: clock, boxes };
+    return boxes;
+  }
+
   function showing() {
     const overlay = { time: clock, flashes, train: chosen && chosen.kind === 'train' ? chosen.id : null };
     if (game.phase !== 'playing') return overlay;
@@ -2134,6 +2148,8 @@
     if (tool === 'look' && chosen && chosen.kind === 'place') overlay.marks = game.map.places[chosen.id].tiles;
     if (tool === 'look' && chosen && chosen.kind === 'land') overlay.marks = [{ x: chosen.x, y: chosen.y }];
     overlay.areas = areasShown && Boolean(game.land);
+    overlay.following = following;
+    overlay.buttons = buttonBoxes();
     return overlay;
   }
 
