@@ -6,7 +6,7 @@
 // Without that binding every request answers 503, and the home page keeps its fixed order.
 
 // The games that can be counted: each tile on the home page, by folder. A test keeps the two in step.
-export const GAMES = ['blockbreak', 'ironway', 'critical-path', 'cleanpass', 'grainworks', 'puppy-cottage', 'deep-field', 'evensong', 'ironway-2'];
+export const GAMES = ['blockbreak', 'ironway', 'critical-path', 'cleanpass', 'grainworks', 'puppy-cottage', 'deep-field', 'evensong', 'ironway-2', 'cold-call'];
 
 const KEY = 'plays';
 

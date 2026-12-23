@@ -475,9 +475,56 @@ const RoomGames = (() => {
         };
       },
     },
+
+    'cold-call': {
+      body: '#0d2433', trim: '#4db8ff', second: '#ff7a3d', light: '#8fd4ff',
+      sign(ctx, w, h) {
+        ctx.fillStyle = sweep(ctx, 0, 0, w, 0, '#0b3f73', '#0f2233', '#0f2233', '#8c2a12'); ctx.fillRect(0, 0, w, h);
+        pipe(ctx, 26, '#4db8ff', [[-30, h * 0.2], [w * 0.08, h * 0.2], [w * 0.08, h * 0.86], [w * 0.4, h * 0.86]]); pipe(ctx, 26, '#ff6a33', [[w + 30, h * 0.2], [w * 0.92, h * 0.2], [w * 0.92, h * 0.86], [w * 0.6, h * 0.86]]);
+        sign(ctx, 'COLD CALL', w * 0.13, 48, w * 0.74, h - 130, { fill: metal('#ffffff', '#d6f1ff', '#6cc6ff'), edge: '#06192a', glow: '#4db8ff', space: 6 });
+        const roll = dice(6); for (let i = 0; i < 70; i += 1) disc(ctx, w * 0.14 + roll() * w * 0.4, 40 + roll() * 26, 3 + roll() * 7, 'rgba(255,255,255,0.75)');
+      },
+      motif(ctx, w, h) {
+        ctx.lineCap = 'round'; pipe(ctx, 30, '#ff6a33', [[w * 0.16, h * 0.36], [w * 0.16, h * 0.14], [w * 0.84, h * 0.14], [w * 0.84, h * 0.36]]); pipe(ctx, 30, '#4db8ff', [[w * 0.84, h * 0.6], [w * 0.84, h * 0.84], [w * 0.16, h * 0.84], [w * 0.16, h * 0.6]]);
+        box(ctx, w * 0.05, h * 0.36, w * 0.24, h * 0.24, 34, '#1c242b'); disc(ctx, w * 0.84, h * 0.48, w * 0.13, '#e3b04c'); disc(ctx, w * 0.84, h * 0.48, w * 0.09, '#ff8a4a');
+        flake(ctx, w * 0.52, h * 0.49, w * 0.17, '#eaf8ff', 9);
+      },
+      show() {
+        const roll = dice(41), snow = Array.from({ length: 46 }, () => [roll(), roll(), 2 + roll() * 4]);
+        // The loop: a warm cooler gets cold, over and over.
+        const loop = [[40, 92], [216, 92], [216, 206], [40, 206]], sides = [176, 114, 176, 114], round = 580;
+        const at = (d) => { let k = ((d % round) + round) % round; for (let i = 0; i < 4; i += 1) { if (k <= sides[i]) { const a = loop[i], b = loop[(i + 1) % 4], q = k / sides[i]; return [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q]; } k -= sides[i]; } return loop[0]; };
+        return (ctx, t) => {
+          const TIME = 9, k = (t % TIME) / TIME, cold = k < 0.45 ? 0 : Math.min(1, (k - 0.45) / 0.25), turn = (k < 0.45 ? 0 : (k - 0.45) * TIME * 12);
+          ctx.fillStyle = sweep(ctx, 0, 0, 0, H, '#0e1a26', '#223a4c', '#142430'); ctx.fillRect(0, 0, W, H);
+          box(ctx, 62, 116, 132, 68, 8, '#dfe7ea'); box(ctx, 68, 122, 120, 56, 5, '#0f2130');
+          ctx.save(); ctx.translate(128, 150); ctx.rotate(turn); for (let i = 0; i < 4; i += 1) { ctx.rotate(TAU / 4); shape(ctx, '#7f93a1', [0, -3], [22, -11], [25, 4], [0, 3]); } disc(ctx, 0, 0, 5, '#cfd9de'); ctx.restore();
+          pipe(ctx, 13, '#ff6a33', [loop[0], loop[1], [216, 150]]); pipe(ctx, 13, cold > 0.5 ? '#4db8ff' : '#8a97b8', [[216, 150], loop[2], loop[3], [40, 150]]); pipe(ctx, 13, '#ff6a33', [[40, 150], loop[0]]);
+          for (let i = 0; i < 26; i += 1) { const [x, y] = at(t * (30 + cold * 50) + i * (round / 26)); disc(ctx, x, y, 2.6, 'rgba(255,255,255,0.9)'); }
+          box(ctx, 24, 132, 32, 40, 10, '#11181e'); disc(ctx, 216, 150, 12, '#e3b04c');
+          for (const [x, y, s] of snow) { ctx.globalAlpha = cold * (0.5 + 0.5 * s / 6); disc(ctx, 56 + x * 148, 199 + y * 14, s, '#f4faff'); } ctx.globalAlpha = 1;
+          box(ctx, 34, 238, 188, 18, 9, 'rgba(255,255,255,0.15)'); box(ctx, 34, 238, 188 * (1 - cold * 0.72), 18, 9, cold > 0.8 ? '#4db8ff' : cold > 0 ? '#ffd166' : '#ff7a3d');
+          sign(ctx, cold >= 1 ? 'COLD AGAIN!' : cold > 0 ? 'FIXED IT!' : 'WHAT\'S WRONG?', 40, 42, 176, 26, { fill: cold > 0 ? '#bff1ff' : '#ffd9c2', edge: '#06192a' });
+          invite(ctx, t, '#8fd4ff');
+        };
+      },
+    },
   };
 
   // ---- Little pictures used above ----
+
+  // A pipe with a shine along it, round corners and round ends.
+  function pipe(ctx, wide, colour, points) {
+    ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    const run = (width, c, up) => { ctx.lineWidth = width; ctx.strokeStyle = c; ctx.beginPath(); points.forEach(([x, y], i) => (i ? ctx.lineTo(x - up, y - up) : ctx.moveTo(x - up, y - up))); ctx.stroke(); };
+    run(wide * 1.25, 'rgba(0,0,0,0.45)', 0); run(wide, colour, 0); run(wide * 0.2, 'rgba(255,255,255,0.5)', wide * 0.2);
+    ctx.restore();
+  }
+  function flake(ctx, x, y, r, colour, thick) {
+    ctx.save(); ctx.translate(x, y); ctx.strokeStyle = colour; ctx.lineWidth = thick; ctx.lineCap = 'round';
+    for (let i = 0; i < 6; i += 1) { ctx.rotate(TAU / 6); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(r, 0); for (const s of [-1, 1]) { ctx.moveTo(r * 0.55, 0); ctx.lineTo(r * 0.8, s * r * 0.26); } ctx.stroke(); }
+    ctx.restore();
+  }
 
   function track(ctx, x0, y0, x1, y1, wide) {
     ctx.fillStyle = '#6b513c'; for (let y = y0; y < y1; y += 30) ctx.fillRect(x0 - wide / 2, y, wide, 13);
