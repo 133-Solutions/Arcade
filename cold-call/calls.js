@@ -49,15 +49,15 @@ const ColdCallCalls = (() => {
       },
       not: {
         coil: 'The ice is real, but something let it build up there. What should be moving air over that side?',
-        compressor: 'It is getting gas that is too cold, because the coil isn\'t warming up enough air.',
+        compressor: 'Too little air crosses the coil to boil all the liquid, so what comes back is too cold. Liquid coming back can wreck a compressor. What moves that air?',
       },
       hints: ['The loop is running. Look at what moves the air inside the box.', 'The ice is only on one side. What is different about that side?'],
       fixes: [
-        { text: 'Fit a new fan motor and let the ice melt', then: 'Air flows across the whole coil again, and the ice melts away.' },
-        { text: 'Add more refrigerant', then: 'The fan still isn\'t turning, so the cold stays stuck at the coil. Now there is too much refrigerant as well, which can hurt the compressor.' },
+        { text: 'Check the fan has power, fit a new motor and melt the ice', then: 'Air flows across the whole coil again, and the ice melts away.' },
+        { text: 'Add more refrigerant', then: 'The fan still isn\'t turning, so the food\'s heat never reaches the coil. Now there is too much refrigerant as well, which can hurt the compressor.' },
         { text: 'Chip the ice off the coil', then: 'The ice grows straight back, because the fan is still stopped. A chisel can also poke a hole in the thin tubes.' },
       ],
-      learned: 'A coil needs air moving over it. With no air, the cold can\'t reach the food, and the damp in the air freezes onto the coil.',
+      learned: 'A coil needs air moving over it. With no air, the food\'s heat can\'t reach the coil, and the damp in the air freezes onto the coil.',
       trade: 'On the job: turn the power off and lock it off before you reach near a fan.',
     },
     condenser: {
@@ -79,13 +79,13 @@ const ColdCallCalls = (() => {
         { text: 'Add more refrigerant', then: 'The pressure was already too high, and this pushes it higher. The dirt is still there.' },
       ],
       learned: 'All the heat from the food has to leave through the condenser. A blanket of dust keeps it in, and everything runs hot.',
-      trade: 'On the job: a regular clean stops this call from ever happening.',
+      trade: 'On the job: turn the power off and lock it off first, because that fan can start by itself. A regular clean stops this call from ever happening.',
     },
     door: {
       name: 'A worn door seal',
       part: 'door',
       see: {
-        door: 'The rubber seal has come away at the bottom corner. Warm, damp air is rolling in, and there is a puddle.',
+        door: 'The rubber seal has come away at the top corner. Warm, damp air is rolling in, and water is dripping into a puddle.',
         coil: 'Heavy frost, but even all the way along. The whole coil is working.',
         compressor: 'It sounds healthy, but it never gets a rest.',
         fans: 'Both fans are spinning, and the air is misty.',
@@ -137,7 +137,7 @@ const ColdCallCalls = (() => {
       name: 'A blocked filter drier',
       part: 'drier',
       see: {
-        drier: 'Warm going in, but cold and damp coming out. Something inside is holding the liquid back.',
+        drier: 'Warm going in, but cold and frosty coming out. Something inside is holding the liquid back.',
         tank: 'Nearly full. Liquid is piling up here.',
         glass: 'Full of bubbles, even though the tank has plenty of liquid.',
         coil: 'Frost only where the refrigerant comes in. The rest is bare, because the liquid runs out early.',

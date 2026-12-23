@@ -24,13 +24,16 @@ const ColdCallProgress = (() => {
     return next;
   }
 
+  // A wrong turn on a mystery call ends the run there and then, even if the call is left unfinished.
+  const slip = (progress) => ({ ...progress, run: 0 });
+
   // The next call without stars, or null when all five are done.
   const nextCall = (progress) => Calls.CALLS.find((call) => !progress.stars[call.id]) || null;
 
   function load() { try { return clean(JSON.parse(window.localStorage.getItem(KEY))); } catch (error) { return clean(null); } }
   function save(progress) { try { window.localStorage.setItem(KEY, JSON.stringify(progress)); } catch (error) { /* it lasts until the page closes */ } }
 
-  return { KEY, clean, record, nextCall, load, save };
+  return { KEY, clean, record, slip, nextCall, load, save };
 })();
 
 if (typeof module !== 'undefined') module.exports = ColdCallProgress;

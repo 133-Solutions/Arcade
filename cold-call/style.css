@@ -28,6 +28,9 @@ button { cursor: pointer; touch-action: manipulation; }
 .gauge-tube i { display: block; height: 100%; width: 100%; border-radius: inherit; transform-origin: left; background: var(--hot); }
 .say { position: absolute; top: calc(max(0.75rem, env(safe-area-inset-top)) + 3.4rem); left: var(--edge); right: var(--edge); margin: 0 auto; width: fit-content; max-width: 26rem; padding: 0.55rem 1rem; border-radius: 1rem; background: var(--panel); border: 1px solid var(--line); text-align: center; text-wrap: balance; z-index: 4; }
 
+/* For screen readers only. */
+.hear { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 /* ---- Dots over the parts ---- */
 .dots { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .dot { position: absolute; left: 0; top: 0; width: 2.75rem; height: 2.75rem; margin: -1.375rem; padding: 0; border: 0; background: none; pointer-events: auto; display: grid; place-items: center; }
@@ -44,7 +47,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .tools { position: absolute; left: var(--edge); right: var(--edge); bottom: max(1rem, env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: 0.6rem; z-index: 3; }
 .tool { flex: 1; max-width: 11rem; min-height: 3.1rem; padding: 0 0.3rem; border-radius: 1rem; border: 1px solid var(--line); background: var(--panel); font-weight: 600; font-size: 0.92rem; }
 .tool[aria-pressed="true"] { border-color: var(--cold); color: #bfe6ff; }
-#compare[aria-pressed="true"] { background: var(--good); border-color: var(--good); color: #06291a; }
+#compare.on { background: var(--good); border-color: var(--good); color: #06291a; }
 #hint { color: var(--gold); }
 
 /* ---- The panel ---- */

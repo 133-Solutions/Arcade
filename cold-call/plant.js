@@ -37,7 +37,7 @@ const ColdCallPlant = (() => {
     condenser: { evaporating: 30, coilOut: 40, suction: 50, discharge: 210, condensing: 132, liquid: 118, box: 46, boiledAt: 0.86, bubbles: 0, tank: 0.5, frost: 0.12 },
     door: { evaporating: 28, coilOut: 38, suction: 48, discharge: 158, condensing: 104, liquid: 94, box: 45, boiledAt: 0.84, bubbles: 0, tank: 0.48, frost: 0.85 },
     leak: { evaporating: 5, coilOut: 35, suction: 55, discharge: 165, condensing: 88, liquid: 86, box: 49, boiledAt: 0.24, bubbles: 0.45, tank: 0.07, frost: 0.95 },
-    drier: { evaporating: 2, coilOut: 40, suction: 58, discharge: 170, condensing: 90, liquid: 77, afterDrier: 40, box: 50, boiledAt: 0.2, bubbles: 0.5, tank: 0.92, frost: 0.95 },
+    drier: { evaporating: 2, coilOut: 40, suction: 58, discharge: 170, condensing: 90, liquid: 77, afterDrier: 25, box: 50, boiledAt: 0.2, bubbles: 0.5, tank: 0.92, frost: 0.95 },
   };
 
   // What a technician works out from the gauges and a thermometer.
@@ -77,12 +77,12 @@ const ColdCallPlant = (() => {
     if (place < 0.43) return { temp: s.liquid, gas: name === 'leak' ? s.bubbles : 0, frost: 0 };
     if (place < 0.55) {
       const temp = s.afterDrier === undefined ? s.liquid : s.afterDrier;
-      return { temp, gas: s.bubbles, frost: 0 };
+      return { temp, gas: s.bubbles, frost: temp < 32 ? 0.4 * (1 - part(place, 0.44, 0.54)) : 0 };
     }
     if (place < STRETCH.coil[1]) {
       const k = within('coil');
       const temp = k <= s.boiledAt ? s.evaporating : mix(s.evaporating, s.coilOut, part(k, s.boiledAt, 1));
-      const gas = mix(0.2, 1, Math.min(1, k / s.boiledAt));
+      const gas = mix(Math.max(0.2, s.bubbles + 0.1), 1, Math.min(1, k / s.boiledAt)); // dropping the pressure always makes some gas
       const wet = 1 - part(k, s.boiledAt, s.boiledAt + 0.06); // no cold liquid inside, no frost outside
       return { temp, gas, frost: temp < 32 ? s.frost * wet : 0 };
     }

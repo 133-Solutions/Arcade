@@ -133,4 +133,6 @@ test('a run of mystery calls ends at the first wrong turn', () => {
   for (const stars of [3, 3, 2, 3]) progress = Progress.record(progress, 'mystery', stars);
   assert.equal(progress.run, 1);
   assert.equal(progress.bestRun, 2);
+  assert.equal(Progress.slip(progress).run, 0);
+  assert.equal(Progress.slip(progress).bestRun, 2);
 });

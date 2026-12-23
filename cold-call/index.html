@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0e1a26">
   <title>Cold Call</title>
-  <link rel="stylesheet" href="style.css?v=a2f859eaad">
+  <link rel="stylesheet" href="style.css?v=e0a2c06ab4">
 </head>
 <body>
   <main class="play" id="play">
@@ -24,7 +24,7 @@
         <span class="gauge-tube" aria-hidden="true"><i id="gauge-fill"></i></span>
         <b id="gauge-word">Too warm</b>
       </div>
-      <button class="round" id="mute" type="button" aria-label="Sound" aria-pressed="false">
+      <button class="round" id="mute" type="button" aria-label="Mute sound" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 9.5h3.5l4.5-4v13l-4.5-4H4z" fill="currentColor"/>
           <path class="waves" d="M15 9a4.5 4.5 0 0 1 0 6M17.6 6.6a8 8 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
@@ -32,17 +32,18 @@
         </svg>
       </button>
     </header>
-    <p class="say" id="say" aria-live="polite" hidden></p>
+    <p class="say" id="say" aria-hidden="true" hidden></p>
+    <p class="hear" id="hear" aria-live="polite"></p>
 
     <!-- The tools while looking for the cause. -->
     <div class="tools" id="tools" hidden>
       <button class="tool" id="hint" type="button">Hint</button>
-      <button class="tool" id="compare" type="button" aria-pressed="false">Show healthy</button>
+      <button class="tool" id="compare" type="button">Show healthy</button>
       <button class="tool" id="inside" type="button" aria-pressed="true">See inside</button>
     </div>
 
     <!-- Everything with words on it shows in this one panel. main.js fills it. -->
-    <section class="sheet" id="sheet" aria-live="polite" hidden></section>
+    <section class="sheet" id="sheet" hidden></section>
 
     <section class="sorry" id="sorry" hidden>
       <h1>Cold Call</h1>
@@ -52,13 +53,13 @@
   </main>
 
   <script src="../critical-path/three.r159.min.js"></script>
-  <script src="plant.js?v=a2f859eaad"></script>
-  <script src="calls.js?v=a2f859eaad"></script>
-  <script src="rules.js?v=a2f859eaad"></script>
-  <script src="progress.js?v=a2f859eaad"></script>
-  <script src="scene.js?v=a2f859eaad"></script>
-  <script src="sound.js?v=a2f859eaad"></script>
-  <script src="main.js?v=a2f859eaad"></script>
+  <script src="plant.js?v=e0a2c06ab4"></script>
+  <script src="calls.js?v=e0a2c06ab4"></script>
+  <script src="rules.js?v=e0a2c06ab4"></script>
+  <script src="progress.js?v=e0a2c06ab4"></script>
+  <script src="scene.js?v=e0a2c06ab4"></script>
+  <script src="sound.js?v=e0a2c06ab4"></script>
+  <script src="main.js?v=e0a2c06ab4"></script>
   <script src="../count.js" data-game="cold-call"></script>
 </body>
 </html>

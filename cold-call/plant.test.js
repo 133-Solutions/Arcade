@@ -80,6 +80,10 @@ test('bubbles show in the sight glass only when the coil is starved', () => {
   for (const name of Object.keys(Plant.STATES)) assert.equal(Plant.at(name, 0.45).gas > 0, ['leak', 'drier'].includes(name), name);
 });
 
+test('dropping the pressure at the valve never turns gas back into liquid', () => {
+  for (const name of Object.keys(Plant.STATES)) assert.ok(Plant.at(name, 0.565).gas > Plant.at(name, 0.545).gas, name);
+});
+
 test('the tank tells a leak from a blockage', () => {
   assert.ok(Plant.STATES.leak.tank < 0.2 && Plant.STATES.drier.tank > 0.8);
 });

@@ -24,7 +24,7 @@ const ColdCallScene = (() => {
     valve: [[-1.06, 2.14, -0.55], 1.6, 0.42, 0.0],
     coil: [[0.05, 2.04, -0.6], 2.9, -0.28, 0.02],
     fans: [[0.05, 2.0, -0.2], 2.6, 0.05, -0.08],
-    door: [[0.6, 0.55, 1.6], 3.3, -0.5, 0.16],
+    door: [[0.72, 0.98, 1.6], 4.1, -0.5, 0.1],
   };
   const HOME = { spot: [0, 2.03, 0], turn: -0.36, tilt: 0.12 };
 
@@ -175,7 +175,7 @@ const ColdCallScene = (() => {
       c.fillStyle = g; c.fillRect(0, 0, w, h);
     }));
     scene.fog = new THREE.Fog('#1f3240', 13, 24);
-    {
+    function lightRoom() {
       const studio = new THREE.Scene();
       const glow = (colour, power, w, h, d, x, y, z) => {
         const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(colour).multiplyScalar(power) }));
@@ -188,6 +188,9 @@ const ColdCallScene = (() => {
       scene.environment = maker.fromScene(studio, 0.03).texture;
       maker.dispose();
     }
+    lightRoom();
+    // A phone can take the graphics chip away in the background. Three.js puts most things back itself, but not these.
+    element.addEventListener('webglcontextrestored', () => { lightRoom(); renderer.shadowMap.needsUpdate = true; });
     scene.add(new THREE.HemisphereLight('#cfe6ff', '#4a4038', 0.55));
     const lamp = new THREE.DirectionalLight('#fff0da', 2.3);
     lamp.position.set(-4.5, 8.5, 6.5); lamp.target.position.set(0, 1.4, 0);
@@ -283,17 +286,17 @@ const ColdCallScene = (() => {
     rod(wire, 0.018, [DOOR.x - 0.33, 0.86, DEEP + 0.2], [DOOR.x - 0.33, 1.16, DEEP + 0.2], front);
     for (const y of [0.88, 1.14]) rod(wire, 0.014, [DOOR.x - 0.33, y, DEEP + 0.12], [DOOR.x - 0.33, y, DEEP + 0.2], front);
     for (const y of [0.35, 1.55]) box(wire, 0.08, 0.13, 0.05, DOOR.x + DOOR.w / 2 - 0.01, y, DEEP + 0.13, front);
-    // The seal. Its bottom left corner can hang loose.
+    // The seal. Its top left corner can hang loose, where warm air gets in: warm air rides high and cold air sinks.
     const seal = { good: new THREE.Group(), worn: new THREE.Group() };
     front.add(seal.good, seal.worn);
     const sealAt = (x, y) => [DOOR.x + x * (DOOR.w / 2 - 0.005), 0.03 + y * (DOOR.h - 0.05), DEEP + 0.062];
     const strip = (group, from, to) => rod(rubber, 0.019, from, to, group, 8);
-    strip(seal.good, sealAt(-1, 0), sealAt(-1, 1)); strip(seal.good, sealAt(-1, 0), sealAt(1, 0));
-    for (const g of [seal.good, seal.worn]) { strip(g, sealAt(1, 0), sealAt(1, 1)); strip(g, sealAt(-1, 1), sealAt(1, 1)); }
-    strip(seal.worn, sealAt(-1, 0.36), sealAt(-1, 1)); strip(seal.worn, sealAt(-0.1, 0), sealAt(1, 0));
-    const droop = [sealAt(-1, 0.36), [DOOR.x - 0.52, 0.52, DEEP + 0.2], [DOOR.x - 0.6, 0.26, DEEP + 0.33], [DOOR.x - 0.5, 0.05, DEEP + 0.4], [DOOR.x - 0.28, 0.035, DEEP + 0.36], [DOOR.x - 0.1, 0.03, DEEP + 0.16], sealAt(-0.1, 0)];
+    strip(seal.good, sealAt(-1, 0), sealAt(-1, 1)); strip(seal.good, sealAt(-1, 1), sealAt(1, 1));
+    for (const g of [seal.good, seal.worn]) { strip(g, sealAt(1, 0), sealAt(1, 1)); strip(g, sealAt(-1, 0), sealAt(1, 0)); }
+    strip(seal.worn, sealAt(-1, 0), sealAt(-1, 0.66)); strip(seal.worn, sealAt(-0.1, 1), sealAt(1, 1));
+    const droop = [sealAt(-1, 0.66), [DOOR.x - 0.5, 1.12, DEEP + 0.17], [DOOR.x - 0.58, 1.02, DEEP + 0.28], [DOOR.x - 0.56, 1.2, DEEP + 0.36], [DOOR.x - 0.4, 1.5, DEEP + 0.34], [DOOR.x - 0.2, 1.72, DEEP + 0.22], sealAt(-0.1, 1)];
     add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(droop.map((p) => new THREE.Vector3(...p))), 40, 0.021, 8), rubber, 0, 0, 0, seal.worn);
-    const gap = box(paint('#05080a', 1), 0.03, 0.62, 0.05, DOOR.x - DOOR.w / 2 + 0.005, 0.36, DEEP + 0.05, seal.worn, false);
+    const gap = box(paint('#05080a', 1), 0.03, 0.62, 0.05, DOOR.x - DOOR.w / 2 + 0.005, 1.54, DEEP + 0.05, seal.worn, false);
     gap.receiveShadow = false;
     const puddle = add(new THREE.ShapeGeometry(blob(0.5, 11)), new THREE.MeshStandardMaterial({ color: '#7fa9c0', roughness: 0.04, metalness: 0.3, transparent: true, opacity: 0.6 }), DOOR.x - 0.45, 0.004, DEEP + 0.52, world, false);
     puddle.rotation.x = -Math.PI / 2;
@@ -379,6 +382,7 @@ const ColdCallScene = (() => {
 
     function pipeMaterial(colour, rough, metal, bare) {
       const m = new THREE.MeshStandardMaterial({ color: colour, roughness: rough, metalness: metal, transparent: true, depthWrite: false });
+      m.customProgramCacheKey = () => `pipe ${bare}`; // or Three.js would use one program for both kinds
       m.onBeforeCompile = (s) => {
         Object.assign(s.uniforms, shared);
         s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
@@ -396,7 +400,7 @@ const ColdCallScene = (() => {
           roughnessFactor = mix(roughnessFactor, 0.95, frosted);`)
           .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1.0 - frosted;')
           .replace('#include <opaque_fragment>', `
-          float edge = 1.0 - abs(dot(normalize(vViewPosition), normal));
+          float edge = clamp(1.0 - abs(dot(normalize(vViewPosition), normal)), 0.0, 1.0);
           float glassy = ${bare ? '0.05 + 0.75 * pow(edge, 2.2)' : '0.12 + 0.7 * pow(edge, 1.8)'};
           diffuseColor.a = mix(mix(1.0, glassy, open), 1.0, frosted * 0.72);
           #include <opaque_fragment>`);
@@ -639,7 +643,7 @@ const ColdCallScene = (() => {
       return [x + Math.cos(a) * r * (1 + k * 1.6), 2.065 + Math.sin(a) * r - fall * fall * 3.2, -0.16 + smooth(out) * (1.0 + s[3] * 0.35)];
     }));
     const hot = air(70, '#ff8a4c', 0.2, 0.16, true, (k, s) => { const a = s[1] * Math.PI * 2, r = 0.38 * Math.sqrt(s[2]); return [0.72 + Math.cos(a) * r * (1 + k * 0.5), 3.36 + Math.sin(a) * r + k * k * 0.9, -0.45 - k * 0.7]; });
-    const damp = air(46, '#ffe6d2', 0.34, 0.3, false, (k, s) => [DOOR.x - 0.5 - k * (0.5 + s[1] * 1.0), 0.12 + s[2] * 0.42 + k * 0.5, DEEP + 0.32 - k * (0.8 + s[3] * 1.2)]);
+    const damp = air(46, '#ffe6d2', 0.34, 0.3, false, (k, s) => [DOOR.x - 0.5 - k * (0.5 + s[1] * 1.0), 1.45 + s[2] * 0.42 - k * k * 0.35, DEEP + 0.32 - k * (0.8 + s[3] * 1.2)]);
     const hiss = air(26, '#e9fbff', 0.05, 0.4, false, (k, s) => { const a = s[1] * Math.PI * 2; return [-1.3 + k * 0.32 * (0.6 + s[2]), 2.37 + Math.sin(a) * k * 0.09 + k * 0.03, 0.45 + Math.cos(a) * k * 0.1]; });
     const sparkle = air(80, '#fff2b8', 0.05, 0.9, true, (k, s) => { const a = s[1] * Math.PI * 2, r = 0.9 + s[2] * 1.4; return [Math.cos(a) * r, 0.6 + s[3] * 2.6 + k * 0.7, Math.sin(a) * r * 0.8 + 0.4]; });
     sparkle.set(0);
@@ -686,13 +690,14 @@ const ColdCallScene = (() => {
       dirt.value = now.dirt; lintSheet.visible = now.dirt > 0.02;
       const high = 0.05 + now.tank * 0.42;
       level.scale.y = high; level.position.set(-0.28, ROOF + 0.09 + high / 2, 0.12); surface.position.set(-0.28, ROOF + 0.09 + high + 0.001, 0.12);
-      seal.worn.visible = now.damp > 0.5; seal.good.visible = !seal.worn.visible;
+      const worn = now.damp > 0.5;
+      if (worn !== seal.worn.visible || atOnce) renderer.shadowMap.needsUpdate = true;
+      seal.worn.visible = worn; seal.good.visible = !worn;
       puddle.visible = now.damp > 0.04; puddle.scale.setScalar(0.4 + 0.6 * now.damp); damp.set(now.damp);
       stain.visible = now.leak > 0.05; oil.opacity = 0.92 * now.leak; hiss.set(now.leak);
       cold.forEach((c, i) => c.set(i === now.side ? 1 - now.stopped : 1));
       hot.set(1 - now.dirt * 0.85);
       potSkin.emissive.set('#ff2a08'); potSkin.emissiveIntensity = now.strain * 0.045;
-      renderer.shadowMap.needsUpdate = true;
     }
 
     // ---- Seeing inside ----
@@ -755,8 +760,10 @@ const ColdCallScene = (() => {
       camera.updateMatrixWorld();
       // A wall between the camera and the food steps aside.
       const eye3 = camera.position;
-      for (const s of Object.values(sides)) if (!s.never) s.group.visible = eye3.clone().normalize().dot(s.facing) < 0.3;
-      front.visible = eye3.z > -1 || Math.abs(eye3.x) > 6;
+      for (const s of Object.values(sides)) {
+        const stay = s.never ? eye3.z > -1 || Math.abs(eye3.x) > 6 : eye3.clone().normalize().dot(s.facing) < 0.3;
+        if (stay !== s.group.visible) { s.group.visible = stay; renderer.shadowMap.needsUpdate = true; }
+      }
     }
 
     // Where a part is on the screen, in page pixels, for the dots the page draws over it.

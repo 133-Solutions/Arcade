@@ -17,6 +17,8 @@
     return;
   }
 
+  const ORDER = Object.keys(PARTS);
+  const SPOT = 'This is a healthy cooler. What looks different?';
   let progress = Progress.load();
   let job = null; // the call being worked on
   let screen = 'menu';
@@ -60,7 +62,8 @@
     const title = sheet.querySelector('h1, h2');
     if (title) { title.setAttribute('tabindex', '-1'); title.focus({ preventScroll: true }); }
   }
-  function tell(words) { say.textContent = words || ''; say.hidden = !words; }
+  // `hear` never hides, so a screen reader notices when its words change.
+  function tell(words) { say.textContent = $('hear').textContent = words || ''; say.hidden = !words; }
 
   // Tells the 3D view how much of the screen the panel leaves it.
   function fit() {
@@ -94,12 +97,14 @@
       dot.classList.toggle('seen', name === 'look' && Boolean(job) && job.looked.includes(id) && !job.blamed.includes(id));
       dot.classList.toggle('wrong', name === 'look' && Boolean(job) && job.blamed.includes(id));
       dot.classList.toggle('point', name === 'look' && point === id);
+      const mark = dot.classList.contains('wrong') ? ', not the cause' : dot.classList.contains('seen') ? ', looked at' : '';
+      dot.setAttribute('aria-label', PARTS[id].name + mark);
     }
   }
 
   function compare(on) {
     healthy = on;
-    $('compare').setAttribute('aria-pressed', String(on));
+    $('compare').classList.toggle('on', on);
     $('compare').textContent = on ? 'Show problem' : 'Show healthy';
     if (job) show(on ? 'healthy' : job.call.fault, 0.45);
   }
@@ -154,6 +159,7 @@
       return;
     }
     panel(); setScreen('quiz');
+    if (!at) dotOf[ORDER[0]].focus({ preventScroll: true });
     tell(at ? `${QUIZ[at - 1].right} ${QUIZ[at].ask}` : `Three quick ones. ${QUIZ[at].ask}`);
     fit();
   }
@@ -180,17 +186,18 @@
   }
 
   function look() {
+    const from = part;
     part = null;
     panel(); setScreen('look');
-    tell(job.looked.length ? 'Which part is causing the trouble?' : 'Tap a part to look closer. Which one is causing the trouble?');
+    dotOf[from || ORDER[0]].focus({ preventScroll: true });
+    tell(healthy ? SPOT : job.looked.length ? 'Which part is causing the trouble?' : 'Tap a part to look closer. Which one is causing the trouble?');
     view.home(false); fit();
   }
 
-  const ORDER = Object.keys(PARTS);
   function lookAt(id) {
     part = id;
     if (point === id) point = null;
-    job = Rules.look(job, id);
+    if (!healthy) job = Rules.look(job, id);
     setScreen('part'); tell('');
     view.lean(id);
     const seen = healthy ? { text: PARTS[id].fine, odd: false } : Rules.see(job, id);
@@ -202,12 +209,14 @@
       row(button('‹', () => step(-1), 'quiet step', { 'aria-label': 'Previous part' }), button('See the whole cooler', look, 'quiet'), button('›', () => step(1), 'quiet step', { 'aria-label': 'Next part' })));
   }
 
+  function slip() { if (job.call.id === 'mystery') { progress = Progress.slip(progress); Progress.save(progress); } }
+
   function blame(id) {
     if (healthy) compare(false);
     const result = Rules.blame(job, id);
     job = result.job;
     if (result.right) { sound.play('right'); repair(); return; }
-    sound.play('wrong');
+    slip(); sound.play('wrong');
     setScreen('wrong');
     panel(make('p', { class: 'over bad' }, `Not the ${PARTS[id].name.toLowerCase()}`), make('h2', {}, FAULTS[job.call.fault].not[id] ? 'You\'re close' : 'That part is fine'),
       make('p', {}, result.why), button('Keep looking', look, 'go solo'));
@@ -225,7 +234,7 @@
     const result = Rules.repair(job, place);
     job = result.job;
     if (!result.right) {
-      sound.play('phone');
+      slip(); sound.play('phone');
       setScreen('callback'); view.home();
       panel(make('p', { class: 'over bad' }, 'Callback'), make('h2', {}, `${job.call.who} is on the phone again`), make('p', {}, result.then),
         button('Try another repair', repair, 'go solo'));
@@ -289,10 +298,10 @@
 
   function see(inside) { $('inside').setAttribute('aria-pressed', String(inside)); view.see(inside); }
   $('hint').addEventListener('click', () => { sound.unlock(); hint(); });
-  $('compare').addEventListener('click', () => { sound.unlock(); sound.play('tap'); compare(!healthy); tell(healthy ? 'This is a healthy cooler. What looks different?' : 'Which part is causing the trouble?'); });
+  $('compare').addEventListener('click', () => { sound.unlock(); sound.play('tap'); compare(!healthy); tell(healthy ? SPOT : 'Which part is causing the trouble?'); });
   $('inside').addEventListener('click', () => { sound.unlock(); sound.play('tap'); see($('inside').getAttribute('aria-pressed') !== 'true'); });
   $('leave').addEventListener('click', menu);
-  function showMute() { $('mute').setAttribute('aria-pressed', String(sound.isMuted())); $('mute').setAttribute('aria-label', sound.isMuted() ? 'Turn sound on' : 'Turn sound off'); }
+  function showMute() { $('mute').setAttribute('aria-pressed', String(sound.isMuted())); }
   $('mute').addEventListener('click', () => { sound.unlock(); sound.setMuted(!sound.isMuted()); showMute(); });
   showMute();
 
