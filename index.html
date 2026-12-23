@@ -2,9 +2,18 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Arcade</title>
+  <meta name="theme-color" content="#07041a">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="room/room.css">
+  <script>
+    // Keep the plain list out of sight while the 3D room gets ready, unless the list is what was asked for.
+    // If any part of the room doesn't arrive, the list comes back.
+    try { if (window.WebGL2RenderingContext && localStorage.getItem('arcade.view') !== 'list') document.documentElement.classList.add('room-soon'); } catch (error) { /* storage is off: show the list first */ }
+    window.addEventListener('error', () => document.documentElement.classList.remove('room-soon'), true);
+    setTimeout(() => document.documentElement.classList.remove('room-soon'), 10000);
+  </script>
 </head>
 <body>
   <main class="arcade">
@@ -68,5 +77,14 @@
   </main>
   <script src="plays.js"></script>
   <script src="home.js"></script>
+  <script src="room/layout.js"></script>
+  <script src="room/rail.js"></script>
+  <script src="room/games.js"></script>
+  <script src="room/build.js"></script>
+  <script src="room/paint.js"></script>
+  <script src="room/shaders.js"></script>
+  <script src="room/draw.js"></script>
+  <script src="room/controls.js"></script>
+  <script src="room/main.js"></script>
 </body>
 </html>
