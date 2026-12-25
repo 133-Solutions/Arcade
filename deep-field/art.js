@@ -1,8 +1,8 @@
-// The tables' fixed artwork. Everything that never moves is painted here three times over, in
+// The table's fixed artwork. Everything that never moves is painted here three times over, in
 // colour, in heights and in gloss, and light.js turns the three into one lit picture with depth:
 // rails that catch the lamp, domed posts, raised plastics, shadows under everything.
-// What is painted where comes from the table (tables.js) and its look (themes.js); this file
-// holds the tools and the parts every table has. There are no picture files.
+// What is painted where comes from the board (board.js) and its look (look.js); this file holds
+// the tools and puts the parts together. There are no picture files.
 
 const DeepFieldArt = (() => {
   const TAU = Math.PI * 2;
@@ -103,30 +103,45 @@ const DeepFieldArt = (() => {
 
   function lamps(rules) {
     const table = rules.table;
-    const tones = theme(rules).tones;
+    const tones = look.tones;
     const spec = table.lamps;
-    const rankArc = { x: 187, y: 655, r: 78 };
-    const arrow = (place, colour) => ({ x: place.x, y: place.y, angle: turned(place.angle), size: 7.5, colour });
+    const arrow = (place, colour, size = 7.5) => ({ x: place.x, y: place.y, angle: turned(place.angle - 90), size, colour });
+    const ahead = (hole, far) => ({ x: hole.x + hole.facing.x * far, y: hole.y + hole.facing.y * far, angle: (Math.atan2(-hole.facing.y, -hole.facing.x) * 180) / Math.PI + 90 });
+    const hole = (id) => table.holes.find((each) => each.id === id);
+    const bankTone = { meteors: tones.warm, orders: tones.go, survey: tones.go, flares: tones.accent, relays: tones.cool, anchors: tones.warm };
     return {
-      rankArc,
-      missions: rules.missions.map((mission, i) => {
-        const a = turned(spec.missions.from + ((spec.missions.to - spec.missions.from) * i) / (rules.missions.length - 1));
-        return { x: spec.missions.x + spec.missions.r * Math.cos(a), y: spec.missions.y + spec.missions.r * Math.sin(a), r: 4.8, colour: tones.warm };
+      rankArc: spec.rankArc,
+      // The chart: twelve lights round a dial, lit clockwise from the top.
+      chart: Array.from({ length: rules.chartSize }, (unused, i) => {
+        const a = turned(-90 + (360 * i) / rules.chartSize);
+        return { x: spec.ring.x + spec.ring.r * Math.cos(a), y: spec.ring.y + spec.ring.r * Math.sin(a), r: 4.6, colour: tones.warm };
       }),
+      hub: { x: spec.ring.x, y: spec.ring.y, r: 7, colour: tones.cool },
       ranks: rules.ranks.map((rank, i) => {
         const a = turned(205 + (130 * i) / (rules.ranks.length - 1));
-        return { x: rankArc.x + rankArc.r * Math.cos(a), y: rankArc.y + rankArc.r * Math.sin(a), r: 4.6, colour: tones.warm };
+        return { x: spec.rankArc.x + spec.rankArc.r * Math.cos(a), y: spec.rankArc.y + spec.rankArc.r * Math.sin(a), r: 4.4, colour: tones.warm };
       }),
-      multipliers: [2, 3, 4, 5].map((times, i) => ({ times, x: 160 + i * 18, y: 612, r: 4.6, colour: tones.cool })),
-      lanes: table.lanes.map((lane) => ({ x: lane.x, y: 84, r: 5.6, colour: tones.cool })),
-      drops: table.drops.map((drop) => ({ x: drop.x + drop.nx * 12, y: drop.y + drop.ny * 12, r: 3.8, colour: tones.warm })),
-      standups: table.standups.map((each) => ({ x: each.x + each.nx * 13, y: each.y + each.ny * 13, r: 3.6, colour: tones.go })),
-      save: { x: 187, y: 692, r: 6.2, colour: tones.cool },
-      kickback: { x: 20, y: 612, r: 5.2, colour: tones.go },
-      extra: { x: spec.extra.x, y: spec.extra.y, r: 4.2, colour: tones.accent },
-      cup: arrow(spec.cupArrow, tones.cool),
-      loop: arrow(spec.loopArrow, tones.cool),
-      ramp: arrow(spec.rampArrow, tones.warm),
+      field: rules.field.slice(1).map((times, i) => ({ times, x: 160 + i * 18, y: 612, r: 4.6, colour: tones.cool })),
+      lanes: table.lanes.map((lane) => ({ x: lane.x, y: 84, r: 5.6, colour: tones.cool, letter: lane.letter })),
+      targets: table.targets.map((each) => {
+        const far = each.kind === 'drop' ? 12 : 11;
+        return { x: each.x + each.nx * far, y: each.y + each.ny * far, r: each.kind === 'drop' ? 3.8 : 3.4, colour: bankTone[each.bank] };
+      }),
+      cells: table.cells.map((cell) => ({ x: cell.x, y: cell.y, r: 4, colour: tones.go })),
+      stars: table.stars.map((each) => ({ x: each.x, y: each.y, r: 5.2, colour: tones.warm })),
+      ladder: rules.ladder.map((name, i) => ({ x: spec.ladder.x + (i - (rules.ladder.length - 1) / 2) * spec.ladder.gap, y: spec.ladder.y, r: 3.6, colour: tones.cool })),
+      gates: ['gateA', 'gateB', 'gateC'].map((id) => {
+        const place = spec[id];
+        return { id, x: place.x, y: place.y, r: 4.2, colour: tones.go };
+      }),
+      save: { x: spec.save.x, y: spec.save.y, r: 6.2, colour: tones.cool },
+      keystone: { x: spec.keystone.x, y: spec.keystone.y, r: 3.6, colour: tones.warm },
+      kickbacks: [{ side: 'left', x: spec.kickLeft.x, y: spec.kickLeft.y, r: 5, colour: tones.go }, { side: 'right', x: spec.kickRight.x, y: spec.kickRight.y, r: 5, colour: tones.go }],
+      extra: { x: spec.extra.x, y: spec.extra.y, r: 4.6, colour: tones.accent },
+      observatory: arrow(spec.cupArrow, tones.cool),
+      ramp: arrow(spec.rampArrow, tones.warm, 8.5),
+      loops: [arrow(spec.loopLeftArrow, tones.cool), arrow(spec.loopRightArrow, tones.warm)],
+      gateArrows: [arrow(ahead(hole('gateA'), 58), tones.go, 6.5), arrow(ahead(hole('gateB'), 58), tones.go, 6.5)],
     };
   }
 
@@ -331,37 +346,6 @@ const DeepFieldArt = (() => {
     c.lineCap = 'round';
     c.lineJoin = 'round';
 
-    // The mission dial: rings and ticks printed round the mission lamps.
-    const ring = table.lamps.missions;
-    c.save();
-    const dial = c.createRadialGradient(ring.x, ring.y, ring.r - 34, ring.x, ring.y, ring.r + 18);
-    dial.addColorStop(0, rgba(look.ink, 0));
-    dial.addColorStop(0.55, rgba(look.ink, 0.5));
-    dial.addColorStop(1, rgba(look.ink, 0));
-    c.fillStyle = dial;
-    c.beginPath();
-    c.arc(ring.x, ring.y, ring.r + 18, 0.05 * Math.PI, 0.95 * Math.PI);
-    c.arc(ring.x, ring.y, ring.r - 34, 0.95 * Math.PI, 0.05 * Math.PI, true);
-    c.closePath();
-    c.fill();
-    c.strokeStyle = rgba(look.trim, 0.75);
-    c.lineWidth = 0.9;
-    for (const radius of [ring.r - 11, ring.r + 12]) {
-      c.beginPath();
-      c.arc(ring.x, ring.y, radius, 0.1 * Math.PI, 0.9 * Math.PI);
-      c.stroke();
-    }
-    c.lineWidth = 0.6;
-    for (let i = 0; i <= 48; i += 1) {
-      const angle = (0.1 + (0.8 * i) / 48) * Math.PI;
-      const inner = ring.r + (i % 6 === 0 ? 6 : 9.5);
-      c.beginPath();
-      c.moveTo(ring.x + inner * Math.cos(angle), ring.y + inner * Math.sin(angle));
-      c.lineTo(ring.x + (ring.r + 12) * Math.cos(angle), ring.y + (ring.r + 12) * Math.sin(angle));
-      c.stroke();
-    }
-    c.restore();
-
     // The rank dial across the foot of the table.
     const arc = where.rankArc;
     c.save();
@@ -380,7 +364,6 @@ const DeepFieldArt = (() => {
     }
     c.restore();
     letters(c, 'RANK', arc.x, arc.y - arc.r + 19, 7, look.text.warm);
-    letters(c, 'BONUS', 187, 627, 5.6, look.text.cool);
 
     // The lanes at the top: a pale wash behind each, fading out upward.
     for (const lane of table.lanes) {
@@ -557,19 +540,26 @@ const DeepFieldArt = (() => {
     a.restore();
 
     // Inserts.
-    for (const group of ['missions', 'ranks', 'multipliers', 'lanes', 'drops', 'standups']) {
+    for (const group of ['chart', 'ranks', 'field', 'lanes', 'targets', 'cells', 'ladder', 'gates', 'kickbacks']) {
       for (const lamp of where[group]) insert(paper, lamp);
     }
-    for (const lamp of [where.save, where.kickback, where.extra]) insert(paper, lamp);
-    for (const place of [where.cup, where.loop, where.ramp]) arrowInsert(paper, place);
-    a.font = `800 4.4px ${FONT}`;
+    for (const lamp of [where.hub, where.save, where.extra, where.keystone]) insert(paper, lamp);
+    for (const place of [where.observatory, where.ramp, ...where.loops, ...where.gateArrows]) arrowInsert(paper, place);
+    a.font = `800 4.2px ${FONT}`;
     a.textAlign = 'center';
     a.textBaseline = 'middle';
     a.fillStyle = rgba(look.text.cool, 0.9);
-    for (const lamp of where.multipliers) a.fillText(`${lamp.times}x`, lamp.x, lamp.y + 0.3);
+    for (const lamp of where.field) a.fillText(`${lamp.times}x`, lamp.x, lamp.y + 0.3);
+    a.font = `800 6px ${FONT}`;
+    for (const lamp of where.lanes) a.fillText(lamp.letter, lamp.x, lamp.y + 0.4);
+    // The star buttons: a gold star set in a ring.
+    for (const lamp of where.stars) {
+      insert(paper, lamp);
+      star(a, lamp.x, lamp.y, lamp.r * 0.85, rgba(look.tones.warm, 0.9), 0.7);
+    }
 
     // The slots the drop targets go down into.
-    for (const drop of table.drops) {
+    for (const drop of table.targets.filter((each) => each.kind === 'drop')) {
       a.strokeStyle = '#02030a';
       a.lineWidth = 4.2;
       a.beginPath();
@@ -587,31 +577,33 @@ const DeepFieldArt = (() => {
       h.restore();
     }
 
-    // The cup: a hole in the board.
-    const saucer = table.saucer;
-    const hole = a.createRadialGradient(saucer.x, saucer.y + 1, 1, saucer.x, saucer.y, 12);
-    hole.addColorStop(0, '#000000');
-    hole.addColorStop(0.8, '#070a18');
-    hole.addColorStop(1, '#232b48');
-    a.fillStyle = hole;
-    a.beginPath();
-    a.arc(saucer.x, saucer.y, 11.5, 0, TAU);
-    a.fill();
-    h.save();
-    h.globalCompositeOperation = 'source-over';
-    const pit = h.createRadialGradient(saucer.x, saucer.y, 3, saucer.x, saucer.y, 11.5);
-    pit.addColorStop(0, level(-5));
-    pit.addColorStop(0.8, level(-4));
-    pit.addColorStop(1, level(0));
-    h.fillStyle = pit;
-    h.beginPath();
-    h.arc(saucer.x, saucer.y, 11.5, 0, TAU);
-    h.fill();
-    h.restore();
-
+    // The holes in the board: the observatory's, the three gates', and the socket the keystone
+    // rises out of.
+    const pits = [...table.holes.map((each) => ({ x: each.x, y: each.y, r: each.id === 'observatory' ? 13 : 11.5 })), { x: table.keystone.x, y: table.keystone.y, r: table.keystone.r }];
+    for (const pit of pits) {
+      const dark = a.createRadialGradient(pit.x, pit.y + 1, 1, pit.x, pit.y, pit.r + 0.5);
+      dark.addColorStop(0, '#000000');
+      dark.addColorStop(0.8, '#070a18');
+      dark.addColorStop(1, '#232b48');
+      a.fillStyle = dark;
+      a.beginPath();
+      a.arc(pit.x, pit.y, pit.r, 0, TAU);
+      a.fill();
+      h.save();
+      h.globalCompositeOperation = 'source-over';
+      const sink = h.createRadialGradient(pit.x, pit.y, pit.r * 0.25, pit.x, pit.y, pit.r);
+      sink.addColorStop(0, level(-5));
+      sink.addColorStop(0.8, level(-4));
+      sink.addColorStop(1, level(0));
+      h.fillStyle = sink;
+      h.beginPath();
+      h.arc(pit.x, pit.y, pit.r, 0, TAU);
+      h.fill();
+      h.restore();
+    }
     // The ramp's plate: a sheet of plastic climbing from the board into the ramp.
     const at = table.rampAt;
-    const plate = [at(0, -18), at(50, -13), at(50, 13), at(20, 16.5)];
+    const plate = [at(0, -19), at(50, -15), at(50, 13), at(0, 13)];
     a.save();
     trace(a, plate, true);
     const amber = a.createLinearGradient(...at(0, 0), ...at(50, 0));
@@ -708,13 +700,14 @@ const DeepFieldArt = (() => {
     }
 
     // The standing targets: small white blocks with a coloured face.
-    for (const each of table.standups) {
+    for (const each of table.targets) {
+      if (each.kind === 'drop') continue;
       const back = 4.5;
       const block = [[each.ax, each.ay], [each.bx, each.by], [each.bx - each.nx * back, each.by - each.ny * back], [each.ax - each.nx * back, each.ay - each.ny * back]];
       trace(a, block, true);
       a.fillStyle = '#f4f7fb';
       a.fill();
-      a.strokeStyle = look.tones.go;
+      a.strokeStyle = where.targets[each.index].colour;
       a.lineWidth = 1.5;
       a.beginPath();
       a.moveTo(each.ax, each.ay);
@@ -728,11 +721,11 @@ const DeepFieldArt = (() => {
       g.fill();
     }
 
-    for (const post of table.posts) look.post(paper, post);
-    for (const bumper of table.bumpers) paintBumper(paper, bumper, look);
+    look.post(paper, table.moon);
+    table.bumpers.forEach((bumper, i) => paintBumper(paper, bumper, i === 3 ? Object.assign({}, look, { bumper: look.beacon }) : look));
 
     // Rubber posts at the tops of the lane dividers and the corners of the slingshots.
-    const posts = [[34, 548], [340, 548], ...table.slings.flatMap((sling) => [sling.top, sling.toe, sling.back])];
+    const posts = [[34, 552], [340, 552], ...table.slings.flatMap((sling) => [sling.top, sling.toe, sling.back])];
     for (const [x, y] of posts) {
       a.fillStyle = '#f7f3e6';
       a.beginPath();
@@ -744,8 +737,8 @@ const DeepFieldArt = (() => {
       a.fill();
       dome(paper, x, y, 4, { from: 4, height: 9, gloss: 0.5 });
     }
-    // The axle posts of the spinner.
-    for (const [x, y] of [[table.spinner.ax, table.spinner.ay], [table.spinner.bx, table.spinner.by]]) {
+    // The axle posts of the spinners.
+    for (const [x, y] of table.spinners.flatMap((each) => [[each.ax, each.ay], [each.bx, each.by]])) {
       a.fillStyle = '#c9d2de';
       a.beginPath();
       a.arc(x, y, 2.2, 0, TAU);
@@ -762,8 +755,8 @@ const DeepFieldArt = (() => {
       c.lineJoin = 'round';
     }
     const panels = [
-      { points: [[0, 800], [0, 744], [112, 752], [158, 778], [158, 800]], word: look.apron.words[0], at: 70 },
-      { points: [[table.laneX - 3, 800], [table.laneX - 3, 744], [262, 752], [216, 778], [216, 800]], word: look.apron.words[1], at: 296 },
+      { points: [[0, 800], [0, 744], [108, 752], [156, 780], [156, 800]], word: look.apron.words[0], at: 70 },
+      { points: [[table.laneX - 3, 800], [table.laneX - 3, 744], [266, 752], [218, 780], [218, 800]], word: look.apron.words[1], at: 296 },
     ];
     for (const panel of panels) {
       trace(a, panel.points, true);
@@ -860,7 +853,6 @@ const DeepFieldArt = (() => {
     const high = wide * 2;
     const k = wide / table.width;
     const where = lamps(rules);
-    const look = theme(rules);
     const sheet = () => {
       const canvas = makeCanvas(wide, high);
       const context = canvas.getContext('2d');
@@ -905,13 +897,10 @@ const DeepFieldArt = (() => {
   }
 
   const tools = { TAU, FONT, rgba, dice, clouds, smooth, trace, star, letters, ridge, dome, slab, level, shine, wash };
-  const Themes = (typeof DeepFieldThemes !== 'undefined' ? DeepFieldThemes : require('./themes.js')).make(tools);
-  // How a table looks: its colours and its paintings.
-  function theme(rules) {
-    return Themes[rules.id];
-  }
+  // How the table looks: its colours and its paintings.
+  const look = (typeof DeepFieldLook !== 'undefined' ? DeepFieldLook : require('./look.js')).make(tools);
 
-  return { bake, lamps, theme, clouds, level };
+  return { bake, lamps, look, clouds, level };
 })();
 
 if (typeof module !== 'undefined') {
