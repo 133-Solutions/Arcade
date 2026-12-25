@@ -1,13 +1,13 @@
 // Deep Field's page: it sizes the table to the screen, runs the game clock, passes the
 // controls to the rules, and turns what the rules say happened into sounds, sparks and the
-// words on the display. It also keeps which table is being played. The tables are in
-// tables.js and their rules in rules.js; nothing here decides what scores.
+// words on the display. The board is in board.js and its rules in rules.js; nothing here
+// decides what scores.
 
 (() => {
-  const Tables = DeepFieldTables;
-  const TABLE_KEY = 'deepfield.table';
-  // Each table keeps its own best. Deep Field's is under the name it had before there were others.
-  const bestKey = (id) => (id === 'deep-field' ? 'deepfield.best' : `deepfield.best.${id}`);
+  const Rules = DeepFieldRules;
+  // The best score on this board. Scores from the boards before it were on another scale, so
+  // they are kept under their own name and left alone.
+  const BEST_KEY = 'deepfield.best.2';
   const NEWS_TIME = 2.3; // seconds a piece of news stays on the display's bottom line
 
   const $ = (id) => document.getElementById(id);
@@ -19,14 +19,7 @@
     ball: $('hud-ball'), rank: $('hud-rank'), bonus: $('hud-bonus'), score: $('hud-score'), line: $('hud-line'),
   };
 
-  let Rules = Tables.list[0]; // the table being played
-  try {
-    const kept = window.localStorage.getItem(TABLE_KEY);
-    if (kept && Tables.byId[kept]) Rules = Tables.byId[kept];
-  } catch (error) {
-    // Nothing kept: start on the first table.
-  }
-  let view = DeepFieldDraw.create($('game'), Rules);
+  const view = DeepFieldDraw.create($('game'), Rules);
   const sound = DeepFieldSound.create();
 
   let game = Rules.createGame({ seed: 1 });
@@ -44,7 +37,7 @@
 
   function readBest() {
     try {
-      const kept = JSON.parse(window.localStorage.getItem(bestKey(Rules.id)));
+      const kept = JSON.parse(window.localStorage.getItem(BEST_KEY));
       if (kept && Number.isFinite(kept.score) && Number.isInteger(kept.rank)) {
         return { score: Math.max(0, kept.score), rank: Math.max(0, Math.min(Rules.ranks.length - 1, kept.rank)) };
       }
@@ -100,15 +93,14 @@
       return count.lost ? 'Bonus lost' : `Bonus ${count.units} x ${count.multiplier} = ${number(count.total)}`;
     }
     if (game.phase === 'ready') {
+      // The hint for the launch takes turns with the hint for the skill shot.
+      if (game.skill.open && Math.floor(game.phaseTime / 2.5) % 2 === 1) {
+        return game.skill.lane === 2 ? 'Skill shot: pull all the way back' : 'Skill shot: pull just under half way';
+      }
       return play.classList.contains('keys') ? 'Hold Space, then let go to launch' : 'Hold the right side, then let go';
     }
-    const report = Rules.report(game);
-    if (report.mission) {
-      const step = report.mission.steps.find((each) => each.count < each.need) || report.mission.steps[0];
-      return `${report.mission.name}: ${step.label} ${step.count}/${step.need}`;
-    }
-    if (game.cupOpen) return `${Rules.words.shootCup}: ${report.nextMission}`;
-    return Rules.words.openCup;
+    if (game.skill.open && game.balls.some((ball) => ball.inLane)) return 'Skill shot: drop it in the flashing lane';
+    return Rules.report(game).line;
   }
 
   function showBanner(text, sub) {
@@ -121,14 +113,14 @@
 
   function updateSides() {
     const report = Rules.report(game);
-    const key = JSON.stringify([report.mission, report.nextMission, game.rank, game.stars, game.cupOpen, best]);
+    const key = JSON.stringify([report.mission, report.offer, report.power, game.rank, game.chart, best]);
     if (shown.sides === key) return;
     shown.sides = key;
     const mission = report.mission;
-    $('side-mission').textContent = mission ? mission.name : report.nextMission;
+    $('side-mission').textContent = mission ? mission.name : report.offer.name;
     $('side-brief').textContent = mission
-      ? mission.brief
-      : game.cupOpen ? `Ready. ${Rules.words.shootCup} to begin.` : `Next. ${Rules.words.openCup}.`;
+      ? `${mission.brief}. Power ${report.power} of ${Rules.table.cells.length}.`
+      : `${report.offer.brief}. Shoot the moon ramp to begin, or hit the Orders targets to choose another.`;
     const steps = $('side-steps');
     steps.textContent = '';
     for (const step of mission ? mission.steps : []) {
@@ -148,9 +140,9 @@
       item.className = i === game.rank ? 'now' : i < game.rank ? 'held' : '';
       const label = document.createElement('span');
       label.textContent = name;
-      const stars = document.createElement('span');
-      stars.textContent = i === game.rank + 1 ? `${report.starsToNext} to go` : i <= game.rank ? '★' : '';
-      item.append(label, stars);
+      const lights = document.createElement('span');
+      lights.textContent = i === game.rank + 1 ? `${report.chartSize - report.chart} lights to go` : i <= game.rank ? '★' : '';
+      item.append(label, lights);
       ranks.append(item);
     });
     $('side-best').textContent = number(best.score);
@@ -161,7 +153,7 @@
     put('score', hud.score, number(game.score));
     put('ball', hud.ball, game.phase === 'over' ? 'Game over' : `Ball ${Math.min(game.ball, Rules.ballsPerGame)}${game.extraBalls > 0 ? ' +' + game.extraBalls : ''}`);
     put('rank', hud.rank, Rules.ranks[game.rank]);
-    put('bonus', hud.bonus, `Bonus x${game.multiplier}`);
+    put('bonus', hud.bonus, game.mission ? `Power ${game.cells.filter(Boolean).length}` : `Bonus x${game.bonusX}`);
     if (newsLeft > 0) newsLeft -= dt;
     if (bannerLeft > 0) bannerLeft -= dt;
     if (bannerLeft <= 0 && banners.length > 0) {
@@ -207,7 +199,7 @@
     if (game.score <= best.score && game.rank <= best.rank) return;
     best = { score: Math.max(best.score, game.score), rank: Math.max(best.rank, game.rank) };
     try {
-      window.localStorage.setItem(bestKey(Rules.id), JSON.stringify(best));
+      window.localStorage.setItem(BEST_KEY, JSON.stringify(best));
     } catch (error) {
       // Storage is switched off: the best lasts until the page closes.
     }
@@ -219,7 +211,6 @@
     const over = kind === 'over';
     $('card-title').textContent = kind === 'paused' ? 'Paused' : over ? 'Game over' : Rules.name;
     $('card-lead').hidden = kind !== 'start';
-    $('pick').hidden = kind === 'paused'; // the table can be changed between games, not during one
     $('card-score').hidden = !over;
     $('card-how').hidden = over;
     $('card-points').textContent = number(game.score);
@@ -230,65 +221,10 @@
     $('go').focus({ preventScroll: true });
   }
 
-  // ---- Choosing a table -------------------------------------------------------------------
-
-  // Puts the table's own words on the page: its name, what it is about and what to shoot.
-  function showTable() {
-    $('game').setAttribute('aria-label', `${Rules.name} pinball table`);
-    $('card-lead').textContent = Rules.lead;
-    $('card-mission').textContent = `${Rules.words.shootCup} to start one`;
-    const notes = $('side-notes');
-    notes.textContent = '';
-    for (const note of Rules.notes) {
-      const item = document.createElement('li');
-      item.textContent = note;
-      notes.append(item);
-    }
-    for (const button of $('pick').querySelectorAll('button')) {
-      button.setAttribute('aria-pressed', button.dataset.table === Rules.id ? 'true' : 'false');
-    }
-  }
-
-  function chooseTable(id) {
-    if (!Tables.byId[id] || id === Rules.id || (started && game.phase !== 'over')) return;
-    Rules = Tables.byId[id];
-    try {
-      window.localStorage.setItem(TABLE_KEY, id);
-    } catch (error) {
-      // Storage is switched off: the choice lasts until the page closes.
-    }
-    view = DeepFieldDraw.create($('game'), Rules);
-    fitted = '';
-    layout();
-    game = Rules.createGame({ seed: 1 });
-    game.events.length = 0;
-    started = false;
-    overShown = false;
-    news = [];
-    newsLeft = 0;
-    banners = [];
-    bannerLeft = 0;
-    shown = {};
-    best = readBest();
-    showTable();
-    showCard('start');
-  }
-
-  for (const each of Tables.list) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'pick-table';
-    button.dataset.table = each.id;
-    button.textContent = each.name;
-    button.addEventListener('click', () => {
-      sound.unlock();
-      chooseTable(each.id);
-    });
-    $('pick').append(button);
-  }
-
   function newGame() {
-    game = Rules.createGame({ seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) | 0 });
+    const seed = (Date.now() ^ Math.floor(Math.random() * 1e9)) | 0;
+    game = Rules.createGame({ seed });
+    trial.seeds.push(seed);
     game.events.length = 0;
     started = true;
     paused = false;
@@ -363,6 +299,56 @@
     if (document.hidden) setPaused(true);
   });
 
+  // ---- The test player ------------------------------------------------------------------
+  // With ?robot in the address a player with a person's limits plays the table, one game after
+  // another, and a line at the foot of the page says how it is doing and how smoothly the page
+  // is drawing. `?robot=0.25` sets how late it sees the ball, in seconds, and `&speed=4` plays
+  // that many times faster than life. It is for trying the table out, not for playing.
+  const asked = new URLSearchParams(window.location.search);
+  let robot = null;
+  const trial = { speed: Math.max(1, Math.min(16, Number(asked.get('speed')) || 1)), games: [], seeds: [], robotSeed: 0, frames: 0, slow: 0, since: 0, ballStart: 0, ballTimes: [], clock: 0, drains: { middle: 0, side: 0 }, done: {} };
+  if (asked.has('robot')) {
+    const script = document.createElement('script');
+    script.src = 'robot.js?v=6';
+    script.addEventListener('load', () => {
+      trial.robotSeed = Number(asked.get('seed')) || (Date.now() & 0xffff);
+      robot = DeepFieldRobot.make(Rules, { lag: Number(asked.get('robot')) || 0.2, aim: asked.has('aim'), seed: trial.robotSeed });
+      const line = document.createElement('p');
+      line.id = 'robot';
+      line.className = 'robot';
+      play.append(line);
+      newGame();
+    });
+    document.head.append(script);
+  }
+
+  function trialNote(events) {
+    for (const event of events) {
+      if (event.type === 'launch' && !event.auto && !trial.ballStart) trial.ballStart = trial.clock;
+      if (event.type === 'ballOver' && trial.ballStart) {
+        trial.ballTimes.push(trial.clock - trial.ballStart);
+        trial.ballStart = 0;
+      }
+      if (event.type === 'drain') trial.drains[event.x > 120 && event.x < 254 ? 'middle' : 'side'] += 1;
+      if (['missionStart', 'missionDone', 'rankUp', 'rampDone', 'loop', 'gate', 'discovery', 'lanesDone', 'bumper', 'kickback', 'saved'].includes(event.type)) trial.done[event.type] = (trial.done[event.type] || 0) + 1;
+    }
+  }
+
+  function trialReport(dt) {
+    trial.frames += 1;
+    trial.since += dt;
+    if (dt > 0.034) trial.slow += 1;
+    if (dt < 0.004) trial.empty = (trial.empty || 0) + 1; // frames the browser gave no time to
+    if (trial.frames % 30 !== 0) return;
+    const times = trial.ballTimes.slice().sort((a, b) => a - b);
+    const middle = times.length ? Math.round(times[Math.floor(times.length / 2)]) : 0;
+    const did = Object.entries(trial.done).map(([name, count]) => `${name} ${count}`).join(', ');
+    document.getElementById('robot').textContent = `robot: games ${trial.games.length}, now ${number(game.score)} ${Rules.ranks[game.rank]} ball ${game.ball}, `
+      + `finished ${trial.games.map((each) => `${number(each.score)}/${each.rank}`).join(' ')}, balls ${times.length} median ${middle}s, `
+      + `(${trial.ballTimes.map((each) => Math.round(each)).join(' ')}), drains middle ${trial.drains.middle} side ${trial.drains.side}, ${did}, seeds ${trial.robotSeed}: ${trial.seeds.join(' ')}, `
+      + `fps ${Math.round(trial.frames / Math.max(0.001, trial.since))}, slow frames ${trial.slow} and empty frames ${trial.empty || 0} of ${trial.frames}, plain ${view.lean() ? 'yes' : 'no'}`;
+  }
+
   // ---- The clock ------------------------------------------------------------------------
 
   function frame(now) {
@@ -372,15 +358,28 @@
     // A fault in one frame must never freeze the table: skip the frame and carry on.
     try {
       if (live()) {
-        Rules.step(game, dt);
-        hear(game.events);
-        game.events.length = 0;
+        for (let turn = 0; turn < (robot ? trial.speed : 1); turn += 1) {
+          if (robot) {
+            robot.play(game, dt);
+            trial.clock += dt;
+          }
+          Rules.step(game, dt);
+          if (robot) trialNote(game.events);
+          hear(game.events);
+          game.events.length = 0;
+        }
       } else if (started && game.phase === 'over' && !overShown) {
         overShown = true;
-        keepBest();
-        sound.stopHum();
-        window.setTimeout(() => showCard('over'), 900);
+        if (robot) {
+          trial.games.push({ score: game.score, rank: game.rank });
+          window.setTimeout(newGame, 1500);
+        } else {
+          keepBest();
+          sound.stopHum();
+          window.setTimeout(() => showCard('over'), 900);
+        }
       }
+      if (robot) trialReport(dt);
       const idle = !started || game.phase === 'over';
       view.draw(game, paused ? 0 : dt, idle);
       updateDisplay(dt);
@@ -396,7 +395,6 @@
   if (window.ResizeObserver) new window.ResizeObserver(layout).observe(play);
   for (const wait of [200, 800, 2000]) window.setTimeout(layout, wait);
   layout();
-  showTable();
   showCard('start');
   window.requestAnimationFrame((now) => {
     lastFrame = now;

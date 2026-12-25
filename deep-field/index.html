@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#07060a">
   <title>Deep Field</title>
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <div class="play" id="play">
@@ -13,7 +13,7 @@
     <aside class="side" id="side-left">
       <section class="panel">
         <h2>Mission</h2>
-        <p class="panel-name" id="side-mission">First Light</p>
+        <p class="panel-name" id="side-mission">Wake the Pulsars</p>
         <p class="panel-note" id="side-brief"></p>
         <ul class="steps" id="side-steps"></ul>
       </section>
@@ -68,13 +68,12 @@
           <!-- The card over the table before a game, when paused and after the last ball. -->
           <div class="card" id="card">
             <h1 id="card-title">Deep Field</h1>
-            <p class="card-lead" id="card-lead">Pinball at the edge of the sky. Finish missions to rise from Stargazer to Luminary.</p>
+            <p class="card-lead" id="card-lead">Pinball at the edge of the sky. Take missions, fill the chart and rise from Stargazer to Luminary.</p>
             <dl class="card-score" id="card-score" hidden>
               <div><dt>Score</dt><dd id="card-points">0</dd></div>
               <div><dt>Rank</dt><dd id="card-rank">Stargazer</dd></div>
               <div><dt>Best</dt><dd id="card-best">0</dd></div>
             </dl>
-            <div class="pick" id="pick" role="group" aria-label="Table"></div>
             <ul class="card-how" id="card-how">
               <li class="for-touch"><b>Flippers</b> Press the left or right side of the screen</li>
               <li class="for-touch"><b>Launch</b> Hold the right side, then let go</li>
@@ -82,7 +81,7 @@
               <li class="for-keys"><b>Flippers</b> Z and / or the left and right arrows</li>
               <li class="for-keys"><b>Launch</b> Hold Space, then let go</li>
               <li class="for-keys"><b>Shove the table</b> X, . and the up arrow</li>
-              <li><b>Missions</b> <span id="card-mission">Shoot the observatory to start one</span></li>
+              <li><b>Missions</b> Shoot the moon ramp to start one. The Orders targets choose which</li>
             </ul>
             <button class="go" id="go" type="button">Play</button>
           </div>
@@ -109,23 +108,27 @@
       <section class="panel">
         <h2>On the table</h2>
         <ul class="notes" id="side-notes">
+          <li>The moon ramp starts the mission on offer and refills its power.</li>
+          <li>The three Orders targets choose the mission. Light all three for the special.</li>
+          <li>Finished missions light the chart. A full chart is a promotion.</li>
           <li>Knock down the three meteors to open the observatory.</li>
-          <li>Light all three zenith lanes to raise the bonus.</li>
-          <li>The tether saves one ball from the left outlane.</li>
+          <li>The gates are linked: in at one, out at the next.</li>
+          <li>Spell DEEP in the zenith lanes to make the pulsars worth more. The flippers move the lit lanes.</li>
+          <li>A tether on each side saves one ball. All four lower lanes relight them.</li>
         </ul>
       </section>
     </aside>
   </div>
 
-  <script src="rules.js?v=5"></script>
-  <script src="tables.js?v=5"></script>
-  <script src="light.js?v=5"></script>
-  <script src="themes.js?v=5"></script>
-  <script src="art.js?v=5"></script>
-  <script src="draw.js?v=5"></script>
-  <script src="controls.js?v=5"></script>
-  <script src="sound.js?v=5"></script>
-  <script src="main.js?v=5"></script>
+  <script src="board.js?v=6"></script>
+  <script src="rules.js?v=6"></script>
+  <script src="light.js?v=6"></script>
+  <script src="look.js?v=6"></script>
+  <script src="art.js?v=6"></script>
+  <script src="draw.js?v=6"></script>
+  <script src="controls.js?v=6"></script>
+  <script src="sound.js?v=6"></script>
+  <script src="main.js?v=6"></script>
   <script src="../count.js" data-game="deep-field"></script>
 </body>
 </html>

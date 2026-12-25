@@ -198,7 +198,7 @@ const DeepFieldSound = (() => {
           tune([880, 1108.7, 1318.5], 0.06, 0.3, 0.22);
           break;
         case 'lane':
-          tone(event.fresh ? SCALE[7 + event.index] : 880, 0, event.fresh ? 0.22 : 0.08, event.fresh ? 0.26 : 0.12, 'sine');
+          tone(event.fresh ? SCALE[6 + event.index] : 880, 0, event.fresh ? 0.22 : 0.08, event.fresh ? 0.26 : 0.12, 'sine');
           break;
         case 'lanesDone':
           tune([659.25, 783.99, 987.77, 1318.5, 1568], 0.06, 0.3, 0.22);
@@ -274,8 +274,38 @@ const DeepFieldSound = (() => {
         case 'multiball':
           tune([392, 392, 523.25, 392, 523.25, 659.25, 783.99], 0.09, 0.3, 0.24, 'square');
           break;
-        case 'cupOpen':
-          tune([659.25, 987.77], 0.1, 0.4, 0.2, 'sine');
+        case 'gate':
+          hiss(0, 0.5, 0.3, 'bandpass', 3000, 300);
+          tone(880, 0, 0.5, 0.2, 'sine', 110);
+          break;
+        case 'gateOut':
+          hiss(0, 0.3, 0.26, 'bandpass', 300, 2600);
+          tone(110, 0, 0.3, 0.2, 'sine', 880);
+          break;
+        case 'star':
+          tone(SCALE[4 + event.index * 2], 0, 0.3, 0.2, 'sine');
+          break;
+        case 'starsDone':
+          tune([1046.5, 1318.5, 1568, 2093], 0.07, 0.4, 0.2, 'sine');
+          break;
+        case 'cell':
+          if (ready('cell', 0.05)) tone(1568, 0, 0.05, 0.1, 'sine');
+          break;
+        case 'post':
+          tone(196, 0, 0.18, 0.4, 'square', 392);
+          hiss(0, 0.06, 0.3, 'lowpass', 800);
+          break;
+        case 'discovery':
+          tune([659.25, 987.77, 1318.5], 0.1, 0.4, 0.22, 'sine');
+          break;
+        case 'lensOn':
+          tone(220, 0, 1.2, 0.2, 'sine', 880);
+          break;
+        case 'lensCaught':
+          tune([440, 659.25, 880, 1318.5, 1760], 0.08, 0.5, 0.24, 'sine');
+          break;
+        case 'missionLost':
+          tune([392, 311.13, 233.08], 0.16, 0.4, 0.22, 'sawtooth');
           break;
         case 'nudge':
           hiss(0, 0.09, 0.4, 'lowpass', 260);
