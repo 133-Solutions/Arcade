@@ -72,7 +72,40 @@ h1 {
     #3f7652;
 }
 
+/* Ironway 2's picture: a snowy hill at sunset, a winding river, and a steam train with its smoke. */
+.tile-art-ironway-2 {
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, 0.95) 0 40%, transparent 68%) 58% 44% / 13% 20% no-repeat,
+    radial-gradient(circle, rgba(255, 255, 255, 0.75) 0 40%, transparent 68%) 44% 35% / 17% 25% no-repeat,
+    radial-gradient(circle, rgba(255, 255, 255, 0.5) 0 40%, transparent 68%) 27% 28% / 21% 29% no-repeat,
+    linear-gradient(#23262d, #23262d) 65% 60% / 4% 12% no-repeat,
+    linear-gradient(#7fe0ff, #2a93c4) 62% 70% / 24% 13% no-repeat,
+    linear-gradient(#d0694a, #93422e) 31% 70% / 19% 12% no-repeat,
+    linear-gradient(#d0694a, #93422e) 5% 70% / 19% 12% no-repeat,
+    linear-gradient(#d7dde3, #d7dde3) 0 76% / 100% 3% no-repeat,
+    repeating-linear-gradient(90deg, #5a4534 0 4%, #8a7a68 4% 8%) 0 81% / 100% 7% no-repeat,
+    linear-gradient(#2f86b0, #1d5f86) center 100% / 100% 13% no-repeat,
+    conic-gradient(from 135deg at 50% 0, #f4f8ff 0 12%, #a9b6cc 12% 25%, transparent 25%) 84% 48% / 46% 38% no-repeat,
+    linear-gradient(#f3a35f 0, #f7d49a 48%, #6f9a45 52%, #4a7a35);
+}
+
 /* Critical Path: a crane's arm and hook over a stack of floors, against a morning sky. */
+.tile-art-cold-call {
+  background:
+    radial-gradient(circle, #f4faff 0 60%, transparent 66%) 30% 53% / 7% 11% no-repeat,
+    radial-gradient(circle, #f4faff 0 60%, transparent 66%) 40% 55% / 9% 13% no-repeat,
+    radial-gradient(circle, #f4faff 0 60%, transparent 66%) 52% 53% / 8% 12% no-repeat,
+    linear-gradient(#4db8ff, #4db8ff) 50% 56% / 66% 8% no-repeat,
+    linear-gradient(#4db8ff, #4db8ff) 17% 47% / 5% 26% no-repeat,
+    linear-gradient(#ff6a33, #ff6a33) 50% 16% / 62% 8% no-repeat,
+    linear-gradient(#ff6a33, #ff6a33) 82% 28% / 5% 30% no-repeat,
+    radial-gradient(circle, #11181e 0 66%, transparent 69%) 14% 28% / 20% 32% no-repeat,
+    linear-gradient(#d7e0e5, #d7e0e5) 50% 40% / 84% 5% no-repeat,
+    linear-gradient(#9fb0ba, #6f7f89) 80% 100% / 24% 38% no-repeat,
+    linear-gradient(#eef3f5, #c3ced4) 50% 100% / 84% 62% no-repeat,
+    linear-gradient(#0e1a26, #2c4555);
+}
+
 .tile-art-critical-path {
   background:
     linear-gradient(#f2b632, #f2b632) 50% 12% / 86% 5% no-repeat,
@@ -141,4 +174,16 @@ h1 {
     radial-gradient(ellipse at 30% 20%, #3a2a78, transparent 60%),
     radial-gradient(ellipse at 80% 80%, #0f5a66, transparent 60%),
     #070a1c;
+}
+
+/* Evensong's picture: a flock of birds turning across a low sun, over water. The birds are a drawing written in the line itself. */
+.tile-art-evensong {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 100' preserveAspectRatio='xMidYMid slice' fill='%23281430'%3E%3Cpath transform='translate(92 43) rotate(-19) scale(2.0)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(93 45) rotate(5) scale(2.7)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(99 40) rotate(-21) scale(1.8)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(106 45) rotate(10) scale(1.6)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(90 44) rotate(23) scale(3.0)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(111 39) rotate(8) scale(1.7)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(98 48) rotate(-8) scale(2.4)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(94 39) rotate(-19) scale(2.8)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(116 43) rotate(-24) scale(2.0)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(86 48) rotate(-9) scale(2.8)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(108 36) rotate(-13) scale(2.8)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(106 49) rotate(-7) scale(1.8)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(83 42) rotate(21) scale(2.5)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(119 38) rotate(-2) scale(3.0)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(87 51) rotate(13) scale(1.7)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(96 36) rotate(-1) scale(2.1)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(115 46) rotate(-14) scale(2.4)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(75 47) rotate(-8) scale(2.0)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(113 34) rotate(10) scale(1.7)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(96 52) rotate(-25) scale(2.9)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(80 39) rotate(11) scale(3.0)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(121 40) rotate(-6) scale(2.7)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(74 52) rotate(7) scale(2.9)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(100 33) rotate(2) scale(1.9)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(108 49) rotate(2) scale(2.5)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(67 44) rotate(-11) scale(2.3)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(118 35) rotate(-23) scale(2.1)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(82 54) rotate(4) scale(1.7)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(81 35) rotate(-8) scale(2.5)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(118 44) rotate(16) scale(2.4)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(62 51) rotate(-4) scale(2.3)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(106 31) rotate(18) scale(1.8)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(96 53) rotate(1) scale(1.9)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(64 40) rotate(15) scale(3.0)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(121 37) rotate(-8) scale(2.5)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(67 55) rotate(2) scale(1.9)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(87 31) rotate(-5) scale(2.7)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(111 48) rotate(-13) scale(2.6)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(54 47) rotate(-19) scale(3.0)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(114 31) rotate(20) scale(2.9)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(82 56) rotate(23) scale(1.9)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(66 35) rotate(-10) scale(2.5)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(121 41) rotate(-14) scale(1.8)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(54 54) rotate(-24) scale(2.0)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(97 28) rotate(19) scale(1.7)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(101 53) rotate(-7) scale(1.7)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(51 43) rotate(-5) scale(2.7)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(120 33) rotate(-7) scale(1.6)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(67 58) rotate(-16) scale(2.1)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(74 31) rotate(1) scale(2.8)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(117 46) rotate(14) scale(2.9)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(45 51) rotate(-21) scale(2.6)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(108 28) rotate(-13) scale(2.0)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(87 57) rotate(-7) scale(2.9)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(54 37) rotate(-1) scale(1.8)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(124 37) rotate(-15) scale(2.5)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(53 58) rotate(-25) scale(2.1)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(87 27) rotate(4) scale(2.1)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(109 51) rotate(25) scale(1.9)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(41 47) rotate(-7) scale(2.8)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(119 29) rotate(3) scale(2.5)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(72 60) rotate(2) scale(3.1)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(63 32) rotate(-18) scale(3.0)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(124 42) rotate(-22) scale(1.7)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(43 56) rotate(13) scale(2.7)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(101 25) rotate(-16) scale(2.6)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(97 57) rotate(9) scale(2.5)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(44 41) rotate(-10) scale(2.3)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(127 32) rotate(-23) scale(2.1)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3Cpath transform='translate(58 61) rotate(8) scale(1.8)' d='M-2-1Q-.6-1.4 0 .2 .6-1.4 2-1 .6-.8 0 1-.6-.8-2-1z'/%3E%3C/svg%3E") center / cover no-repeat,
+    linear-gradient(#ffe9b0, #ffe9b0) 50% 74% / 16% 2% no-repeat,
+    linear-gradient(#ffd98c, #ffd98c) 53% 82% / 22% 2% no-repeat,
+    linear-gradient(#ffc070, #ffc070) 49% 91% / 12% 2% no-repeat,
+    linear-gradient(transparent 66%, #b85a48 66%, #3b2450),
+    radial-gradient(circle at 50% 60%, #fff3c4 0 9%, rgba(255, 205, 110, 0.75) 11%, transparent 42%),
+    linear-gradient(#3a3a78, #a4577c 38%, #f59a4a 66%);
 }

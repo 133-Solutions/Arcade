@@ -17,6 +17,7 @@
 
   function show(counts) {
     for (const game of ArcadePlays.order(fixed, counts)) list.appendChild(tiles.get(game));
+    list.dispatchEvent(new Event('sorted')); // the 3D room stands its cabinets in the same order
   }
 
   try {
