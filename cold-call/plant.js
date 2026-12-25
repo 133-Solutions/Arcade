@@ -1,5 +1,5 @@
 // The walk-in cooler as numbers: what the refrigerant is doing all the way round the loop, when the
-// cooler is healthy and with each fault. The game shows no numbers on its first level, but every
+// cooler is healthy, with each fault, and when the machine is stopped. The game shows no numbers on its first level, but every
 // colour, bubble and patch of frost on the screen comes from here, so the picture can't say one
 // thing while the gauges of a later level say another.
 //
@@ -40,9 +40,30 @@ const ColdCallPlant = (() => {
     drier: { evaporating: 2, coilOut: 40, suction: 58, discharge: 170, condensing: 90, liquid: 77, afterDrier: 25, box: 50, boiledAt: 0.2, bubbles: 0.5, tank: 0.92, frost: 0.95 },
   };
 
+  // With the machine stopped nothing flows, and every pipe drifts to the warmth of the air round it.
+  // `emptied`: the solenoid valve is shut and the compressor pumped the coil out before it stopped,
+  // so `low` is the pressure (psig) the pressure control switched off at. Otherwise some liquid is left
+  // lying in the coil at the box's temperature, and the expansion valve holds the rest back.
+  const STOPPED = {
+    resting: { box: 36, emptied: true, low: 5 }, // healthy, and cold enough for now
+    clock: { box: 58, emptied: true, low: 5 },
+    solenoid: { box: 57, emptied: true, low: 5 },
+    contactor: { box: 58, emptied: false },
+    starter: { box: 55, emptied: false },
+    trip: { box: 56, emptied: false },
+  };
+  for (const [name, { box, emptied, low }] of Object.entries(STOPPED)) {
+    STATES[name] = {
+      stopped: true, emptied, low, box, evaporating: box, coilOut: box, suction: ROOM, discharge: ROOM, condensing: ROOM, liquid: ROOM,
+      boiledAt: 1, bubbles: 0, tank: emptied ? 0.85 : 0.55, frost: 0,
+    };
+  }
+
   // What a technician works out from the gauges and a thermometer.
   function gauges(name) {
     const s = STATES[name];
+    // Nothing is boiling or condensing on purpose, so only the pressures mean anything.
+    if (s.stopped) return { suctionPressure: s.emptied ? s.low : pressureAt(s.evaporating), headPressure: pressureAt(s.condensing) };
     return {
       suctionPressure: pressureAt(s.evaporating),
       headPressure: pressureAt(s.condensing),
@@ -62,11 +83,22 @@ const ColdCallPlant = (() => {
   const mix = (a, b, k) => a + (b - a) * k;
   const part = (at, from, to) => Math.min(1, Math.max(0, (at - from) / (to - from)));
 
+  // The same, with the machine stopped. The solenoid valve sits just before the expansion valve.
+  const SHUT = 0.52;
+  function still(s, place) {
+    const temp = place >= STRETCH.toValve[0] && place < STRETCH.coil[1] ? s.box : ROOM;
+    // Liquid stands in the pipe from the tank as far as whichever valve is holding it back.
+    if (place > STRETCH.condenser[1] && place < (s.emptied ? SHUT : STRETCH.coil[0])) return { temp, gas: 0, frost: 0 };
+    const lying = !s.emptied && place >= STRETCH.coil[0] && place < STRETCH.coil[1];
+    return { temp, gas: lying ? 0.55 : 1, frost: 0 };
+  }
+
   // The refrigerant at one place on the loop: how warm it is, how much of it is gas (0 is all
   // liquid, 1 is all gas), and how much frost sits on the outside.
   function at(name, place) {
     const s = STATES[name];
     const within = (key) => part(place, ...STRETCH[key]);
+    if (s.stopped) return still(s, place);
     if (place < STRETCH.discharge[1]) return { temp: s.discharge, gas: 1, frost: 0 };
     if (place < STRETCH.condenser[1]) {
       // It cools as a gas, condenses at one temperature, then cools a little more as a liquid.

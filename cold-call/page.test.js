@@ -4,7 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('node:vm');
 const { PAGE, assets, versionOf, stamp } = require('./stamp');
-const { PARTS } = require('./calls.js');
+const Circuit = require('./circuit.js');
+const { KITS } = require('./kits.js');
 
 const html = fs.readFileSync(PAGE, 'utf8');
 const read = (name) => fs.readFileSync(path.join(__dirname, name), 'utf8');
@@ -29,7 +30,12 @@ test('the 3D library it borrows is there', () => {
 test('the 3D cooler has a place to look at every part', () => {
   const context = vm.createContext({ ColdCallPlant: require('./plant.js') });
   const parts = vm.runInContext(`${read('scene.js')}; ColdCallScene.parts`, context);
-  assert.deepEqual([...parts].sort(), Object.keys(PARTS).sort());
+  assert.deepEqual([...parts].sort(), Object.values(KITS).flatMap((kit) => Object.keys(kit.PARTS)).sort());
+});
+
+test('the 3D cooler has a path for every wire', () => {
+  const paths = vm.runInContext(`${read('wiring.js')}; ColdCallWiring.paths`, vm.createContext({}));
+  assert.deepEqual([...paths].sort(), Object.keys(Circuit.WIRES).sort());
 });
 
 test('everything main.js reaches for is on the page', () => {

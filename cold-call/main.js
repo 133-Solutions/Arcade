@@ -2,7 +2,9 @@
 // The rules decide what is right (rules.js), the words live in calls.js, and scene.js draws.
 
 (() => {
-  const { PARTS, LESSON, QUIZ, FAULTS, CALLS } = ColdCallCalls;
+  const { KITS, kitOf } = ColdCallKits;
+  const PARTS = { ...KITS.cooling.PARTS, ...KITS.power.PARTS };
+  const Circuit = ColdCallCircuit;
   const Rules = ColdCallRules;
   const Progress = ColdCallProgress;
   const $ = (id) => document.getElementById(id);
@@ -17,9 +19,10 @@
     return;
   }
 
-  const ORDER = Object.keys(PARTS);
   const SPOT = 'This is a healthy cooler. What looks different?';
   let progress = Progress.load();
+  // Which half of the game is on screen: cooling, or power for the electrical side.
+  let half = progress.taught && !Progress.nextCall(progress) && !(progress.wired && !Progress.nextCall(progress, 'power')) ? 'power' : 'cooling';
   let job = null; // the call being worked on
   let screen = 'menu';
   let part = null; // the part being looked at
@@ -80,9 +83,26 @@
     });
   }
 
-  function show(state, seconds) {
-    view.show(state, { side: job ? job.side : 0, seconds });
-    sound.mood(state);
+  // The parts of the half on screen, in order.
+  const order = () => Object.keys(KITS[half].PARTS);
+  const every = Object.keys(Circuit.WIRES);
+
+  // Shows a state of the plant. On the electrical side, `circuit` says what is live; on a call it comes
+  // from the job, and only the wires that have been tested show whether they are.
+  let clunked = false;
+  function show(state, seconds, circuit = null) {
+    const electric = half === 'power', fixed = !job || healthy || job.stage === 'done';
+    const now = !electric ? null : circuit || (fixed ? Circuit.run() : Rules.circuit(job));
+    view.show(state, {
+      side: job ? job.side : 0, seconds, circuit: now,
+      known: fixed || job.stage !== 'look' ? every : Circuit.wiresAt(job.tested),
+      broken: electric && !fixed ? Rules.faultOf(job).part : null,
+      locked: Boolean(job) && job.made > 1 && job.stage !== 'done',
+    });
+    const pulled = Boolean(now && now.out.contactor);
+    if (pulled !== clunked && now && screen !== 'menu' && screen !== 'brief') sound.play('clunk');
+    clunked = pulled;
+    sound.mood(state, true, now);
   }
 
   // Puts everything that isn't the panel into step with the screen.
@@ -93,7 +113,9 @@
     $('to-arcade').hidden = name !== 'menu';
     $('leave').hidden = name === 'menu';
     $('gauge').hidden = !job;
+    const shown = order();
     for (const [id, dot] of Object.entries(dotOf)) {
+      dot.hidden = !shown.includes(id);
       dot.classList.toggle('seen', name === 'look' && Boolean(job) && job.looked.includes(id) && !job.blamed.includes(id));
       dot.classList.toggle('wrong', name === 'look' && Boolean(job) && job.blamed.includes(id));
       dot.classList.toggle('point', name === 'look' && point === id);
@@ -111,34 +133,49 @@
 
   // ---- The front page ----
 
-  function menu() {
+  const MENU = {
+    cooling: { tab: 'Cooling', lesson: 'How a cooler works', small: 'Start here. No experience needed', again: 'Ride the loop again', note: 'A learning game, not a repair guide. In the United States, only certified technicians may open a refrigeration system.' },
+    power: { tab: 'Power and controls', lesson: 'How the controls work', small: 'What switches it on and off', again: 'Follow the power again', note: 'A learning game, not a repair guide. Electricity can kill, so leave electrical boxes to trained technicians.' },
+  };
+
+  function menu(turned = true) {
     job = null; part = null; point = null; healthy = false; warm = warmTo = 0;
     setScreen('menu'); tell('');
     show('healthy', 0.8); sound.mood('healthy', false);
-    view.ride(null); view.home();
-    const next = Progress.nextCall(progress);
+    view.ride(null); view.home(turned);
+    const next = Progress.nextCall(progress, half), learned = Progress.learned(progress, half), words = MENU[half];
     const line = (props, title, small, end) => make('li', {}, make('button', { type: 'button', ...props }, make('span', {}, make('b', {}, title), make('small', {}, small)), end));
+    const tab = (kit) => button(MENU[kit].tab, () => { if (kit === half) return; sound.play('tap'); half = kit; menu(false); sheet.querySelector('[aria-pressed="true"]').focus({ preventScroll: true }); }, 'tab', { 'aria-pressed': String(kit === half) });
     const press = (go) => () => { sound.unlock(); sound.play('tap'); go(); };
     panel(
       make('h1', {}, 'Cold Call'),
       make('p', { class: 'soft' }, 'The cooler is warm and the customer is worried. Find out why, and fix it.'),
+      make('div', { class: 'tabs', role: 'group', 'aria-label': 'What to learn' }, tab('cooling'), tab('power')),
       make('ul', { class: 'calls' },
-        line({ class: progress.taught ? 'call' : 'call next', press: press(lesson) }, 'How a cooler works', progress.taught ? 'Ride the loop again' : 'Start here. No experience needed', null),
-        ...CALLS.map((call) => line({ class: progress.taught && next === call ? 'call next' : 'call', press: press(() => brief(call)) }, call.place, call.says, stars(progress.stars[call.id]))),
-        line({ class: progress.taught && !next ? 'call next' : 'call', press: press(() => brief(Rules.mystery(lastFault))) }, 'Mystery call',
+        line({ class: learned ? 'call' : 'call next', press: press(lesson) }, words.lesson, learned ? words.again : words.small, null),
+        ...KITS[half].CALLS.map((call) => line({ class: learned && next === call ? 'call next' : 'call', press: press(() => brief(call)) }, call.place, call.says, stars(progress.stars[call.id]))),
+        line({ class: learned && !next ? 'call next' : 'call', press: press(() => brief(mystery())) }, 'Mystery call',
           progress.bestRun ? `Right first time in a row: ${progress.run}. Best: ${progress.bestRun}` : 'It could be anything', null)),
-      make('p', { class: 'note' }, 'A learning game, not a repair guide. In the United States, only certified technicians may open a refrigeration system.'),
+      make('p', { class: 'note' }, words.note),
     );
   }
+  const mystery = () => Rules.mystery(lastFault, Math.random, Progress.mysteryKits(progress));
 
   // ---- The lesson ----
 
   function lesson(at = 0) {
+    const { LESSON } = KITS[half];
     job = null;
     if (at >= LESSON.length) { quiz(0); return; }
     const step = LESSON[at];
     setScreen('lesson'); tell('');
-    if (at === 0) { show('healthy', 0.5); see(true); view.home(); view.ride(null); } else { view.lean(step.part); view.ride(step.part); }
+    if (half === 'power') {
+      // The cooler wakes up one part at a time. The pipes show what the valve and the compressor have done so far.
+      const now = Circuit.run({ broken: step.waits, calling: step.calling !== false });
+      show(now.out.motor ? 'healthy' : now.out.solenoid ? 'starter' : 'resting', 0.6, now);
+      see(step.part === 'solenoid' || step.part === 'pressure' || step.calling === false);
+      if (step.part) view.lean(step.part); else view.home();
+    } else if (at === 0) { show('healthy', 0.5); see(true); view.home(); view.ride(null); } else { view.lean(step.part); view.ride(step.part); }
     const pips = make('div', { class: 'pips', 'aria-hidden': 'true' });
     LESSON.forEach((one, i) => pips.append(make('i', i <= at ? { class: 'on' } : {})));
     panel(pips,
@@ -148,23 +185,26 @@
   }
 
   function quiz(at) {
+    const { QUIZ } = KITS[half];
     quizAt = at;
+    if (!at) show('healthy', 0.6);
     view.ride(null); view.home();
     if (at >= QUIZ.length) {
-      progress = { ...progress, taught: true }; Progress.save(progress);
+      progress = Progress.learn(progress, half); Progress.save(progress);
       setScreen('taught'); tell(''); sound.play('done'); view.celebrate();
       panel(make('p', { class: 'over good' }, QUIZ[at - 1].right), make('h2', {}, 'You\'re ready for your first call'),
-        make('p', {}, 'Every fault changes how the loop looks. Your job is to spot what changed first.'),
-        row(button('All calls', menu, 'quiet'), button('Take a call', () => brief(Progress.nextCall(progress) || Rules.mystery(lastFault)))));
+        make('p', {}, half === 'power' ? 'You have a tester now. Where power goes into a part and nothing comes out, you have found the gap.' : 'Every fault changes how the loop looks. Your job is to spot what changed first.'),
+        row(button('All calls', menu, 'quiet'), button('Take a call', () => brief(Progress.nextCall(progress, half) || mystery()))));
       return;
     }
     panel(); setScreen('quiz');
-    if (!at) dotOf[ORDER[0]].focus({ preventScroll: true });
+    if (!at) dotOf[order()[0]].focus({ preventScroll: true });
     tell(at ? `${QUIZ[at - 1].right} ${QUIZ[at].ask}` : `Three quick ones. ${QUIZ[at].ask}`);
     fit();
   }
 
   function answer(id) {
+    const { QUIZ } = KITS[half];
     if (id === QUIZ[quizAt].part) { sound.play('right'); quiz(quizAt + 1); return; }
     sound.play('wrong');
     tell(`You tapped the ${PARTS[id].name.toLowerCase()}. ${PARTS[id].job} ${QUIZ[quizAt].ask}`);
@@ -174,14 +214,16 @@
   // ---- A service call ----
 
   function brief(call) {
+    half = kitOf(call.fault);
     job = Rules.start(call);
     part = null; point = null; healthy = false; compare(false);
     setScreen('brief'); tell('');
     warm = warmTo = 1;
-    show(call.fault, 0); see(true); view.ride(null); view.home();
+    show(call.fault, 0); see(half === 'cooling'); view.ride(null); view.home();
     sound.play('phone');
     panel(make('p', { class: 'over' }, `${call.who} is calling`), make('h2', {}, call.place),
       make('p', { class: 'quote' }, `“${call.says}”`),
+      half === 'power' ? make('p', { class: 'soft' }, 'In this game you\'re a trained technician, with the right gloves and tester. In real life, never open an electrical box unless that\'s you.') : null,
       button('Take a look', look, 'go solo'));
   }
 
@@ -189,9 +231,22 @@
     const from = part;
     part = null;
     panel(); setScreen('look');
-    dotOf[from || ORDER[0]].focus({ preventScroll: true });
-    tell(healthy ? SPOT : job.looked.length ? 'Which part is causing the trouble?' : 'Tap a part to look closer. Which one is causing the trouble?');
-    view.home(false); fit();
+    dotOf[from || order()[0]].focus({ preventScroll: true });
+    tell(healthy ? SPOT : job.looked.length ? 'Which part is causing the trouble?' : half === 'power' ? 'Tap a part and test it for power. Where does it stop?' : 'Tap a part to look closer. Which one is causing the trouble?');
+    view.home(half === 'power'); fit(); // the controls are all round the cooler, so come back to the front
+  }
+
+  // The tester's two lamps: what comes into the part, and what it does with it.
+  function lamps(id) {
+    const now = healthy ? Circuit.run() : Rules.test(job, id), on = healthy ? [now.in[id], now.out[id]] : [now.in, now.out];
+    return make('div', { class: 'lamps' }, ...PARTS[id].lamps.map((words, i) => make('span', { class: on[i] ? 'lamp on' : 'lamp' }, make('i', { 'aria-hidden': 'true' }), words, make('b', {}, on[i] ? 'Yes' : 'No'))));
+  }
+  function useTester(id) {
+    const found = Rules.test(job, id);
+    job = found.job;
+    sound.play(found.out ? 'live' : 'dead');
+    show(job.call.fault, 0.3);
+    lookAt(id);
   }
 
   function lookAt(id) {
@@ -201,10 +256,11 @@
     setScreen('part'); tell('');
     view.lean(id);
     const seen = healthy ? { text: PARTS[id].fine, odd: false } : Rules.see(job, id);
-    const step = (by) => lookAt(ORDER[(ORDER.indexOf(id) + by + ORDER.length) % ORDER.length]);
+    const all = order(), step = (by) => lookAt(all[(all.indexOf(id) + by + all.length) % all.length]);
     panel(
       make('h2', {}, PARTS[id].name), make('p', { class: 'soft' }, PARTS[id].job),
       make('p', { class: healthy ? 'saw fine' : 'saw' }, make('b', {}, healthy ? 'On a healthy cooler' : 'What you see'), seen.text),
+      half !== 'power' ? null : healthy || job.tested.includes(id) ? lamps(id) : button('Test it for power', () => useTester(id), 'go solo test'),
       row(button(healthy ? 'Show problem' : 'Show healthy', () => { compare(!healthy); lookAt(id); }, 'quiet'), button('This is the cause', () => blame(id))),
       row(button('‹', () => step(-1), 'quiet step', { 'aria-label': 'Previous part' }), button('See the whole cooler', look, 'quiet'), button('›', () => step(1), 'quiet step', { 'aria-label': 'Next part' })));
   }
@@ -215,11 +271,32 @@
     if (healthy) compare(false);
     const result = Rules.blame(job, id);
     job = result.job;
-    if (result.right) { sound.play('right'); repair(); return; }
+    if (result.right) { sound.play('right'); if (job.stage === 'safe') { show(job.call.fault, 0.3); makeSafe(); } else repair(); return; }
     slip(); sound.play('wrong');
     setScreen('wrong');
-    panel(make('p', { class: 'over bad' }, `Not the ${PARTS[id].name.toLowerCase()}`), make('h2', {}, FAULTS[job.call.fault].not[id] ? 'You\'re close' : 'That part is fine'),
+    panel(make('p', { class: 'over bad' }, `Not the ${PARTS[id].name.toLowerCase()}`), make('h2', {}, Rules.faultOf(job).not[id] ? 'You\'re close' : 'That part is fine'),
       make('p', {}, result.why), button('Keep looking', look, 'go solo'));
+  }
+
+  // Before an electrical repair: off, locked and tested, tapped in the right order.
+  function makeSafe(why = '') {
+    const { SAFE } = KITS.power, scrolled = sheet.scrollTop, again = screen === 'safe';
+    setScreen('safe'); view.lean('power');
+    const list = make('div', { class: 'fixes steps' });
+    job.safe.forEach((index, place) => {
+      const done = index < job.made;
+      list.append(button(SAFE[index].text, () => secure(place), done ? 'fix done' : 'fix', { disabled: done }));
+    });
+    panel(make('p', { class: 'over good' }, `You found it: ${Rules.faultOf(job).name.toLowerCase()}`), make('h2', {}, 'Now make it safe'),
+      make('p', { class: why ? 'why' : '', 'aria-live': 'polite' }, why || (job.made ? 'Good. What comes next?' : 'Electricity can kill. Tap the steps in the right order.')), list);
+    if (again) { sheet.scrollTop = scrolled; const left = list.querySelector('button:not(:disabled)'); if (left) left.focus({ preventScroll: true }); }
+  }
+  function secure(place) {
+    const result = Rules.secure(job, place);
+    job = result.job;
+    sound.play(result.right ? 'tap' : 'wrong');
+    if (result.right) show(job.call.fault, 0.3);
+    if (job.stage === 'fix') { sound.play('right'); repair(); } else makeSafe(result.why);
   }
 
   function repair() {
@@ -227,7 +304,7 @@
     setScreen('fix'); view.lean(fault.part);
     const list = make('div', { class: 'fixes' });
     job.fixes.forEach((index, place) => list.append(button(fault.fixes[index].text, () => tryFix(place), 'fix', { disabled: job.callbacks.includes(index) })));
-    panel(make('p', { class: 'over good' }, 'You found it'), make('h2', {}, fault.name), make('p', {}, 'What will you do about it?'), list);
+    panel(make('p', { class: 'over good' }, half === 'power' ? 'Off, locked and tested' : 'You found it'), make('h2', {}, fault.name), make('p', {}, 'What will you do about it?'), list);
   }
 
   function tryFix(place) {
@@ -236,7 +313,7 @@
     if (!result.right) {
       slip(); sound.play('phone');
       setScreen('callback'); view.home();
-      panel(make('p', { class: 'over bad' }, 'Callback'), make('h2', {}, `${job.call.who} is on the phone again`), make('p', {}, result.then),
+      panel(make('p', { class: 'over bad' }, 'Callback'), make('h2', {}, `${job.call.who} is on the phone again`), make('p', {}, result.then), half === 'power' ? make('p', { class: 'soft' }, 'You go back, switch off, lock it and test it again.') : null,
         button('Try another repair', repair, 'go solo'));
       return;
     }
@@ -251,16 +328,16 @@
   }
 
   function done(earned, before) {
-    const fault = Rules.faultOf(job), mystery = job.call.id === 'mystery';
+    const fault = Rules.faultOf(job), isMystery = job.call.id === 'mystery';
     setScreen('done'); view.home(); view.celebrate(); sound.play('done');
-    const next = Progress.nextCall(progress);
+    const next = Progress.nextCall(progress, half);
     const words = ['', 'Fixed, with some extra trips', 'Fixed, with one wrong turn', 'Right first time'][earned];
     panel(
       make('div', { class: 'head' }, make('div', {}, make('p', { class: 'over good' }, `${job.call.place} is cold again`), make('h2', {}, words)), stars(earned, true)),
       make('p', { class: 'saw' }, make('b', {}, 'What you learned'), fault.learned),
       make('p', { class: 'soft' }, fault.trade),
-      mystery ? make('p', {}, progress.run > 1 ? `Right first time, ${progress.run} in a row${progress.run > before.bestRun ? '. Your best yet!' : '.'}` : earned === 3 ? 'That starts a new run.' : 'Your run starts again from here.') : null,
-      row(button('All calls', menu, 'quiet'), button(next && !mystery ? 'Next call' : 'Mystery call', () => brief(next && !mystery ? next : Rules.mystery(lastFault)))));
+      isMystery ? make('p', {}, progress.run > 1 ? `Right first time, ${progress.run} in a row${progress.run > before.bestRun ? '. Your best yet!' : '.'}` : earned === 3 ? 'That starts a new run.' : 'Your run starts again from here.') : null,
+      row(button('All calls', menu, 'quiet'), button(next && !isMystery ? 'Next call' : 'Mystery call', () => brief(next && !isMystery ? next : mystery()))));
   }
 
   function hint() {
@@ -275,13 +352,13 @@
   // ---- The dots over the parts ----
 
   const dotOf = {};
-  for (const id of ORDER) {
+  for (const id of Object.keys(PARTS)) {
     const dot = make('button', { type: 'button', class: 'dot', press: () => { sound.unlock(); if (screen === 'quiz') answer(id); else if (screen === 'look') { sound.play('tap'); lookAt(id); } } }, make('span', {}, PARTS[id].name));
     dotOf[id] = dot; dots.append(dot);
   }
   function placeDots() {
     if (dots.hidden) return;
-    const at = ORDER.map((id) => ({ id, ...view.where(id) }));
+    const at = order().map((id) => ({ id, ...view.where(id) }));
     // Parts that sit close together push their dots apart, so each can be tapped.
     for (let pass = 0; pass < 6; pass += 1) for (let i = 0; i < at.length; i += 1) for (let j = i + 1; j < at.length; j += 1) {
       const dx = at[j].x - at[i].x, dy = at[j].y - at[i].y, far = Math.hypot(dx, dy) || 0.01, short = Math.min(42, window.innerHeight / 9) - far;
@@ -300,7 +377,7 @@
   $('hint').addEventListener('click', () => { sound.unlock(); hint(); });
   $('compare').addEventListener('click', () => { sound.unlock(); sound.play('tap'); compare(!healthy); tell(healthy ? SPOT : 'Which part is causing the trouble?'); });
   $('inside').addEventListener('click', () => { sound.unlock(); sound.play('tap'); see($('inside').getAttribute('aria-pressed') !== 'true'); });
-  $('leave').addEventListener('click', menu);
+  $('leave').addEventListener('click', () => menu());
   function showMute() { $('mute').setAttribute('aria-pressed', String(sound.isMuted())); }
   $('mute').addEventListener('click', () => { sound.unlock(); sound.setMuted(!sound.isMuted()); showMute(); });
   showMute();
