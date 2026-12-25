@@ -198,7 +198,7 @@ const DeepFieldSound = (() => {
           tune([880, 1108.7, 1318.5], 0.06, 0.3, 0.22);
           break;
         case 'lane':
-          tone(event.fresh ? SCALE[7 + event.index] : 880, 0, event.fresh ? 0.22 : 0.08, event.fresh ? 0.26 : 0.12, 'sine');
+          tone(event.fresh ? SCALE[6 + event.index] : 880, 0, event.fresh ? 0.22 : 0.08, event.fresh ? 0.26 : 0.12, 'sine');
           break;
         case 'lanesDone':
           tune([659.25, 783.99, 987.77, 1318.5, 1568], 0.06, 0.3, 0.22);

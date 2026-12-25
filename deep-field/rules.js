@@ -1007,7 +1007,8 @@ const DeepFieldRules = (() => {
 
     ball.vy += GRAVITY * STEP;
     // The charged lens pulls a ball that comes near it.
-    if (game.lens > 0 && !ball.inLane) {
+    // It draws in only a ball in front of the chamber, so none is pinned against its walls.
+    if (game.lens > 0 && !ball.inLane && ball.y > board.chamber.front - 2) {
       const dx = lens.x - ball.x;
       const dy = lens.y + 6 - ball.y;
       const d = Math.hypot(dx, dy);

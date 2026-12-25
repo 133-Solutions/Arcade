@@ -93,6 +93,10 @@
       return count.lost ? 'Bonus lost' : `Bonus ${count.units} x ${count.multiplier} = ${number(count.total)}`;
     }
     if (game.phase === 'ready') {
+      // The hint for the launch takes turns with the hint for the skill shot.
+      if (game.skill.open && Math.floor(game.phaseTime / 2.5) % 2 === 1) {
+        return game.skill.lane === 2 ? 'Skill shot: pull all the way back' : 'Skill shot: pull just under half way';
+      }
       return play.classList.contains('keys') ? 'Hold Space, then let go to launch' : 'Hold the right side, then let go';
     }
     if (game.skill.open && game.balls.some((ball) => ball.inLane)) return 'Skill shot: drop it in the flashing lane';
@@ -331,6 +335,7 @@
     trial.frames += 1;
     trial.since += dt;
     if (dt > 0.034) trial.slow += 1;
+    if (dt < 0.004) trial.empty = (trial.empty || 0) + 1; // frames the browser gave no time to
     if (trial.frames % 30 !== 0) return;
     const times = trial.ballTimes.slice().sort((a, b) => a - b);
     const middle = times.length ? Math.round(times[Math.floor(times.length / 2)]) : 0;
@@ -338,7 +343,7 @@
     document.getElementById('robot').textContent = `robot: games ${trial.games.length}, now ${number(game.score)} ${Rules.ranks[game.rank]} ball ${game.ball}, `
       + `finished ${trial.games.map((each) => `${number(each.score)}/${each.rank}`).join(' ')}, balls ${times.length} median ${middle}s, `
       + `drains middle ${trial.drains.middle} side ${trial.drains.side}, ${did}, `
-      + `fps ${Math.round(trial.frames / Math.max(0.001, trial.since))}, slow frames ${trial.slow} of ${trial.frames}, plain ${view.lean() ? 'yes' : 'no'}`;
+      + `fps ${Math.round(trial.frames / Math.max(0.001, trial.since))}, slow frames ${trial.slow} and empty frames ${trial.empty || 0} of ${trial.frames}, plain ${view.lean() ? 'yes' : 'no'}`;
   }
 
   // ---- The clock ------------------------------------------------------------------------

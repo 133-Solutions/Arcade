@@ -18,8 +18,12 @@ const DeepFieldRobot = (() => {
     let clock = 0;
 
     // Where on the bat to strike for each thing a mission can want: how far along it the ball
-    // should be when the flipper fires, for the flipper on that side.
-    const SPOT = options.spots || {};
+    // should be when the flipper fires, for the flipper on that side. The right flipper makes
+    // the shots on the left of the table and the left flipper those on the right.
+    const SPOT = options.spots || {
+      right: { ramp: 37, gate: 45, loop: 54, spin: 54, lane: 54, drop: 22, observatory: 22, bumper: 30 },
+      left: { target: 36, bank: 36, gate: 46, loop: 54, spin: 54, lane: 54, drop: 22, observatory: 22, bumper: 29 },
+    };
 
     function play(game, dt) {
       clock += dt;
@@ -31,10 +35,13 @@ const DeepFieldRobot = (() => {
           else if (game.plunger.pull >= plungeAt) { rules.setPlunger(game, false); plungeAt = -1; }
         }
       }
-      history.push(game.balls.filter((ball) => ball.mode === 'free' && !ball.inLane).map((ball) => ({ x: ball.x, y: ball.y, vx: ball.vx, vy: ball.vy })));
-      if (history.length > 400) history.shift();
-      const seen = history[Math.max(0, history.length - 1 - Math.round(lag / dt))] || [];
-      const want = aim ? rules.report(game).wanted : [];
+      // What it sees is what the table looked like `lag` seconds ago, by the clock, however
+      // unevenly the frames come.
+      history.push({ at: clock, balls: game.balls.filter((ball) => ball.mode === 'free' && !ball.inLane).map((ball) => ({ x: ball.x, y: ball.y, vx: ball.vx, vy: ball.vy })) });
+      while (history.length > 2 && history[1].at <= clock - lag) history.shift();
+      const seen = history[0].at <= clock - lag ? history[0].balls : [];
+      // With no mission running, the shot to make is the ramp, which starts one.
+      const want = !aim ? [] : game.mission ? rules.wanted(game) : ['ramp'];
       table.flippers.forEach((flipper, i) => {
         const hand = hands[i];
         const left = flipper.key === 'left';
@@ -60,7 +67,7 @@ const DeepFieldRobot = (() => {
       });
     }
 
-    return { play };
+    return { play, hands };
   }
 
   return { make };
