@@ -684,7 +684,7 @@ const ColdCallScene = (() => {
     const LEVELS = ['tank', 'dirt', 'slab', 'blocked', 'damp', 'leak', 'stopped', 'strain', 'motor', 'cooler', 'blower'];
     const now = { side: 0 }, want = {};
     for (const key of LEVELS) now[key] = want[key] = 0;
-    let pace = 1, shown = 'healthy', settled = false, humming = false, burned = null;
+    let pace = 1, shown = 'healthy', settled = false, humming = false, began = 0, burned = null;
 
     // `circuit`, `known`, `broken` and `locked` are for the electrical side; without a circuit it is hidden.
     function show(state, { side = now.side, seconds = 1, circuit = null, known, broken, locked } = {}) {
@@ -698,7 +698,9 @@ const ColdCallScene = (() => {
       }
       Object.assign(want, { tank: Plant.STATES[state].tank, dirt: 0, slab: 0, blocked: 0, damp: 0, leak: 0, stopped: 0, strain: 0 });
       for (const key of ['motor', 'cooler', 'blower']) want[key] = !circuit || circuit.out[key] ? 1 : 0;
-      humming = Boolean(circuit && circuit.humming);
+      const trying = Boolean(circuit && circuit.humming);
+      if (trying && !humming) began = shared.time.value;
+      humming = trying;
       burned = ['contactor', 'solenoid', 'cooler'].includes(broken) ? broken : null;
       if (state === 'fan') Object.assign(want, { slab: 1, stopped: 1 });
       if (state === 'condenser') Object.assign(want, { dirt: 1, strain: 1 });
@@ -853,7 +855,7 @@ const ColdCallScene = (() => {
       smallFans.forEach((f, i) => { f.rotation.z -= step * 15 * (i === now.side ? 1 - now.stopped : 1) * now.blower; });
       bigFan.rotation.z -= step * 13 * now.cooler;
       // A compressor that can't start shakes for a moment, then its overload lets it rest.
-      const shake = humming && t % 4 < 1.3 ? 2.5 : now.motor * (1 + now.strain * 2.5);
+      const shake = humming && (t - began) % 4 < 1.3 ? 2.5 : now.motor * (1 + now.strain * 2.5);
       pot.position.x = -0.95 + Math.sin(t * 90) * 0.0016 * shake;
       wiring.draw(step, calm);
       if (stain.visible) for (const d of drops) { const k = (t * 0.45 + d.userData.lag) % 1; d.position.y = 2.06 - k * k * 0.54; d.scale.setScalar(k < 0.12 ? k / 0.12 : 1); }

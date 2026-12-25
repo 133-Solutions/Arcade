@@ -119,6 +119,12 @@ test('testing a part tells power in from power out, and is remembered', () => {
   assert.throws(() => Rules.test(job, 'carburettor'));
 });
 
+test('the contactor\'s big wires read live whenever the switch is on, so nobody takes it for dead', () => {
+  for (const part of NAMES) assert.equal(Rules.lampsOf(Circuit.run(), part).length, PARTS[part].lamps.length, part);
+  for (const fault of ['clock', 'solenoid', 'trip']) assert.deepEqual(Rules.test(Rules.start(callFor(fault)), 'contactor').lamps, [true, false, false], fault);
+  assert.deepEqual(Rules.lampsOf(Circuit.run({ power: false }), 'contactor'), [false, false, false]);
+});
+
 test('no repair until the power is off, locked and tested, in that order', () => {
   let job = atSafe('contactor');
   assert.equal(job.stage, 'safe');

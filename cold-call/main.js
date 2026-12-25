@@ -66,7 +66,8 @@
     if (title) { title.setAttribute('tabindex', '-1'); title.focus({ preventScroll: true }); }
   }
   // `hear` never hides, so a screen reader notices when its words change.
-  function tell(words) { say.textContent = $('hear').textContent = words || ''; say.hidden = !words; }
+  function hear(words) { $('hear').textContent = words || ''; }
+  function tell(words) { say.textContent = words || ''; say.hidden = !words; hear(words); }
 
   // Tells the 3D view how much of the screen the panel leaves it.
   function fit() {
@@ -152,10 +153,10 @@
       make('p', { class: 'soft' }, 'The cooler is warm and the customer is worried. Find out why, and fix it.'),
       make('div', { class: 'tabs', role: 'group', 'aria-label': 'What to learn' }, tab('cooling'), tab('power')),
       make('ul', { class: 'calls' },
-        line({ class: learned ? 'call' : 'call next', press: press(lesson) }, words.lesson, learned ? words.again : words.small, null),
+        line({ class: learned ? 'call' : 'call next', press: press(lesson) }, words.lesson, learned ? words.again : half === 'power' && !progress.taught ? 'Best after the cooling lesson' : words.small, null),
         ...KITS[half].CALLS.map((call) => line({ class: learned && next === call ? 'call next' : 'call', press: press(() => brief(call)) }, call.place, call.says, stars(progress.stars[call.id]))),
-        line({ class: learned && !next ? 'call next' : 'call', press: press(() => brief(mystery())) }, 'Mystery call',
-          progress.bestRun ? `Right first time in a row: ${progress.run}. Best: ${progress.bestRun}` : 'It could be anything', null)),
+        line({ class: learned && !next ? 'call next' : 'call', press: press(() => (half === 'power' && !learned ? lesson() : brief(mystery()))) }, 'Mystery call',
+          half === 'power' && !learned ? 'Take the lesson first' : progress.bestRun ? `Right first time in a row: ${progress.run}. Best: ${progress.bestRun}` : 'It could be anything', null)),
       make('p', { class: 'note' }, words.note),
     );
   }
@@ -171,7 +172,7 @@
     setScreen('lesson'); tell('');
     if (half === 'power') {
       // The cooler wakes up one part at a time. The pipes show what the valve and the compressor have done so far.
-      const now = Circuit.run({ broken: step.waits, calling: step.calling !== false });
+      const now = { ...Circuit.run({ broken: step.waits, calling: step.calling !== false }), humming: false };
       show(now.out.motor ? 'healthy' : now.out.solenoid ? 'starter' : 'resting', 0.6, now);
       see(step.part === 'solenoid' || step.part === 'pressure' || step.calling === false);
       if (step.part) view.lean(step.part); else view.home();
@@ -193,7 +194,7 @@
       progress = Progress.learn(progress, half); Progress.save(progress);
       setScreen('taught'); tell(''); sound.play('done'); view.celebrate();
       panel(make('p', { class: 'over good' }, QUIZ[at - 1].right), make('h2', {}, 'You\'re ready for your first call'),
-        make('p', {}, half === 'power' ? 'You have a tester now. Where power goes into a part and nothing comes out, you have found the gap.' : 'Every fault changes how the loop looks. Your job is to spot what changed first.'),
+        make('p', {}, half === 'power' ? 'You have a tester now. Where power goes into a part and nothing comes out, ask yourself: is it broken, or is it waiting for something?' : 'Every fault changes how the loop looks. Your job is to spot what changed first.'),
         row(button('All calls', menu, 'quiet'), button('Take a call', () => brief(Progress.nextCall(progress, half) || mystery()))));
       return;
     }
@@ -216,8 +217,8 @@
   function brief(call) {
     half = kitOf(call.fault);
     job = Rules.start(call);
-    part = null; point = null; healthy = false; compare(false);
-    setScreen('brief'); tell('');
+    part = null; point = null;
+    setScreen('brief'); tell(''); compare(false);
     warm = warmTo = 1;
     show(call.fault, 0); see(half === 'cooling'); view.ride(null); view.home();
     sound.play('phone');
@@ -238,8 +239,8 @@
 
   // The tester's two lamps: what comes into the part, and what it does with it.
   function lamps(id) {
-    const now = healthy ? Circuit.run() : Rules.test(job, id), on = healthy ? [now.in[id], now.out[id]] : [now.in, now.out];
-    return make('div', { class: 'lamps' }, ...PARTS[id].lamps.map((words, i) => make('span', { class: on[i] ? 'lamp on' : 'lamp' }, make('i', { 'aria-hidden': 'true' }), words, make('b', {}, on[i] ? 'Yes' : 'No'))));
+    const on = Rules.lampsOf(healthy ? Circuit.run() : Rules.circuit(job), id);
+    return make('div', { class: on.length > 2 ? 'lamps three' : 'lamps' }, ...PARTS[id].lamps.map((words, i) => make('span', { class: on[i] ? 'lamp on' : 'lamp' }, make('i', { 'aria-hidden': 'true' }), make('span', {}, words), make('b', {}, on[i] ? 'Yes' : 'No'))));
   }
   function useTester(id) {
     const found = Rules.test(job, id);
@@ -247,6 +248,7 @@
     sound.play(found.out ? 'live' : 'dead');
     show(job.call.fault, 0.3);
     lookAt(id);
+    hear(PARTS[id].lamps.map((words, i) => `${words}: ${found.lamps[i] ? 'yes' : 'no'}.`).join(' '));
   }
 
   function lookAt(id) {
@@ -279,7 +281,7 @@
   }
 
   // Before an electrical repair: off, locked and tested, tapped in the right order.
-  function makeSafe(why = '') {
+  function makeSafe(why = '', pressed = null) {
     const { SAFE } = KITS.power, scrolled = sheet.scrollTop, again = screen === 'safe';
     setScreen('safe'); view.lean('power');
     const list = make('div', { class: 'fixes steps' });
@@ -287,16 +289,18 @@
       const done = index < job.made;
       list.append(button(SAFE[index].text, () => secure(place), done ? 'fix done' : 'fix', { disabled: done }));
     });
+    const line = why || (job.made ? 'Good. What comes next?' : 'Electricity can kill. Tap the steps in the right order.');
     panel(make('p', { class: 'over good' }, `You found it: ${Rules.faultOf(job).name.toLowerCase()}`), make('h2', {}, 'Now make it safe'),
-      make('p', { class: why ? 'why' : '', 'aria-live': 'polite' }, why || (job.made ? 'Good. What comes next?' : 'Electricity can kill. Tap the steps in the right order.')), list);
-    if (again) { sheet.scrollTop = scrolled; const left = list.querySelector('button:not(:disabled)'); if (left) left.focus({ preventScroll: true }); }
+      make('p', { class: why ? 'why' : '' }, line), list);
+    // Stay where the player was: on the step they tried too soon, or the first one left to do.
+    if (again) { sheet.scrollTop = scrolled; (why ? list.children[pressed] : list.querySelector('button:not(:disabled)')).focus({ preventScroll: true }); hear(line); }
   }
   function secure(place) {
     const result = Rules.secure(job, place);
     job = result.job;
     sound.play(result.right ? 'tap' : 'wrong');
     if (result.right) show(job.call.fault, 0.3);
-    if (job.stage === 'fix') { sound.play('right'); repair(); } else makeSafe(result.why);
+    if (job.stage === 'fix') { sound.play('right'); repair(); } else makeSafe(result.why, place);
   }
 
   function repair() {
@@ -322,7 +326,7 @@
     lastFault = job.call.fault;
     setScreen('fixing'); sound.play('right');
     show('healthy', 1.6); warmTo = 0;
-    panel(make('h2', {}, 'Fixed'), make('p', {}, result.then));
+    panel(make('h2', {}, 'Fixed'), make('p', {}, result.then), half === 'power' ? make('p', { class: 'soft' }, 'Tools out, everyone clear. Then you took off your own lock and switched it back on.') : null);
     const finished = job;
     window.setTimeout(() => { if (job === finished && screen === 'fixing') done(earned, before); }, calm ? 1600 : 3400);
   }

@@ -37,6 +37,7 @@ const ColdCallSound = (() => {
       if (!audio) return;
       const on = running ? 1 : 0;
       const strain = mood === 'condenser';
+      hum.gain.cancelScheduledValues(audio.currentTime); // a hum that was about to click off
       const has = (part) => (!power || power.out[part] ? 1 : 0); // on the electrical side, only what has power makes a noise
       glide(hum.gain, on * has('motor') * (strain ? 0.075 : 0.042));
       glide(low.frequency, strain ? 47 : 58); glide(high.frequency, strain ? 97 : 117);

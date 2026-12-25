@@ -28,14 +28,15 @@ coolers vary, so a wiring diagram always wins over this one.
 | --- | --- |
 | Thermostat opens the solenoid valve, pressure rises, the pressure control pulls in the contactor; and the same in reverse when the box is cold, with the fans in the box running throughout | [ACHR News: a refrigeration control system](https://www.achrnews.com/articles/110682-troubleshooting-a-refrigeration-control-system), [ACHR News: automatic pumpdown](https://www.achrnews.com/articles/87415-automatic-pumpdown-systems) |
 | The defrost clock belongs in the solenoid's circuit, and stops the cooling a few times a day while the fans run | [HVAC School: walk-in cooler defrost](https://hvacrschool.com/walk-in-cooler-defrost/) |
-| A stuck clock: mark the dial, wait, look again; a clock that stops in defrost keeps the cooling off | [ACHR News: defrost control](https://www.achrnews.com/articles/110983-refrigeration-defrost-control), [Contracting Business: defrost timers](https://www.contractingbusiness.com/service/article/20864198/troubleshooting-defrost-timers-unit-coolers) |
+| A stuck clock: mark the dial, wait, look again ([ACHR News](https://www.achrnews.com/articles/110983-refrigeration-defrost-control)); a clock that stops in defrost keeps the cooling off | [Contracting Business: defrost timers](https://www.contractingbusiness.com/service/article/20864198/troubleshooting-defrost-timers-unit-coolers) |
 | Never file contactor contacts, and look for why it failed | [Contracting Business: when to condemn a contactor](https://www.contractingbusiness.com/archive/article/20861698/when-to-condemn-a-contractor) |
 | A solenoid coil that has power but no magnet has failed; the screwdriver test | [ACHR News: liquid line solenoids](https://www.achrnews.com/articles/164153-troubleshooting-liquid-line-solenoids) |
 | A bad start capacitor can get a good compressor thrown out; its top can blow out; change the relay with it; match the size | [ACHR News: a defective start capacitor](https://www.achrnews.com/articles/89037-troubleshooting-a-defective-start-capacitor), [ACHR News: why start capacitors fail](https://achrnews.com/articles/136836-troubleshooting-reasons-for-failing-start-capacitors) |
 | A high-pressure safety may need a reset by hand, and must never be bypassed | [ACHR News: high-pressure switches](https://www.achrnews.com/articles/126288-ice-breaker-high-pressure-switches) |
 | Switch off, lock and tag, test that it is dead, and discharge capacitors with a proper tool | [OSHA 1910.333](https://www.osha.gov/laws-regs/regulations/standardnumber/1910/1910.333), [ACHR News: working safely with circuits](https://www.achrnews.com/articles/113928-ice-breaker-working-safely-with-circuits) |
 
-- **Checking the tester before and after:** OSHA requires this above 600 volts. The game teaches it as a habit for every repair.
+- **Checking the tester before and after:** OSHA requires this above 600 volts. The game teaches it as a habit for every repair, as electrical safety courses do.
+- **The pointers on a pressure control** show how it is set, not the pressure ([ACHR News](https://www.achrnews.com/articles/90124-the-fundamentals-of-pressure-controls)).
 - **Pumped-down pressure:** the switch-off point in `plant.js` is within the five to ten psig that ACHR News gives.
 
 ## What was worked out, not looked up
@@ -44,6 +45,6 @@ The exact temperatures in `plant.js` are examples chosen for this cooler to foll
 Also from general trade knowledge rather than a source listed here: the oily stain at a leak, the
 receiver being near empty with a leak, warm air entering at the top of a door, the paper test on a door
 seal, and fitting a new drier whenever a system is opened. On the electrical side:
-the condenser fan seizing as the cause of a tripped safety, the contactor's coil burning black, the
-blue mark under the arrow on a stuck clock, and a failed capacitor bulging and leaking. A reviewer
+the red button popping out where you can see it, the condenser fan seizing as the cause of a tripped safety, the contactor's coil burning black, the
+blue mark under the arrow on a stuck clock, and a failed capacitor bulging and leaking (often it is the top that blows out). A reviewer
 should look at these first.

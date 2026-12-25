@@ -144,7 +144,7 @@ const ColdCallWiring = (() => {
       c.fillStyle = '#f7f8f4'; c.fillRect(0, 0, 235, 170);
       for (const [x, colour] of [[32, '#3d9be0'], [140, '#e2553d']]) { c.fillStyle = colour; c.fillRect(x, 14, 16, 142); c.fillStyle = '#5b666d'; for (let i = 0; i < 9; i += 1) c.fillRect(x + 24, 16 + i * 16.5, i % 4 ? 14 : 26, 4); }
     }, 0, 0.055, 0.0615, pressure);
-    const needles = [-0.068, 0.047].map((x) => { const n = box(black, 0.06, 0.009, 0.008, x + 0.01, 0.05, 0.066, pressure, false); return n; });
+    for (const [x, y] of [[-0.068, 0.015], [0.047, 0.095]]) box(black, 0.06, 0.009, 0.008, x + 0.01, y, 0.066, pressure, false); // how it is set, so these stay put
     const onLamp = lampSkin('#ff9a1f'); cylinder(onLamp, 0.018, 0.012, -0.07, -0.095, 0.064, pressure, 'z', false);
     cylinder(silver, 0.036, 0.016, 0.06, -0.095, 0.064, pressure, 'z', false);
     const button = cylinder(paint('#e0231b', 0.35, 0, { emissive: '#e0231b', emissiveIntensity: 0.15 }), 0.026, 0.05, 0.06, -0.095, 0.058, pressure, 'z');
@@ -203,7 +203,6 @@ const ColdCallWiring = (() => {
       dial.rotation.z = (1 - now.stuck) * 0.8; // stuck with a blue defrost slice under the arrow
       bar.position.z = -0.018 * now.contactor;
       button.position.z = 0.058 + 0.05 * now.tripped;
-      needles[0].position.y = 0.0 + 0.07 * now.solenoid; needles[1].position.y = 0.03 + 0.03 * now.contactor + 0.075 * now.tripped;
       onLamp.emissiveIntensity = 1.1 * now.pressure; callLamp.emissiveIntensity = 1.1 * now.stat;
       pin.position.y = 0.222 + 0.018 * now.solenoid;
       swollen.visible = now.blown > 0.5; flat.visible = !swollen.visible;

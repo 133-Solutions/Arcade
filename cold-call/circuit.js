@@ -15,6 +15,7 @@ const ColdCallCircuit = (() => {
   // What the cooler settles into. `power` is the main switch, `calling` is whether the box is warm
   // enough for the thermostat to ask for cold, and `broken` is a part that does nothing with the power it gets.
   // Gives, for each part, whether power reaches it (`in`) and whether it does its job (`out`).
+  // The contactor has two feeds: `in` is its signal, and `mains` its big wires, live whenever the switch is on.
   function run({ power = true, calling = true, broken = null } = {}) {
     const into = {}, out = {};
     const part = (name, fed, works = true) => { into[name] = fed; out[name] = fed && works && broken !== name; };
@@ -33,7 +34,7 @@ const ColdCallCircuit = (() => {
     part('motor', out.contactor, out.starter);
     const live = {};
     for (const [wire, [from]] of Object.entries(WIRES)) live[wire] = out[from];
-    return { in: into, out, live, tripped, humming: into.motor && !out.motor };
+    return { in: into, out, live, mains: { contactor: out.power }, tripped, humming: into.motor && !out.motor };
   }
 
   // The wires that testing these parts tells you about.

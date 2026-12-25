@@ -67,12 +67,14 @@ const ColdCallRules = (() => {
     return Circuit.run({ broken: faultOf(job).part, power: job.made === 0 });
   }
 
-  // Hold the tester on a part. Gives { job, in, out }: whether power reaches it, and whether it does its job with it.
+  // Hold the tester on a part. Gives { job, in, out, lamps }: whether power reaches it, whether it does its
+  // job with it, and the same as the tester's lamps, in the order of the part's own words for them.
   function test(job, part) {
     const now = circuit(job);
     if (now.in[part] === undefined) throw new Error(`no part to test called ${part}`);
-    return { job: job.tested.includes(part) ? job : { ...job, tested: [...job.tested, part] }, in: now.in[part], out: now.out[part] };
+    return { job: job.tested.includes(part) ? job : { ...job, tested: [...job.tested, part] }, in: now.in[part], out: now.out[part], lamps: lampsOf(now, part) };
   }
+  const lampsOf = (now, part) => [...(part in now.mains ? [now.mains[part]] : []), now.in[part], now.out[part]];
 
   // Do the safe step in the given place on this job's list. Gives { job, right, why }. A step done too
   // soon costs nothing but the reason why it has to wait.
@@ -120,7 +122,7 @@ const ColdCallRules = (() => {
     return Math.max(1, MOST_STARS - job.blamed.length - job.callbacks.length);
   }
 
-  return { MOST_STARS, start, mystery, faultOf, see, look, circuit, test, blame, secure, repair, hint, stars };
+  return { MOST_STARS, start, mystery, faultOf, see, look, circuit, test, lampsOf, blame, secure, repair, hint, stars };
 })();
 
 if (typeof module !== 'undefined') module.exports = ColdCallRules;
