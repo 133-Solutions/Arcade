@@ -1,7 +1,7 @@
 // The walk-in cooler in 3D, with Three.js: the box and its food, the machine on its roof, and the
 // loop of pipes between them. Everything is built here by code; there are no model or picture files.
 // The pipes can be seen into. What moves inside them (colour, bubbles, frost) is read from plant.js.
-// It holds no rules: main.js says what state to show, and this file shows it.
+// The electrical side is built in wiring.js. It holds no rules: main.js says what state to show, and this file shows it.
 
 const ColdCallScene = (() => {
   const Plant = ColdCallPlant;
@@ -25,6 +25,17 @@ const ColdCallScene = (() => {
     coil: [[0.05, 2.04, -0.6], 2.9, -0.28, 0.02],
     fans: [[0.05, 2.0, -0.2], 2.6, 0.05, -0.08],
     door: [[0.72, 0.98, 1.6], 4.1, -0.5, 0.1],
+    // The electrical side, built in wiring.js.
+    power: [[1.55, 1.36, 1.5], 1.9, -0.3, 0.06],
+    clock: [[-0.76, 4.08, -0.55], 1.7, -0.1, 0.04],
+    stat: [[0.04, 2.05, -0.13], 1.7, -0.2, -0.02],
+    solenoid: [[-1.28, 2.2, -0.05], 1.7, 0.4, 0.04],
+    pressure: [[-1.27, 3.44, 0.12], 1.7, 0.12, 0.05],
+    contactor: [[-0.38, 4.08, -0.55], 1.6, -0.12, 0.06],
+    starter: [[0.02, 4.07, -0.55], 1.6, 0.14, 0.1],
+    motor: [[-0.85, 3.08, -0.42], 2.3, 0.2, 0.12],
+    cooler: [[0.72, 3.36, -0.2], 2.9, 2.5, 0.14],
+    blower: [[0.05, 2.0, -0.2], 2.6, 0.05, -0.08],
   };
   const HOME = { spot: [0, 2.03, 0], turn: -0.36, tilt: 0.12 };
 
@@ -201,6 +212,9 @@ const ColdCallScene = (() => {
     scene.add(lamp, lamp.target);
     const inside = new THREE.PointLight('#dff1ff', 5, 5, 1.6);
     inside.position.set(0.1, 1.75, 0.55); scene.add(inside);
+    // Lights the back of the condenser, for looking at its fan. Always there, but dark until it is needed.
+    const behind = new THREE.PointLight('#fff0da', 0, 6, 1.6);
+    behind.position.set(1.9, 4.1, -2.0); scene.add(behind);
 
     // ---- Materials ----
 
@@ -581,6 +595,13 @@ const ColdCallScene = (() => {
       return g;
     }
 
+    // ---- The electrical side, shown only on the calls about it ----
+
+    const wiring = ColdCallWiring.build({
+      world, add, box, rod, paint, texture, canvas, route, tube, steel, dark, black, brass, silver: wire, time: shared.time,
+      nut(x, y, z, parent) { const m = add(new THREE.CylinderGeometry(0.055, 0.055, 0.07, 6), brass, x, y, z, parent); m.rotation.x = Math.PI / 2; return m; },
+    });
+
     // ---- Frost: small lumps of snow that grow where the coil is cold and wet ----
 
     const lumps = [];
@@ -645,6 +666,12 @@ const ColdCallScene = (() => {
     const hot = air(70, '#ff8a4c', 0.2, 0.16, true, (k, s) => { const a = s[1] * Math.PI * 2, r = 0.38 * Math.sqrt(s[2]); return [0.72 + Math.cos(a) * r * (1 + k * 0.5), 3.36 + Math.sin(a) * r + k * k * 0.9, -0.45 - k * 0.7]; });
     const damp = air(46, '#ffe6d2', 0.34, 0.3, false, (k, s) => [DOOR.x - 0.5 - k * (0.5 + s[1] * 1.0), 1.45 + s[2] * 0.42 - k * k * 0.35, DEEP + 0.32 - k * (0.8 + s[3] * 1.2)]);
     const hiss = air(26, '#e9fbff', 0.05, 0.4, false, (k, s) => { const a = s[1] * Math.PI * 2; return [-1.3 + k * 0.32 * (0.6 + s[2]), 2.37 + Math.sin(a) * k * 0.09 + k * 0.03, 0.45 + Math.cos(a) * k * 0.1]; });
+    // A curl of smoke at the part that burned out, seen only when you lean in on it.
+    const smoke = air(22, '#8b949a', 0.16, 0.34, false, (k, s) => {
+      const [x, y, z] = burned === 'cooler' ? [0.72, 3.4, -0.52] : burned ? LOOK[burned][0] : [0, 0, 0];
+      return [x + (s[1] - 0.5) * 0.08 + Math.sin(k * 5 + s[2] * 6) * 0.03 * k, y + 0.05 + k * 0.34, z + 0.06 + (s[2] - 0.5) * 0.06];
+    });
+    smoke.set(0);
     const sparkle = air(80, '#fff2b8', 0.05, 0.9, true, (k, s) => { const a = s[1] * Math.PI * 2, r = 0.9 + s[2] * 1.4; return [Math.cos(a) * r, 0.6 + s[3] * 2.6 + k * 0.7, Math.sin(a) * r * 0.8 + 0.4]; });
     sparkle.set(0);
 
@@ -654,19 +681,27 @@ const ColdCallScene = (() => {
 
     // ---- What is being shown ----
 
-    const LEVELS = ['tank', 'dirt', 'slab', 'blocked', 'damp', 'leak', 'stopped', 'strain'];
+    const LEVELS = ['tank', 'dirt', 'slab', 'blocked', 'damp', 'leak', 'stopped', 'strain', 'motor', 'cooler', 'blower'];
     const now = { side: 0 }, want = {};
     for (const key of LEVELS) now[key] = want[key] = 0;
-    let pace = 1, shown = 'healthy', settled = false;
+    let pace = 1, shown = 'healthy', settled = false, humming = false, began = 0, burned = null;
 
-    function show(state, { side = now.side, seconds = 1 } = {}) {
+    // `circuit`, `known`, `broken` and `locked` are for the electrical side; without a circuit it is hidden.
+    function show(state, { side = now.side, seconds = 1, circuit = null, known, broken, locked } = {}) {
       shown = state;
+      if (wiring.group.visible !== Boolean(circuit)) renderer.shadowMap.needsUpdate = true;
+      wiring.show(circuit, { known, broken, locked });
       now.side = side;
       for (let i = 0; i < TABLE; i += 1) {
         const here = Plant.at(state, i / (TABLE - 1));
         target[i * 4] = warmth(here.temp); target[i * 4 + 1] = here.gas; target[i * 4 + 2] = here.frost; target[i * 4 + 3] = 1;
       }
       Object.assign(want, { tank: Plant.STATES[state].tank, dirt: 0, slab: 0, blocked: 0, damp: 0, leak: 0, stopped: 0, strain: 0 });
+      for (const key of ['motor', 'cooler', 'blower']) want[key] = !circuit || circuit.out[key] ? 1 : 0;
+      const trying = Boolean(circuit && circuit.humming);
+      if (trying && !humming) began = shared.time.value;
+      humming = trying;
+      burned = ['contactor', 'solenoid', 'cooler'].includes(broken) ? broken : null;
       if (state === 'fan') Object.assign(want, { slab: 1, stopped: 1 });
       if (state === 'condenser') Object.assign(want, { dirt: 1, strain: 1 });
       if (state === 'door') want.damp = 1;
@@ -695,8 +730,9 @@ const ColdCallScene = (() => {
       seal.worn.visible = worn; seal.good.visible = !worn;
       puddle.visible = now.damp > 0.04; puddle.scale.setScalar(0.4 + 0.6 * now.damp); damp.set(now.damp);
       stain.visible = now.leak > 0.05; oil.opacity = 0.92 * now.leak; hiss.set(now.leak);
-      cold.forEach((c, i) => c.set(i === now.side ? 1 - now.stopped : 1));
-      hot.set(1 - now.dirt * 0.85);
+      // With the machine stopped the fans only push warm air about, so there is little to see.
+      cold.forEach((c, i) => c.set((i === now.side ? 1 - now.stopped : 1) * now.blower * (0.12 + 0.88 * now.motor)));
+      hot.set((1 - now.dirt * 0.85) * now.motor * now.cooler);
       potSkin.emissive.set('#ff2a08'); potSkin.emissiveIntensity = now.strain * 0.045;
     }
 
@@ -727,7 +763,7 @@ const ColdCallScene = (() => {
       const clear = Math.max(0.3, 1 - under - top);
       const half = Math.tan((camera.fov * Math.PI) / 360);
       homeFar = Math.max(4.75 / 2 / (half * clear), 4.25 / 2 / (half * camera.aspect * (1 - left))) + 1.15;
-      for (const a of [...cold, hot, damp, hiss, sparkle]) a.tall(renderer.domElement.height / (2 * half));
+      for (const a of [...cold, hot, damp, hiss, smoke, sparkle]) a.tall(renderer.domElement.height / (2 * half));
       aim();
       if (calm) jump();
     }
@@ -768,7 +804,8 @@ const ColdCallScene = (() => {
 
     // Where a part is on the screen, in page pixels, for the dots the page draws over it.
     const spot = new THREE.Vector3();
-    const DOTS = { condenser: [0.72, 3.36, 0.3], coil: [0.04, 2.1, -0.5], fans: [FANS[0], 2.0, -0.14], tank: [-0.28, 3.08, 0.28], door: [DOOR.x, 0.75, DEEP + 0.15], joint: [-1.35, 2.38, 0.46], compressor: [-0.95, 3.1, -0.15], valve: [-1.1, 2.12, -0.5] };
+    const DOTS = { condenser: [0.72, 3.36, 0.3], coil: [0.04, 2.1, -0.5], fans: [FANS[0], 2.0, -0.14], tank: [-0.28, 3.08, 0.28], door: [DOOR.x, 0.75, DEEP + 0.15], joint: [-1.35, 2.38, 0.46], compressor: [-0.95, 3.1, -0.15], valve: [-1.1, 2.12, -0.5],
+      clock: [-0.8, 4.12, -0.55], contactor: [-0.38, 4.1, -0.5], starter: [0.02, 4.08, -0.5], motor: [-0.95, 3.1, -0.15], cooler: [0.72, 3.36, 0.3], blower: [FANS[1], 2.0, -0.14], solenoid: [-1.35, 2.24, 0], stat: [0.04, 2.06, -0.08], pressure: [-1.29, 3.44, 0.2], power: [1.585, 1.32, 1.58] };
     function where(part) {
       spot.set(...(DOTS[part] || LOOK[part][0]));
       if (part === 'fans' && want.stopped) spot.x = FANS[now.side];
@@ -811,15 +848,20 @@ const ColdCallScene = (() => {
       seen += 1;
       if (seen > 30 && dt < 0.5) { slow = slow * 0.95 + dt * 0.05; if (slow > 0.036 && sharp > 1) { sharp = Math.max(1, sharp - 0.25); slow = 0.02; seen = 0; renderer.setPixelRatio(sharp); fit(width, height); } }
       const t = (shared.time.value += step);
-      shared.flow.value += step * (shown === 'healthy' ? 1 : 0.85);
+      shared.flow.value += step * (shown === 'healthy' ? 1 : 0.85) * now.motor;
       if (!calm && !focus) drift = Math.sin(t * 0.25) * 0.05; else drift *= 0.94;
       ease(step);
       if (open !== openTo) { open = Math.abs(openTo - open) < 0.02 ? openTo : open + (openTo - open) * Math.min(1, step * 8); applyOpen(); }
-      smallFans.forEach((f, i) => { f.rotation.z -= step * 15 * (i === now.side ? 1 - now.stopped : 1); });
-      bigFan.rotation.z -= step * 13;
-      pot.position.x = -0.95 + Math.sin(t * 90) * 0.0016 * (1 + now.strain * 2.5);
+      smallFans.forEach((f, i) => { f.rotation.z -= step * 15 * (i === now.side ? 1 - now.stopped : 1) * now.blower; });
+      bigFan.rotation.z -= step * 13 * now.cooler;
+      // A compressor that can't start shakes for a moment, then its overload lets it rest.
+      const shake = humming && (t - began) % 4 < 1.3 ? 2.5 : now.motor * (1 + now.strain * 2.5);
+      pot.position.x = -0.95 + Math.sin(t * 90) * 0.0016 * shake;
+      wiring.draw(step, calm);
       if (stain.visible) for (const d of drops) { const k = (t * 0.45 + d.userData.lag) % 1; d.position.y = 2.06 - k * k * 0.54; d.scale.setScalar(k < 0.12 ? k / 0.12 : 1); }
       cold.forEach((c) => c.move(t * 0.34)); hot.move(t * 0.5); damp.move(t * 0.16); hiss.move(t * 1.3);
+      smoke.set(burned && focus === burned ? 1 : 0); smoke.move(t * 0.3);
+      behind.intensity += ((focus === 'cooler' ? 26 : 0) - behind.intensity) * Math.min(1, step * 5);
       if (party > 0) { party -= step; sparkle.set(clamp(party, 0, 1)); sparkle.move(t * 0.5); }
       placeCamera(step); moveBead(step);
       renderer.render(scene, camera);

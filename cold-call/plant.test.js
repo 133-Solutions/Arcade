@@ -1,7 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Plant = require('./plant.js');
-const { FAULTS } = require('./calls.js');
+const { KITS } = require('./kits.js');
+
+const FAULTS = { ...KITS.cooling.FAULTS, ...KITS.power.FAULTS };
+const RUNNING = Object.keys(Plant.STATES).filter((name) => !Plant.STATES[name].stopped);
+const STOPPED = Object.keys(Plant.STATES).filter((name) => Plant.STATES[name].stopped);
 
 const near = (a, b, by) => assert.ok(Math.abs(a - b) <= by, `${a} is not within ${by} of ${b}`);
 
@@ -16,7 +20,7 @@ test('the chart only ever rises', () => {
 });
 
 test('there are readings for a healthy cooler and for every fault', () => {
-  assert.deepEqual(Object.keys(Plant.STATES).sort(), ['healthy', ...Object.keys(FAULTS)].sort());
+  assert.deepEqual(Object.keys(Plant.STATES).sort(), ['healthy', 'resting', ...Object.keys(FAULTS)].sort());
 });
 
 test('a healthy cooler reads healthy', () => {
@@ -81,7 +85,7 @@ test('bubbles show in the sight glass only when the coil is starved', () => {
 });
 
 test('dropping the pressure at the valve never turns gas back into liquid', () => {
-  for (const name of Object.keys(Plant.STATES)) assert.ok(Plant.at(name, 0.565).gas > Plant.at(name, 0.545).gas, name);
+  for (const name of RUNNING) assert.ok(Plant.at(name, 0.565).gas > Plant.at(name, 0.545).gas, name);
 });
 
 test('the tank tells a leak from a blockage', () => {
@@ -91,4 +95,30 @@ test('the tank tells a leak from a blockage', () => {
 test('the blocked drier is warm before and colder after', () => {
   assert.ok(Plant.at('drier', 0.41).temp - Plant.at('drier', 0.45).temp > 20);
   assert.equal(Plant.at('healthy', 0.41).temp, Plant.at('healthy', 0.45).temp);
+});
+
+test('the cooling faults leave the machine running, and the electrical ones stop it', () => {
+  assert.deepEqual(RUNNING.sort(), ['healthy', ...Object.keys(KITS.cooling.FAULTS)].sort());
+  assert.deepEqual(STOPPED.sort(), ['resting', ...Object.keys(KITS.power.FAULTS)].sort());
+});
+
+test('with the machine stopped the pipes are as warm as the air round them, with no frost', () => {
+  for (const name of STOPPED) for (let i = 0; i <= 200; i += 1) {
+    const here = Plant.at(name, i / 200);
+    assert.ok([Plant.ROOM, Plant.STATES[name].box].includes(here.temp), `${name} at ${i / 200}`);
+    assert.equal(here.frost, 0);
+  }
+});
+
+test('a shut solenoid valve leaves the coil empty and the low pressure under the switch-on point', () => {
+  // ACHR News gives a cut-out of about 5 to 10 psig for an automatic pump-down.
+  for (const name of ['resting', 'clock', 'solenoid']) {
+    assert.equal(Plant.at(name, 0.7).gas, 1, name);
+    assert.ok(Plant.gauges(name).suctionPressure >= 5 && Plant.gauges(name).suctionPressure <= 10, name);
+  }
+  // With the valve open and the machine stopped, liquid lies in the coil and the pressure there has risen.
+  for (const name of ['contactor', 'starter', 'trip']) {
+    assert.ok(Plant.at(name, 0.7).gas < 1, name);
+    assert.ok(Plant.gauges(name).suctionPressure > Plant.gauges('healthy').suctionPressure + 20, name);
+  }
 });
