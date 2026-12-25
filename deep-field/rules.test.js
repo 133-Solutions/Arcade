@@ -578,8 +578,8 @@ test('finishing a mission pays it, lights half the chart and offers the next; tw
   }
   const done = seen.find((event) => event.type === 'missionDone');
   assert.ok(done);
-  assert.equal(done.value, 150000);
-  assert.ok(game.score >= 150000);
+  assert.equal(done.value, Rules.tiers[0][0].value);
+  assert.ok(game.score >= done.value);
   assert.equal(game.chart, 6);
   assert.equal(game.mission, null);
   assert.equal(Rules.report(game).offer.name, 'Lane Drill');

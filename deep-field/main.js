@@ -222,7 +222,9 @@
   }
 
   function newGame() {
-    game = Rules.createGame({ seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) | 0 });
+    const seed = (Date.now() ^ Math.floor(Math.random() * 1e9)) | 0;
+    game = Rules.createGame({ seed });
+    trial.seeds.push(seed);
     game.events.length = 0;
     started = true;
     paused = false;
@@ -304,12 +306,13 @@
   // that many times faster than life. It is for trying the table out, not for playing.
   const asked = new URLSearchParams(window.location.search);
   let robot = null;
-  const trial = { speed: Math.max(1, Math.min(16, Number(asked.get('speed')) || 1)), games: [], frames: 0, slow: 0, since: 0, ballStart: 0, ballTimes: [], clock: 0, drains: { middle: 0, side: 0 }, done: {} };
+  const trial = { speed: Math.max(1, Math.min(16, Number(asked.get('speed')) || 1)), games: [], seeds: [], robotSeed: 0, frames: 0, slow: 0, since: 0, ballStart: 0, ballTimes: [], clock: 0, drains: { middle: 0, side: 0 }, done: {} };
   if (asked.has('robot')) {
     const script = document.createElement('script');
     script.src = 'robot.js?v=6';
     script.addEventListener('load', () => {
-      robot = DeepFieldRobot.make(Rules, { lag: Number(asked.get('robot')) || 0.2, aim: asked.has('aim'), seed: Date.now() & 0xffff });
+      trial.robotSeed = Number(asked.get('seed')) || (Date.now() & 0xffff);
+      robot = DeepFieldRobot.make(Rules, { lag: Number(asked.get('robot')) || 0.2, aim: asked.has('aim'), seed: trial.robotSeed });
       const line = document.createElement('p');
       line.id = 'robot';
       line.className = 'robot';
@@ -342,7 +345,7 @@
     const did = Object.entries(trial.done).map(([name, count]) => `${name} ${count}`).join(', ');
     document.getElementById('robot').textContent = `robot: games ${trial.games.length}, now ${number(game.score)} ${Rules.ranks[game.rank]} ball ${game.ball}, `
       + `finished ${trial.games.map((each) => `${number(each.score)}/${each.rank}`).join(' ')}, balls ${times.length} median ${middle}s, `
-      + `drains middle ${trial.drains.middle} side ${trial.drains.side}, ${did}, `
+      + `(${trial.ballTimes.map((each) => Math.round(each)).join(' ')}), drains middle ${trial.drains.middle} side ${trial.drains.side}, ${did}, seeds ${trial.robotSeed}: ${trial.seeds.join(' ')}, `
       + `fps ${Math.round(trial.frames / Math.max(0.001, trial.since))}, slow frames ${trial.slow} and empty frames ${trial.empty || 0} of ${trial.frames}, plain ${view.lean() ? 'yes' : 'no'}`;
   }
 

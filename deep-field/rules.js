@@ -61,8 +61,8 @@ const DeepFieldRules = (() => {
   const POINTS = {
     bumper: [500, 1000, 1500, 2500], sling: 100, spin: 250, spinBoosted: 1000, lane: 2000, laneLit: 500,
     lanesDone: 10000, drop: 2500, dropsDone: 15000, standup: 1500, bankDone: 20000, ramp: 10000,
-    rampCombo: 5000, loop: 8000, hole: 5000, gate: 5000, tour: 50000, discovery: 25000, jackpot: 250000,
-    lens: 100000, peek: 1000, skill: 25000, star: 1000, stars: 15000, inlane: 500, outlane: 5000, rollovers: 10000, kickback: 2000, cell: 500,
+    rampCombo: 5000, loop: 8000, hole: 5000, gate: 5000, tour: 50000, discovery: 20000, jackpot: 100000,
+    lens: 50000, peek: 1000, skill: 25000, star: 1000, stars: 15000, inlane: 500, outlane: 5000, rollovers: 10000, kickback: 2000, cell: 500,
     rank: 100000, chartFull: 500000,
   };
 
@@ -75,38 +75,38 @@ const DeepFieldRules = (() => {
   const step = (on, need, label) => ({ on, need, label });
   const TIERS = [
     [
-      { id: 'wake-the-pulsars', name: 'Wake the Pulsars', brief: 'Hit the pulsars 8 times', lights: 6, value: 150000, steps: [step('bumper', 8, 'Pulsar hits')] },
-      { id: 'lane-drill', name: 'Lane Drill', brief: 'Roll through 4 zenith lanes', lights: 6, value: 150000, steps: [step('lane', 4, 'Zenith lanes')] },
-      { id: 'moon-shot', name: 'Moon Shot', brief: 'Ride the moon ramp twice', lights: 6, value: 150000, steps: [step('ramp', 2, 'Moon ramps')] },
-      { id: 'first-survey', name: 'First Survey', brief: 'Hit 6 standing targets', lights: 12, value: 300000, special: true, steps: [step('target', 6, 'Targets')] },
+      { id: 'wake-the-pulsars', name: 'Wake the Pulsars', brief: 'Hit the pulsars 8 times', lights: 6, value: 200000, steps: [step('bumper', 8, 'Pulsar hits')] },
+      { id: 'lane-drill', name: 'Lane Drill', brief: 'Roll through 4 zenith lanes', lights: 6, value: 200000, steps: [step('lane', 4, 'Zenith lanes')] },
+      { id: 'moon-shot', name: 'Moon Shot', brief: 'Ride the moon ramp twice', lights: 6, value: 200000, steps: [step('ramp', 2, 'Moon ramps')] },
+      { id: 'first-survey', name: 'First Survey', brief: 'Hit 6 standing targets', lights: 12, value: 400000, special: true, steps: [step('target', 6, 'Targets')] },
     ],
     [
-      { id: 'comet-chase', name: 'Comet Chase', brief: 'Fly 2 full loops', lights: 6, value: 250000, steps: [step('loop', 2, 'Loops')] },
-      { id: 'meteor-sweep', name: 'Meteor Sweep', brief: 'Knock down 6 meteors', lights: 6, value: 250000, steps: [step('drop', 6, 'Meteors')] },
-      { id: 'signal-hunt', name: 'Signal Hunt', brief: 'Turn the dish and the gyro 30 times', lights: 6, value: 250000, steps: [step('spin', 30, 'Spins')] },
-      { id: 'open-the-dome', name: 'Open the Dome', brief: 'Clear the meteors, then enter the observatory', lights: 12, value: 450000, special: true, ordered: true,
+      { id: 'comet-chase', name: 'Comet Chase', brief: 'Fly 2 full loops', lights: 6, value: 300000, steps: [step('loop', 2, 'Loops')] },
+      { id: 'meteor-sweep', name: 'Meteor Sweep', brief: 'Knock down 6 meteors', lights: 6, value: 300000, steps: [step('drop', 6, 'Meteors')] },
+      { id: 'signal-hunt', name: 'Signal Hunt', brief: 'Turn the dish and the gyro 30 times', lights: 6, value: 300000, steps: [step('spin', 30, 'Spins')] },
+      { id: 'open-the-dome', name: 'Open the Dome', brief: 'Clear the meteors, then enter the observatory', lights: 12, value: 600000, special: true, ordered: true,
         steps: [step('drop', 3, 'Meteors'), step('observatory', 1, 'Observatory')] },
     ],
     [
-      { id: 'gate-run', name: 'Gate Run', brief: 'Jump through 3 gates', lights: 6, value: 350000, steps: [step('gate', 3, 'Gate jumps')] },
-      { id: 'bright-sky', name: 'Bright Sky', brief: 'Hit the pulsars 16 times', lights: 6, value: 350000, steps: [step('bumper', 16, 'Pulsar hits')] },
-      { id: 'slingshot', name: 'Slingshot', brief: 'Moon ramp, a loop, then the moon ramp again', lights: 6, value: 400000, ordered: true,
+      { id: 'gate-run', name: 'Gate Run', brief: 'Jump through 3 gates', lights: 6, value: 400000, steps: [step('gate', 3, 'Gate jumps')] },
+      { id: 'bright-sky', name: 'Bright Sky', brief: 'Hit the pulsars 16 times', lights: 6, value: 400000, steps: [step('bumper', 16, 'Pulsar hits')] },
+      { id: 'slingshot', name: 'Slingshot', brief: 'Moon ramp, a loop, then the moon ramp again', lights: 6, value: 450000, ordered: true,
         steps: [step('ramp', 1, 'Moon ramp'), step('loop', 1, 'Loop'), step('ramp', 1, 'Moon ramp again')] },
-      { id: 'deep-scan', name: 'Deep Scan', brief: 'Hit 9 standing targets, then enter the observatory', lights: 12, value: 600000, special: true, ordered: true,
+      { id: 'deep-scan', name: 'Deep Scan', brief: 'Hit 9 standing targets, then enter the observatory', lights: 12, value: 800000, special: true, ordered: true,
         steps: [step('target', 9, 'Targets'), step('observatory', 1, 'Observatory')] },
     ],
     [
-      { id: 'long-haul', name: 'Long Haul', brief: 'Fly 4 full loops', lights: 6, value: 450000, steps: [step('loop', 4, 'Loops')] },
-      { id: 'storm-front', name: 'Storm Front', brief: 'Knock down 9 meteors', lights: 6, value: 450000, steps: [step('drop', 9, 'Meteors')] },
-      { id: 'moon-base', name: 'Moon Base', brief: 'Ride the moon ramp 4 times', lights: 6, value: 450000, steps: [step('ramp', 4, 'Moon ramps')] },
-      { id: 'grand-tour', name: 'Grand Tour', brief: 'A gate, the moon ramp, a loop, then the observatory', lights: 12, value: 750000, special: true, ordered: true,
+      { id: 'long-haul', name: 'Long Haul', brief: 'Fly 4 full loops', lights: 6, value: 550000, steps: [step('loop', 4, 'Loops')] },
+      { id: 'storm-front', name: 'Storm Front', brief: 'Knock down 9 meteors', lights: 6, value: 550000, steps: [step('drop', 9, 'Meteors')] },
+      { id: 'moon-base', name: 'Moon Base', brief: 'Ride the moon ramp 4 times', lights: 6, value: 550000, steps: [step('ramp', 4, 'Moon ramps')] },
+      { id: 'grand-tour', name: 'Grand Tour', brief: 'A gate, the moon ramp, a loop, then the observatory', lights: 12, value: 1000000, special: true, ordered: true,
         steps: [step('gate', 1, 'Gate'), step('ramp', 1, 'Moon ramp'), step('loop', 1, 'Loop'), step('observatory', 1, 'Observatory')] },
     ],
     [
-      { id: 'pulsar-storm', name: 'Pulsar Storm', brief: 'Hit the pulsars 25 times and roll 4 lanes', lights: 6, value: 600000, steps: [step('bumper', 25, 'Pulsar hits'), step('lane', 4, 'Zenith lanes')] },
-      { id: 'cartography', name: 'Cartography', brief: 'Finish 4 banks of targets', lights: 6, value: 600000, steps: [step('bank', 4, 'Banks')] },
-      { id: 'outer-rim', name: 'Outer Rim', brief: 'Fly 3 loops and ride 3 ramps', lights: 6, value: 600000, steps: [step('loop', 3, 'Loops'), step('ramp', 3, 'Moon ramps')] },
-      { id: 'deep-field', name: 'Deep Field', brief: 'One of everything', lights: 12, value: 1000000, special: true,
+      { id: 'pulsar-storm', name: 'Pulsar Storm', brief: 'Hit the pulsars 25 times and roll 4 lanes', lights: 6, value: 750000, steps: [step('bumper', 25, 'Pulsar hits'), step('lane', 4, 'Zenith lanes')] },
+      { id: 'cartography', name: 'Cartography', brief: 'Finish 4 banks of targets', lights: 6, value: 750000, steps: [step('bank', 4, 'Banks')] },
+      { id: 'outer-rim', name: 'Outer Rim', brief: 'Fly 3 loops and ride 3 ramps', lights: 6, value: 750000, steps: [step('loop', 3, 'Loops'), step('ramp', 3, 'Moon ramps')] },
+      { id: 'deep-field', name: 'Deep Field', brief: 'One of everything', lights: 12, value: 1500000, special: true,
         steps: [step('loop', 1, 'Loop'), step('ramp', 1, 'Moon ramp'), step('gate', 1, 'Gate'), step('drop', 3, 'Meteors'), step('observatory', 1, 'Observatory')] },
     ],
   ];
@@ -601,8 +601,8 @@ const DeepFieldRules = (() => {
         game.ladderExtra = true; // the ladder gives one extra ball a game
         giveExtraBall(game);
       } else if (award === 3) {
-        score(game, POINTS.discovery * 4);
-        say(game, 'Great discovery', `${number(POINTS.discovery * 4)} points`);
+        score(game, POINTS.discovery * 2);
+        say(game, 'Great discovery', `${number(POINTS.discovery * 2)} points`);
       } else {
         score(game, POINTS.jackpot);
         say(game, 'Jackpot', `${number(POINTS.jackpot)} points`);
